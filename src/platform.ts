@@ -11,7 +11,6 @@ import {
   reportLivePreview,
   reportLiveVideoEncoders,
   reportHomeKitEvent,
-  unconfirmedWriteCondition,
   reportRuntimeNotice,
   reportStationClaim,
   type PlatformLogger,
@@ -65,7 +64,6 @@ export function createEufyPlatform(
     private readonly runtime: RuntimeOwner;
     private readonly cachedAccessories: PlatformAccessory[] = [];
     private reconciler?: HomeKitReconciler;
-    private unconfirmedWrites?: () => void;
     private fleet?: () => void;
 
     constructor(log: PlatformLogger, config: PlatformConfig, api: PlatformApi) {
@@ -185,12 +183,6 @@ export function createEufyPlatform(
       for (const signal of signals) {
         signalTarget?.on(signal, stop);
       }
-      this.unconfirmedWrites ??= this.runtime.subscribeUnconfirmedWrites((write) => {
-        const condition = unconfirmedWriteCondition(write.property);
-        if (condition) {
-          diagnostics.reportHomeKit(condition, [write.serial]);
-        }
-      });
       api.on('didFinishLaunching', () => {
         const ffmpegPath = configuredConfig.ffmpegPath;
         const qualification =

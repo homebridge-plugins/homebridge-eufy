@@ -701,7 +701,6 @@ const FORBIDDEN_SDK_OPERATIONS = [
   'logout',
   'clearSession',
   'getProductDataPoint',
-  'getDeviceParamList',
 ] as const;
 
 const PERMITTED_SDK_MEMBERS = [

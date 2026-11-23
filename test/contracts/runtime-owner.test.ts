@@ -681,11 +681,10 @@ describe('persisted runtime owner', () => {
       state: 'ready',
       snapshot: snapshot('synthetic-current'),
     });
-    expect(calls.slice(0, 9)).toEqual([
+    expect(calls.slice(0, 8)).toEqual([
       'on:error',
       'on:sessionExpired',
       'on:event',
-      'on:commandUnconfirmed',
       'on:connect',
       'on:disconnect',
       'on:deviceAdded',
@@ -907,7 +906,6 @@ describe('persisted runtime owner', () => {
       'error',
       'sessionExpired',
       'event',
-      'commandUnconfirmed',
       'connect',
       'disconnect',
       'deviceAdded',
