@@ -78,14 +78,6 @@ export type LiveSessionFailure =
    * next step is that base or the network to it, not the camera a viewer happened to open.
    */
   | 'station-unreachable'
-  /**
-   * The station did not provide the session key its media start has to be sealed with.
-   *
-   * A camera reached over a HomeBase has no unencrypted start form, so this is a refusal rather than a
-   * timeout, and it does not resolve by retrying the same camera. What the key was missing FOR is the SDK's
-   * own trace vocabulary; this states which of its outcomes the session ended on.
-   */
-  | 'station-key-unavailable'
   | 'source-acquisition-timeout'
   | 'no-video-within-backstop'
   | 'source-audio-only'
@@ -401,9 +393,7 @@ export type RecordingFailure =
   | 'no-output-within-backstop'
   | 'adaptation-failed'
   /** The station's session did not connect, so the recording could not be asked for. */
-  | 'station-unreachable'
-  /** The station did not provide the session key a recording of an attached camera has to be sealed with. */
-  | 'station-key-unavailable';
+  | 'station-unreachable';
 
 /** One recording lifecycle outcome, carrying no device identity, address, key, or media material. */
 export type RecordingOutcome =

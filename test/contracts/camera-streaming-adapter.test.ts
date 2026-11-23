@@ -6,7 +6,6 @@ import type { AvailabilityObservation, CameraActions } from '@mega-yfue/eufy-sdk
 import {
   CapabilityNotSupportedError,
   LiveSnapshotUnavailableError,
-  NightVision,
   StationUnreachableError,
   StoredSnapshotUnavailableError,
   unreflectedMembers,
@@ -383,6 +382,10 @@ function enablementWriteEvidence(evidence: AdapterAttachmentContext['evidence'])
   ]);
 }
 
+/** A product's night-vision modes, as the SDK labels them from its description. */
+const NightVision = { Off: 100, Infrared: 102, FullColor: 103 } as const;
+const NIGHT_VISION_LABELS = { 100: 'Off', 101: 'Infrared On', 102: 'Infrared', 103: 'Color' };
+
 /** The exact night-vision evidence that admits presenting and operating a camera's night vision. */
 function nightVisionEvidence(
   evidence: AdapterAttachmentContext['evidence'],
@@ -392,7 +395,14 @@ function nightVisionEvidence(
     ...evidence,
     [
       'camera.nightVision.read',
-      { id: 'camera.nightVision.read', kind: 'read' as const, type: 'enum' as const, writable: true, ...overrides },
+      {
+        id: 'camera.nightVision.read',
+        kind: 'read' as const,
+        type: 'enum' as const,
+        writable: true,
+        labels: NIGHT_VISION_LABELS,
+        ...overrides,
+      },
     ],
     [
       'camera.nightVision.persistent-operation',
@@ -2614,6 +2624,13 @@ describe('camera streaming bundle adapter', () => {
         label: 'unbound',
         evidence: nightVisionEvidence(enabledEvidence(snapshotEvidence())),
         setNightVision: undefined,
+      },
+      {
+        label: 'offless',
+        evidence: nightVisionEvidence(enabledEvidence(snapshotEvidence()), {
+          labels: { 7: 'Spotlights', 10: 'Infrared' },
+        }),
+        setNightVision: vi.fn(),
       },
     ];
 

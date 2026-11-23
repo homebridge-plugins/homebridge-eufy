@@ -385,33 +385,6 @@ describe('diagnostic conditions', () => {
     expect(JSON.stringify(records)).not.toContain('synthetic-property');
   });
 
-  it('names a refused RTC sign by its HTTP status and cloud code, apart from a generic WebRTC failure', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-rtc-sign-'));
-    await new GuidedDiagnostics(root).authorize('live-media', 'now');
-    const logger = createDiagnosticLogger({ debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() }, root);
-
-    try {
-      createSdkLogger(logger)!.warn(
-        '[rtc-call] RTC sign for T8223P0000000000 on eu-pr (phone ie-pr, web eu-pr) refused: HTTP 401 code 26052 synthetic-close-error',
-      );
-      await logger.flush?.();
-
-      const written = readFileSync(join(root, 'logs', 'homebridge-eufy.jsonl'), 'utf8');
-      expect(JSON.parse(written)).toMatchObject({
-        event: 'rtc-sign-refused',
-        httpStatus: 401,
-        code: 26052,
-        signShard: 'eu-pr',
-        phoneShard: 'ie-pr',
-        webShard: 'eu-pr',
-      });
-      expect(written).not.toContain('T8223P0000000000');
-      expect(written).not.toContain('synthetic-close-error');
-    } finally {
-      rmSync(root, { force: true, recursive: true });
-    }
-  });
-
   /** A push that decoded into no event is the code a device sends that the library does not map yet. */
   it('records a received push by its event type, device knowledge and decoded count', () => {
     const debug = vi.fn();
@@ -440,9 +413,8 @@ describe('diagnostic conditions', () => {
 
     sdk.debug('[live] start trace', {
       phase: 'media-command',
-      topology: 'own',
-      action: 'start',
-      level2: true,
+      cmd: 1350,
+      key: 'ecc',
       signCode: 8,
       keyframe: false,
       serial: 'T8000P0000000000',
@@ -453,24 +425,13 @@ describe('diagnostic conditions', () => {
       subsystem: 'p2p',
       event: 'live-start-trace',
       phase: 'media-command',
-      topology: 'own',
-      action: 'start',
-      level2: true,
-      level: 'debug',
-    });
-
-    sdk.debug('[live] start trace', { phase: 'media-command-ack', action: 'start', serial: 'T8000P0000000000' });
-    expect(JSON.parse(debug.mock.calls[1]![0])).toEqual({
-      scope: 'sdk',
-      subsystem: 'p2p',
-      event: 'live-start-trace',
-      phase: 'media-command-ack',
-      action: 'start',
+      cmd: 1350,
+      key: 'ecc',
       level: 'debug',
     });
 
     sdk.debug('[live] start trace', { phase: 'datagram-gap', dataType: 1, payload: 'must-not-survive' });
-    expect(JSON.parse(debug.mock.calls[2]![0])).toEqual({
+    expect(JSON.parse(debug.mock.calls[1]![0])).toEqual({
       scope: 'sdk',
       subsystem: 'p2p',
       event: 'live-start-trace',
@@ -478,13 +439,6 @@ describe('diagnostic conditions', () => {
       dataType: 1,
       level: 'debug',
     });
-
-    sdk.debug('[live] start trace', { phase: 'media-command-retry', action: 'start' });
-    sdk.debug('[live] start trace', { phase: 'media-command-unacknowledged', action: 'start' });
-    expect(debug.mock.calls.slice(3).map(([message]) => JSON.parse(message).phase)).toEqual([
-      'media-command-retry',
-      'media-command-unacknowledged',
-    ]);
   });
 
   /**
@@ -500,10 +454,7 @@ describe('diagnostic conditions', () => {
     const debug = vi.fn();
     const sdk = createSdkLogger({ debug, error: vi.fn(), info: vi.fn(), warn: vi.fn() })!;
     const traces = {
-      'media-command': { topology: 'own', action: 'start', level2: false },
-      'media-command-ack': { action: 'start' },
-      'media-command-retry': { action: 'start' },
-      'media-command-unacknowledged': { action: 'start' },
+      'media-command': { cmd: 1350, key: 'rsa' },
       'first-video-command': { signCode: 8, accepted: true },
       'first-video-unit': { keyframe: true },
       'first-keyframe': {},
@@ -511,23 +462,17 @@ describe('diagnostic conditions', () => {
       'video-decode-empty': { signCode: 3 },
       'datagram-gap': { dataType: 1 },
       'sequence-restart': { dataType: 1 },
-      'level2-wait': { waitMs: 7599 },
       'level2-ready': { cipherId: 209 },
-      'level2-set-payload-only': { cipherId: 196 },
       'session-connect-wait': { waitMs: 5000 },
       'session-connected': { waitedMs: 320 },
       'session-unreachable': { waitedMs: 25000 },
-      'level2-unavailable': { reason: 'grace-elapsed', waitedMs: 8000 },
-      'cipher-fallback': { cipherId: 209, answeredCipherId: 196 },
+      'level2-unavailable': { reason: 'derivation-failed', cipherId: 209 },
       'level2-negotiating': { cipherId: 209, version: 1 },
       'lookup-channels': { local: true, cloud: false, cloudMissing: 'dsk-key' },
       'station-resolved': { topology: 'attached', channel: 2, stationAdmin: 'self', stationModel: 'T8030' },
       'station-channel-unresolved': { issue: 'shared' },
-      warming: { retryMs: 2000, deadlineMs: 20000 },
-      'media-command-unsent': { reason: 'level2-key' },
-      'path-stale': { silentMs: 15000 },
-      'channel-silent': { silentMs: 6000, outcome: 'reasserted' },
-      'start-failed': { reason: 'source-error', stage: 'awaiting-first-frame', attempts: 3, errorName: 'TypeError' },
+      warming: { deadlineMs: 25000 },
+      'start-failed': { reason: 'source-error', stage: 'awaiting-first-frame', errorName: 'TypeError' },
     } satisfies { [P in LiveTrace['phase']]: Omit<Extract<LiveTrace, { phase: P }>, 'phase'> };
 
     const phases = Object.keys(traces);
@@ -565,7 +510,7 @@ describe('diagnostic conditions', () => {
     const failed = debug.mock.calls
       .map(([message]) => JSON.parse(message))
       .find((record) => record.phase === 'start-failed');
-    expect(failed).toMatchObject({ reason: 'source-error', stage: 'awaiting-first-frame', attempts: 3 });
+    expect(failed).toMatchObject({ reason: 'source-error', stage: 'awaiting-first-frame' });
     expect(failed, 'an upstream error class name is not retained').not.toHaveProperty('errorName');
   });
 
@@ -578,18 +523,17 @@ describe('diagnostic conditions', () => {
     const debug = vi.fn();
     const sdk = createSdkLogger({ debug, error: vi.fn(), info: vi.fn(), warn: vi.fn() })!;
 
-    sdk.debug(LIVE_TRACE_MESSAGE, { phase: 'level2-wait', waitMs: 7599 });
-    sdk.debug(LIVE_TRACE_MESSAGE, { phase: 'warming', retryMs: 2000, deadlineMs: 20000 });
+    sdk.debug(LIVE_TRACE_MESSAGE, { phase: 'session-connect-wait', waitMs: 7599 });
+    sdk.debug(LIVE_TRACE_MESSAGE, { phase: 'warming', deadlineMs: 25000 });
     sdk.debug(LIVE_TRACE_MESSAGE, { phase: 'level2-ready', cipherId: 209 });
-    sdk.debug(LIVE_TRACE_MESSAGE, { phase: 'level2-wait', waitMs: 999_999 });
+    sdk.debug(LIVE_TRACE_MESSAGE, { phase: 'session-connect-wait', waitMs: 999_999 });
 
     const records = debug.mock.calls.map(([message]) => JSON.parse(message as string));
-    expect(records.map((r) => [r.event, r.waitMs ?? r.retryMs, r.cipherId])).toEqual([
+    expect(records.map((r) => [r.event, r.waitMs ?? r.deadlineMs, r.cipherId])).toEqual([
       ['live-start-trace', 7599, undefined],
-      ['live-start-trace', 2000, undefined],
+      ['live-start-trace', 25000, undefined],
       ['live-start-trace', undefined, 209],
     ]);
-    expect(records[1]!.deadlineMs).toBe(20000);
   });
 
   it('persists an SDK live startup trace only during authorized live diagnostics', async () => {
@@ -1083,13 +1027,6 @@ describe('diagnostic conditions', () => {
         'source-warm-timeout',
         'warn',
         'log.action.retryLiveViewNoPicture',
-      ],
-      [
-        'camera-live-session-failed',
-        { capability: 'camera', member: 'live' },
-        'station-key-unavailable',
-        'warn',
-        'log.action.reportStationKey',
       ],
       [
         'camera-live-session-failed',

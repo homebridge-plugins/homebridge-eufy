@@ -3,7 +3,7 @@ import { PassThrough } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { FragmentRecordingHandle, MediaFragment, StreamBudgetNotice } from '@mega-yfue/eufy-sdk';
-import { StationKeyUnavailableError, StationUnreachableError } from '@mega-yfue/eufy-sdk';
+import { StationUnreachableError } from '@mega-yfue/eufy-sdk';
 
 import type {
   AdaptationNotice,
@@ -664,18 +664,12 @@ describe('recording media adaptation', () => {
    * key is a refusal that retrying the same camera does not resolve. Reported as `source-error`, both read as
    * the camera's fault, which is where an investigation then goes.
    */
-  it('names a station that could not be reached, and one that withheld its key', async () => {
+  it('names a station that could not be reached', async () => {
     const unreachable = recordingSession();
     await settle();
     unreachable.source.fail(new StationUnreachableError(20_000));
     await unreachable.consumed.iteration;
     expect(unreachable.outcomes).toEqual([{ outcome: 'failed', reason: 'station-unreachable' }]);
-
-    const keyless = recordingSession();
-    await settle();
-    keyless.source.fail(new StationKeyUnavailableError());
-    await keyless.consumed.iteration;
-    expect(keyless.outcomes).toEqual([{ outcome: 'failed', reason: 'station-key-unavailable' }]);
   });
 
   /**
