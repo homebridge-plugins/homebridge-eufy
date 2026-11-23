@@ -2568,6 +2568,7 @@ const RUNTIME_NOTICES = {
   'stand-down-account-replaced': ['warn', 'log.notice.standDownAccountReplaced'],
   'camera-snapshot-cache-invalid': ['warn', 'log.snapshotCacheInvalid'],
   'discarded-v4-settings-unacknowledged': ['warn', 'log.discardedSettings'],
+  'owner-account': ['warn', 'log.notice.ownerAccount'],
 } as const satisfies Record<string, NoticeRow>;
 
 type NoticeRow = readonly ['info' | 'warn' | 'error', string, string?];

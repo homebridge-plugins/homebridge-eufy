@@ -4,6 +4,8 @@ export interface CompleteDeviceSnapshot {
   version: 1;
   complete: true;
   devices: DeviceManifest[];
+  /** Present when the account is the owner (`memberType` 2) of at least one discovered device. */
+  ownerAccount?: true;
 }
 
 interface DiscoveryDevice {
@@ -14,7 +16,7 @@ interface DiscoveryDevice {
 export interface DiscoveryClient<T extends DiscoveryDevice = DiscoveryDevice> {
   on(event: 'error', listener: (error: Error) => void): unknown;
   off(event: 'error', listener: (error: Error) => void): unknown;
-  getDevices(): Promise<readonly { sn: string }[]>;
+  getDevices(): Promise<readonly { sn: string; memberType?: number }[]>;
   getDevice(serial: string): Promise<T>;
 }
 
@@ -162,7 +164,10 @@ function copyManifest(manifest: DeviceManifest): DeviceManifest {
 }
 
 /** Builds the allowlisted persisted view of one complete SDK discovery. */
-function createCompleteDeviceSnapshot(manifests: readonly DeviceManifest[]): CompleteDeviceSnapshot {
+function createCompleteDeviceSnapshot(
+  manifests: readonly DeviceManifest[],
+  ownerAccount: boolean,
+): CompleteDeviceSnapshot {
   const serials = new Set<string>();
   const devices = manifests.map((manifest) => {
     if (!manifest.sn || serials.has(manifest.sn)) {
@@ -171,7 +176,7 @@ function createCompleteDeviceSnapshot(manifests: readonly DeviceManifest[]): Com
     serials.add(manifest.sn);
     return copyManifest(manifest);
   });
-  return { version: 1, complete: true, devices };
+  return { version: 1, complete: true, devices, ...(ownerAccount ? { ownerAccount: true } : {}) };
 }
 
 /** Rejects malformed or incomplete persisted snapshots without treating them as device truth. */
@@ -182,7 +187,7 @@ export function parseCompleteDeviceSnapshot(value: unknown): CompleteDeviceSnaps
   if (!value.devices.every(isManifest)) {
     throw new TypeError('device snapshot contains a malformed manifest');
   }
-  return createCompleteDeviceSnapshot(value.devices);
+  return createCompleteDeviceSnapshot(value.devices, value.ownerAccount === true);
 }
 
 /** Builds the canonical registry and its snapshot from the same complete inventory pass. */
@@ -204,7 +209,13 @@ export async function discoverCompleteDeviceRegistry<T extends DiscoveryDevice>(
     if (errors.length > 0) {
       throw new Error('SDK reported an incomplete device discovery');
     }
-    return { registry, snapshot: createCompleteDeviceSnapshot(manifests) };
+    return {
+      registry,
+      snapshot: createCompleteDeviceSnapshot(
+        manifests,
+        devices.some((device) => device.memberType === 2),
+      ),
+    };
   } finally {
     client.off('error', onError);
   }

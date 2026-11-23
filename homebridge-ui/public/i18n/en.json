@@ -235,6 +235,8 @@
   "menuDiagnostics": "Diagnostics",
   "menuRelogin": "Relogin or replace account",
   "oneAccountSession": "One account session at a time",
+  "ownerAccountSummary": "This account owns your Eufy devices. In the Eufy app, share them with a dedicated guest account as admin, then sign in here with that account.",
+  "ownerAccountTitle": "You are signed in with your owner account",
   "pageTitle": "Connect your Eufy account",
   "passwordLabel": "Password",
   "preferenceArmingModes": "HomeKit guard modes",

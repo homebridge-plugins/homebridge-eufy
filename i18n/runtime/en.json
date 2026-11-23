@@ -100,6 +100,7 @@
   "log.notice.diagnosticsAuthorizationArmed": "A diagnostics capture started; finish it from the plugin settings before {finishBy}.",
   "log.notice.standDownNotRearmed": "Homebridge Eufy stood down for an authentication and could not take the account session back; restart Homebridge to bring it back.",
   "log.notice.standDownAccountReplaced": "Homebridge Eufy stood down for an authentication that replaced the account; restart Homebridge to use the new account.",
+  "log.notice.ownerAccount": "Homebridge Eufy is signed in with the account that owns your devices. In the Eufy app, share them with a dedicated guest account as admin, then sign in to the plugin with that account.",
   "log.runtime.authenticationRequired": "Eufy authentication is required",
   "log.runtime.failed": "The Eufy runtime failed",
   "log.runtime.ownerConflict": "Another process owns the Eufy account session",

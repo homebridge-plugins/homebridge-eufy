@@ -1108,6 +1108,8 @@ describe('packed plugin', () => {
         'diagnosticsDownloadAgain',
         'diagnosticsTitle',
         'oneAccountSession',
+        'ownerAccountSummary',
+        'ownerAccountTitle',
         'pageTitle',
         'passwordLabel',
         'reauthAction',

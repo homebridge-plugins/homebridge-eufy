@@ -300,6 +300,7 @@
     elements.dashboard.hidden = false;
     elements.masthead.hidden = true;
     renderUpdatePending(result, messages, elements);
+    if (elements.ownerAccount) elements.ownerAccount.hidden = result.ownerAccount !== true;
     renderDevices(result.devices, config, messages, elements.groups);
     elements.setup.hidden = true;
     elements.authenticate.hidden = false;

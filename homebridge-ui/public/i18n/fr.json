@@ -235,6 +235,8 @@
   "menuDiagnostics": "Diagnostic",
   "menuRelogin": "Se reconnecter ou remplacer le compte",
   "oneAccountSession": "Une seule session de compte à la fois",
+  "ownerAccountSummary": "Ce compte est propriétaire de vos appareils Eufy. Dans l'application Eufy, partagez-les avec un compte invité dédié en tant qu'administrateur, puis connectez-vous ici avec ce compte.",
+  "ownerAccountTitle": "Vous êtes connecté avec votre compte propriétaire",
   "pageTitle": "Connectez votre compte Eufy",
   "passwordLabel": "Mot de passe",
   "preferenceArmingModes": "Modes de garde HomeKit",

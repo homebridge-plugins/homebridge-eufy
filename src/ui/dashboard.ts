@@ -94,6 +94,8 @@ export interface DashboardSnapshot {
   restartable?: boolean;
   /** The diagnostic conditions the live runtime holds active, absent where no runtime states them. */
   conditions?: ActiveCondition[];
+  /** Present when the published inventory was discovered on the account that owns a device. */
+  ownerAccount?: true;
 }
 
 export interface DashboardTracker {
@@ -288,6 +290,8 @@ export async function readDashboard(
   const record = await tracker.read();
   const project = (snapshot: CompleteDeviceSnapshot | undefined): DashboardDevice[] =>
     snapshot?.devices.map((manifest) => projectDevice(manifest, representationPreferences[manifest.sn])) ?? [];
+  const owner = (snapshot: CompleteDeviceSnapshot | undefined) =>
+    snapshot?.ownerAccount ? { ownerAccount: true as const } : {};
   const active = await accounts?.active();
   if (active && record?.generation !== active.generation) {
     const discovered = active.snapshot.load() ?? undefined;
@@ -296,6 +300,7 @@ export async function readDashboard(
         state: 'restart-required',
         devices: project(discovered),
         warmUpCandidates: warmUpCandidatesOf(discovered),
+        ...owner(discovered),
       };
     }
   }
@@ -316,6 +321,7 @@ export async function readDashboard(
       warmUpCandidates,
       ...superseded(live),
       ...(live.status.conditions === undefined ? {} : { conditions: live.status.conditions }),
+      ...owner(record.snapshot),
     };
   }
   if (
@@ -323,7 +329,7 @@ export async function readDashboard(
     record.state !== 'failed' &&
     (!Number.isFinite(updatedAt) || age < -5_000 || age > DASHBOARD_FRESH_THRESHOLD_MS)
   ) {
-    return { state: 'stale', updatedAt: record.updatedAt, devices, warmUpCandidates };
+    return { state: 'stale', updatedAt: record.updatedAt, devices, warmUpCandidates, ...owner(record.snapshot) };
   }
-  return { state: stateOf(record), updatedAt: record.updatedAt, devices, warmUpCandidates };
+  return { state: stateOf(record), updatedAt: record.updatedAt, devices, warmUpCandidates, ...owner(record.snapshot) };
 }

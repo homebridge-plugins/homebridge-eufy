@@ -143,6 +143,12 @@ export function createEufyPlatform(
         },
       });
       this.runtime.subscribeState((state) => diagnostics.reportRuntimeState(state));
+      const ownerAccount = this.runtime.subscribeRegistry((view) => {
+        if (view.snapshot.ownerAccount) {
+          ownerAccount();
+          reportRuntimeNotice(diagnosticLog, 'owner-account');
+        }
+      });
       if (storageRoot) {
         this.fleet ??= this.runtime.subscribeRegistry((view) =>
           recordFleet(
