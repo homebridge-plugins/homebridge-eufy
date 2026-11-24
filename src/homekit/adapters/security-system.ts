@@ -6,7 +6,7 @@ import { ArmingMode, type ArmingActions } from '@mega-yfue/eufy-sdk';
  * `night` is absent: no vendor mode is a night posture, so HomeKit offers the state only once a user says what
  * it stands for on that station.
  */
-const DEFAULT_ARMING_MODES: Readonly<Partial<Record<ArmingSlot, ArmingMode>>> = {
+const DEFAULT_ARMING_MODES: Readonly<Partial<Record<ArmingSlot, string>>> = {
   home: ArmingMode.home,
   away: ArmingMode.away,
   off: ArmingMode.disarmed,
@@ -38,6 +38,7 @@ export const SECURITY_SYSTEM_ADAPTER_KEY = 'arming.security-system';
 interface SecuritySystemState {
   owner: symbol;
   arming: ArmingActions;
+  setHouseMode: (mode: ArmingMode) => Promise<void>;
   alarmTriggered: boolean;
   unsupportedFault: boolean;
   operationFault: boolean;
@@ -53,11 +54,6 @@ const ARMING_MODE_READ = {
   id: 'arming.mode.read',
   kind: 'read',
   type: 'enum',
-  writable: true,
-} as const;
-const ARMING_MODE_WRITE = {
-  id: 'arming.mode.persistent-operation',
-  kind: 'persistent-operation',
 } as const;
 const ARMING_MODE_EVENT = {
   id: 'arming.armingModeChanged.event',
@@ -78,6 +74,7 @@ export interface SecuritySystemDiagnostic extends AdapterDiagnostic {
   code:
     | 'arming-capability-unavailable'
     | 'unsupported-arming-mode'
+    | 'unsettable-arming-mode'
     | 'arming-operation-failed'
     | 'arming-reconciliation-expired';
   capability: 'arming';
@@ -95,13 +92,13 @@ export interface SecuritySystemDiagnostic extends AdapterDiagnostic {
     | 'recovered';
 }
 
-const COVERAGE = [ARMING_MODE_READ, ARMING_MODE_WRITE, ARMING_MODE_EVENT, ARMING_ALARM_EVENT].map(({ id }) => id);
+const COVERAGE = [ARMING_MODE_READ, ARMING_MODE_EVENT, ARMING_ALARM_EVENT].map(({ id }) => id);
 
 /** Complete HomeKit policy for evidenced arming modes and alarm events. */
 export const SECURITY_SYSTEM_ADAPTER = {
   key: SECURITY_SYSTEM_ADAPTER_KEY,
   role: 'primary-purpose',
-  requires: [ARMING_MODE_READ, ARMING_MODE_WRITE, ARMING_MODE_EVENT, ARMING_ALARM_EVENT],
+  requires: [ARMING_MODE_READ, ARMING_MODE_EVENT, ARMING_ALARM_EVENT],
   coverage: COVERAGE,
   attach: attachSecuritySystem,
 } as const satisfies HomeKitAdapter;
@@ -120,7 +117,10 @@ export const SECURITY_SYSTEM_ADAPTER = {
  * is unreachable — so a mode that cannot be read at all answers with the last state read exactly, disarmed
  * where there is none, and faults.
  *
- * Only an exact mode reaches the target state, whose valid values are the three modes this adapter can write.
+ * Only an exact mode reaches the target state, whose valid values are the states assigned away, home or disarmed:
+ * a mode is set for the station's whole house, which is armed in one of those three, so setting one station's
+ * state sets every station of its house, each reporting its new mode on its own `armingModeChanged`. A state
+ * assigned another mode still reads it, and holds `unsettable-arming-mode` until it is reassigned.
  * Night is a state the station reports and nothing here sets, so the target keeps the last mode written or
  * read exactly, and HomeKit offers no control that would have to be refused.
  *
@@ -150,7 +150,8 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
     });
     return undefined;
   }
-  if (!arming || typeof arming.setMode !== 'function') {
+  const setHouseMode = context.setHouseMode;
+  if (!arming || !setHouseMode) {
     context.diagnose({
       code: 'arming-capability-unavailable',
       capability: 'arming',
@@ -175,6 +176,7 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
   const state: SecuritySystemState = previousState ?? {
     owner,
     arming,
+    setHouseMode,
     alarmTriggered: false,
     unsupportedFault: false,
     operationFault: false,
@@ -182,13 +184,14 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
   };
   state.owner = owner;
   state.arming = arming;
+  state.setHouseMode = setHouseMode;
   SECURITY_SYSTEM_STATES.set(service, state);
   const current = service.getCharacteristic(hap.Characteristic.SecuritySystemCurrentState);
   const target = service.getCharacteristic(hap.Characteristic.SecuritySystemTargetState);
   const statusFault = service.getCharacteristic(hap.Characteristic.StatusFault);
   service.addOptionalCharacteristic(hap.Characteristic.SecuritySystemAlarmType);
   const alarmType = service.getCharacteristic(hap.Characteristic.SecuritySystemAlarmType);
-  const assigned: Partial<Record<ArmingSlot, ArmingMode>> = {
+  const assigned: Partial<Record<ArmingSlot, string>> = {
     ...DEFAULT_ARMING_MODES,
     ...context.armingModes,
   };
@@ -199,9 +202,23 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
     off: hap.Characteristic.SecuritySystemCurrentState.DISARMED,
   };
   const modeNames = context.evidence.get(ARMING_MODE_READ.id)?.labels;
-  target.setProps({
-    validValues: SLOT_ORDER.filter((slot) => assigned[slot] !== undefined).map((slot) => slotState[slot]),
+  const settable = (mode: string | undefined): mode is ArmingMode =>
+    mode !== undefined && Object.hasOwn(ArmingMode, mode);
+  const unsettable = SLOT_ORDER.some((slot) => assigned[slot] !== undefined && !settable(assigned[slot]));
+  context.diagnose({
+    code: 'unsettable-arming-mode',
+    capability: 'arming',
+    member: 'mode',
+    active: unsettable,
+    reason: unsettable ? 'unsupported' : 'recovered',
   });
+  if (!unsettable) {
+    context.observed('unsettable-arming-mode');
+  }
+  const targets = SLOT_ORDER.filter((slot) => settable(assigned[slot])).map((slot) => slotState[slot]);
+  const targetOf = (value: number | undefined): number | undefined =>
+    value !== undefined && targets.includes(value) ? value : undefined;
+  target.setProps({ validValues: targets });
 
   const homeKitMode = (value: unknown): { state: number; exact: boolean } | undefined => {
     const name = modeNames?.[String(value)];
@@ -212,13 +229,13 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
     if (slot !== undefined) {
       return { state: slotState[slot], exact: true };
     }
-    return name === ArmingMode.disarmed || name === ArmingMode.off
+    return name === ArmingMode.disarmed || name === 'off'
       ? { state: hap.Characteristic.SecuritySystemCurrentState.DISARMED, exact: true }
       : { state: hap.Characteristic.SecuritySystemCurrentState.NIGHT_ARM, exact: false };
   };
   const sdkMode = (value: unknown): ArmingMode => {
     const mode = SLOT_ORDER.filter((slot) => slotState[slot] === value).map((slot) => assigned[slot])[0];
-    if (mode === undefined) {
+    if (!settable(mode)) {
       throw new hap.HapStatusError(hap.HAPStatus.INVALID_VALUE_IN_REQUEST);
     }
     return mode;
@@ -274,7 +291,7 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
     state.alarmTriggered = false;
     state.writes?.observe();
     current.updateValue(mode.state);
-    if (mode.exact) {
+    if (mode.exact && targetOf(mode.state) !== undefined) {
       target.updateValue(mode.state);
     }
     alarmType.updateValue(hap.Characteristic.SecuritySystemAlarmType.NO_ALARM);
@@ -283,7 +300,13 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
 
   state.writes ??= new PersistentMemberWrites<number>(
     hap,
-    (value) => state.arming.setMode(sdkMode(value)),
+    async (value) => {
+      await state.setHouseMode(sdkMode(value));
+      // A station already in the mode is sent nothing and reports nothing, so its read is what confirms it.
+      if (readMode().state === value) {
+        state.writes!.observe();
+      }
+    },
     (condition, active, reason) => {
       const code = condition === 'operation' ? 'arming-operation-failed' : 'arming-reconciliation-expired';
       if (condition === 'operation') {
@@ -302,7 +325,7 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
         return;
       }
       const mode = readMode();
-      const value = state.writes!.read() ?? (mode.exact ? mode.state : undefined);
+      const value = state.writes!.read() ?? (mode.exact ? targetOf(mode.state) : undefined);
       if (value !== undefined) {
         target.updateValue(value);
       }
@@ -318,7 +341,9 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
     const mode = readMode();
     return (
       state.writes!.read() ??
-      (mode.exact ? mode.state : (state.lastExact ?? hap.Characteristic.SecuritySystemTargetState.DISARM))
+      (mode.exact ? targetOf(mode.state) : undefined) ??
+      targetOf(state.lastExact) ??
+      hap.Characteristic.SecuritySystemTargetState.DISARM
     );
   });
   target.onSet((value) => {

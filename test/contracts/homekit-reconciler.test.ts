@@ -205,8 +205,8 @@ function armingManifest(serial: string): DeviceManifest {
       {
         capability: 'arming',
         accessor: 'arming',
-        reads: [{ accessor: 'mode', property: 'synthetic_arming_mode', type: 'enum', writable: true }],
-        actions: [{ name: 'setMode', form: 'stateful', reflects: 'mode' }],
+        reads: [{ accessor: 'mode', property: 'synthetic_arming_mode', type: 'enum', writable: false }],
+        actions: [],
         undescribedActions: [],
         events: ['armingModeChanged', 'alarm'],
       },
@@ -330,7 +330,7 @@ function cameraControlsDevice(enabled = true): Device {
 
 function armingDevice(mode = 1): Device {
   return {
-    arming: () => ({ mode, setMode: vi.fn(async () => undefined) }),
+    arming: () => ({ mode }),
   } as unknown as Device;
 }
 
@@ -351,6 +351,7 @@ class RegistrySource implements HomeKitRegistrySource {
   private listener?: HomeKitRegistryListener;
   private eventListener?: (event: AnyDeviceEvent) => void;
   private current?: HomeKitRegistryView;
+  readonly setHouseMode = vi.fn(async () => undefined);
 
   currentRegistry(): HomeKitRegistryView | undefined {
     return this.current;

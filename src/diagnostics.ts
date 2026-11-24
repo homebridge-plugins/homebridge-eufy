@@ -2587,6 +2587,7 @@ const HOMEKIT_CONDITIONS = {
   'smart-light-reconciliation-expired': ['log.homekit.lightReconciliationExpired', 'log.action.checkPhysicalLight'],
   'arming-capability-unavailable': ['log.homekit.armingCapabilityUnavailable', 'log.action.waitArming'],
   'unsupported-arming-mode': ['log.homekit.unsupportedArmingMode', 'log.action.mapArmingMode'],
+  'unsettable-arming-mode': ['log.homekit.unsettableArmingMode', 'log.action.reassignArmingMode'],
   'arming-operation-failed': ['log.homekit.armingOperationFailed', 'log.action.retryArming'],
   'arming-reconciliation-expired': ['log.homekit.armingReconciliationExpired', 'log.action.checkPhysicalArmingMode'],
   'lock-capability-unavailable': ['log.homekit.lockCapabilityUnavailable', 'log.action.waitLock'],

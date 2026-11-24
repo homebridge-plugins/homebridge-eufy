@@ -1,4 +1,3 @@
-import { ArmingMode } from '@mega-yfue/eufy-sdk';
 import bundledFfmpegPath from 'ffmpeg-for-homebridge';
 
 import { PLATFORM_NAME } from './settings.js';
@@ -24,9 +23,10 @@ export type ArmingSlot = 'home' | 'away' | 'night' | 'off';
 /**
  * Which eufy guard mode each HomeKit state means for one station, for the states the user assigned.
  *
- * The values are the SDK's own settable mode names, so a mode the SDK cannot write is not offered here.
+ * The values are the nine modes a station reports. Only away, home and disarmed can be set, since a house is
+ * armed in one of those; a state assigned another still reads that mode, and HomeKit cannot set it.
  */
-type ArmingModeMap = Readonly<Partial<Record<ArmingSlot, ArmingMode>>>;
+type ArmingModeMap = Readonly<Partial<Record<ArmingSlot, string>>>;
 
 /**
  * One device's preferences; a camera live video setting it carries overrides the general one for that camera
@@ -93,6 +93,7 @@ const BOOLEAN_PREFERENCES = ['represented', 'audio', 'securitySystem', ...CAMERA
 const ENTITY_PREFERENCE_KEYS = new Set<keyof EntityPreference>([...BOOLEAN_PREFERENCES, 'snapshotMode', 'armingModes']);
 const SNAPSHOT_MODES = new Set<SnapshotMode>(['Cloud', 'Live', 'Refresh']);
 const ARMING_SLOTS = new Set<ArmingSlot>(['home', 'away', 'night', 'off']);
+const GUARD_MODES = ['away', 'home', 'schedule', 'custom1', 'custom2', 'custom3', 'off', 'geo', 'disarmed'];
 
 /** Whether a value is an object that is neither null nor an array. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -144,9 +145,9 @@ function parseEntityPreferences(value: unknown): Record<string, EntityPreference
           if (!ARMING_SLOTS.has(slot as ArmingSlot)) {
             throw new TypeError(`entityPreferences.${serial}.armingModes.${slot} is not a HomeKit security state`);
           }
-          if (typeof mode !== 'string' || !Object.hasOwn(ArmingMode, mode)) {
+          if (typeof mode !== 'string' || !GUARD_MODES.includes(mode)) {
             throw new TypeError(
-              `entityPreferences.${serial}.armingModes.${slot} must be one of ${Object.keys(ArmingMode).join(', ')}`,
+              `entityPreferences.${serial}.armingModes.${slot} must be one of ${GUARD_MODES.join(', ')}`,
             );
           }
         }

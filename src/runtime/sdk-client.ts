@@ -1,5 +1,6 @@
 import type {
   AnyDeviceEvent,
+  ArmingMode,
   AvailabilityObservation,
   Device,
   EufyMega,
@@ -34,6 +35,7 @@ export interface SdkClient {
   onInventory?(listener: (result: SdkStartResult) => void): void;
   onEvent?(listener: (event: AnyDeviceEvent) => void): void;
   deviceAvailability?(serial: string): AvailabilityObservation | undefined;
+  setHouseMode?(serial: string, mode: ArmingMode): Promise<void>;
 }
 
 export interface RuntimeClientStores {
@@ -201,6 +203,25 @@ export class PersistedSdkClient implements SdkClient {
 
   deviceAvailability(serial: string): AvailabilityObservation | undefined {
     return this.client?.deviceAvailability(serial);
+  }
+
+  /**
+   * Arms the house `serial` is in, and rejects only where that station's own write failed: every other station
+   * of the house reports its mode on its own `armingModeChanged`.
+   */
+  async setHouseMode(serial: string, mode: ArmingMode): Promise<void> {
+    if (!this.client) {
+      throw new Error('the SDK client is not running');
+    }
+    // ponytail: one device list per write to find the house, keep the discovery's house ids if that is too slow
+    const houseId = (await this.client.getDevices()).find((device) => device.sn === serial)?.houseId;
+    if (!houseId) {
+      throw new Error('the device list places this device in no house');
+    }
+    const own = (await this.client.setHouseMode(houseId, mode)).find((result) => result.sn === serial);
+    if (own?.result === 'failed') {
+      throw own.error;
+    }
   }
 
   private scheduleRefresh(): void {

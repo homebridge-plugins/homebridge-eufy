@@ -2,6 +2,7 @@ import { join } from 'node:path';
 
 import type {
   AnyDeviceEvent,
+  ArmingMode,
   AvailabilityObservation,
   Device,
   DeviceManifest,
@@ -224,6 +225,12 @@ export class RuntimeOwner {
 
   currentAvailability(serial: string): AvailabilityObservation | undefined {
     return this.client?.deviceAvailability?.(serial);
+  }
+
+  setHouseMode(serial: string, mode: ArmingMode): Promise<void> {
+    return this.client?.setHouseMode
+      ? this.client.setHouseMode(serial, mode)
+      : Promise.reject(new Error('the runtime has no SDK client'));
   }
 
   subscribeRegistry(listener: RuntimeRegistryListener): () => void {

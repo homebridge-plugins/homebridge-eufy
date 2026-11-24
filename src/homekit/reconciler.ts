@@ -38,6 +38,7 @@ export interface HomeKitRegistrySource {
   subscribeRegistry(listener: HomeKitRegistryListener): () => void;
   subscribeEvents(listener: (event: AnyDeviceEvent) => void): () => void;
   currentAvailability?(serial: string): AvailabilityObservation | undefined;
+  setHouseMode?(serial: string, mode: ArmingMode): Promise<void>;
 }
 
 /** Homebridge operations used to create and persist accessory containers. */
@@ -86,7 +87,7 @@ type HomeKitEntityPreferences = Readonly<
       audio?: boolean;
       securitySystem?: boolean;
       snapshotMode?: SnapshotMode;
-      armingModes?: Readonly<Partial<Record<'home' | 'away' | 'night' | 'off', ArmingMode>>>;
+      armingModes?: Readonly<Partial<Record<'home' | 'away' | 'night' | 'off', string>>>;
     }
   >
 >;
@@ -238,6 +239,7 @@ export class HomeKitReconciler {
           ...(this.entityPreferences[serial]?.armingModes === undefined
             ? {}
             : { armingModes: this.entityPreferences[serial]!.armingModes }),
+          ...(this.source.setHouseMode ? { setHouseMode: (mode) => this.source.setHouseMode!(serial, mode) } : {}),
           availability: () => this.source.currentAvailability?.(serial),
           diagnose: (diagnostic) => this.setAdapterDiagnostic(serial, key, diagnostic),
           observed: (code) => this.clearAdapterDiagnostics(serial, code, key),
