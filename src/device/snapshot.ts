@@ -16,13 +16,15 @@ interface DiscoveryDevice {
 export interface DiscoveryClient<T extends DiscoveryDevice = DiscoveryDevice> {
   on(event: 'error', listener: (error: Error) => void): unknown;
   off(event: 'error', listener: (error: Error) => void): unknown;
-  getDevices(): Promise<readonly { sn: string; memberType?: number }[]>;
+  getDevices(): Promise<readonly { sn: string; memberType?: number; houseId?: string }[]>;
   getDevice(serial: string): Promise<T>;
 }
 
 interface CompleteDeviceDiscovery<T extends DiscoveryDevice = DiscoveryDevice> {
   registry: ReadonlyMap<string, T>;
   snapshot: CompleteDeviceSnapshot;
+  /** Each discovered serial's house, as the same device list states it. */
+  houseIds: ReadonlyMap<string, string | undefined>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -215,6 +217,7 @@ export async function discoverCompleteDeviceRegistry<T extends DiscoveryDevice>(
         manifests,
         devices.some((device) => device.memberType === 2),
       ),
+      houseIds: new Map(devices.map((device) => [device.sn, device.houseId])),
     };
   } finally {
     client.off('error', onError);

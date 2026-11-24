@@ -52,6 +52,7 @@ export type SdkClientFactory = (config: EufyConfig, stores?: RuntimeClientStores
 export class PersistedSdkClient implements SdkClient {
   private client?: EufyMega;
   private registry: ReadonlyMap<string, Device> = new Map();
+  private houseIds: ReadonlyMap<string, string | undefined> = new Map();
   private inventoryListener?: (result: SdkStartResult) => void;
   private eventListener?: (event: AnyDeviceEvent) => void;
   private refresh = Promise.resolve();
@@ -160,6 +161,7 @@ export class PersistedSdkClient implements SdkClient {
         return { state: 'degraded' };
       }
       this.registry = discovery.registry;
+      this.houseIds = discovery.houseIds;
       this.inventoryReady = true;
       if (realtimeReady && this.connected) {
         return { state: 'ready', registry: this.registry, snapshot: discovery.snapshot };
@@ -191,6 +193,7 @@ export class PersistedSdkClient implements SdkClient {
     client?.off('deviceCapabilities', this.refreshInventory);
     await client?.disconnect();
     this.registry = new Map();
+    this.houseIds = new Map();
   }
 
   onInventory(listener: (result: SdkStartResult) => void): void {
@@ -213,8 +216,9 @@ export class PersistedSdkClient implements SdkClient {
     if (!this.client) {
       throw new Error('the SDK client is not running');
     }
-    // ponytail: one device list per write to find the house, keep the discovery's house ids if that is too slow
-    const houseId = (await this.client.getDevices()).find((device) => device.sn === serial)?.houseId;
+    const houseId = this.houseIds.has(serial)
+      ? this.houseIds.get(serial)
+      : (await this.client.getDevices()).find((device) => device.sn === serial)?.houseId;
     if (!houseId) {
       throw new Error('the device list places this device in no house');
     }
@@ -237,6 +241,7 @@ export class PersistedSdkClient implements SdkClient {
           return;
         }
         this.registry = discovery.registry;
+        this.houseIds = discovery.houseIds;
         this.inventoryListener?.(
           realtimeReady
             ? { state: 'ready', registry: this.registry, snapshot: discovery.snapshot }

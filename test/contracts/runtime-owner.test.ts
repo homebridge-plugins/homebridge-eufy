@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
+  ArmingMode,
   DeviceChannelUnresolvedError,
   SessionExpiredError,
   type AvailabilityObservation,
@@ -730,6 +731,34 @@ describe('persisted runtime owner', () => {
 
     await expect(runtime.start()).resolves.toMatchObject({ state: 'ready', snapshot: current });
     expect(client.waitForRealtime).toHaveBeenCalledWith();
+    expect(getDevices).toHaveBeenCalledOnce();
+  });
+
+  it('arms the house discovery placed the device in without listing devices again', async () => {
+    const { persistence } = await activeRuntime();
+    const active = await persistence.active();
+    const getDevices = vi.fn(async () => [{ sn: 'synthetic-current', houseId: 'synthetic-house' }]);
+    const setHouseMode = vi.fn(async () => [{ sn: 'synthetic-current', result: 'ok' }]);
+    const client = {
+      loggedIn: true,
+      login: vi.fn(async () => ({ status: 'ok' as const, raw: { restored: true } })),
+      waitForRealtime: vi.fn(async () => realtimeReady()),
+      on: vi.fn(),
+      off: vi.fn(),
+      getDevices,
+      getDevice: vi.fn(async () => sdkDevice('synthetic-current')),
+      setHouseMode,
+      disconnect: vi.fn(async () => undefined),
+    } as unknown as EufyMega;
+    const runtime = new PersistedSdkClient(
+      parseConfig({ platform: 'HomebridgeEufy', username: 'runtime@example.invalid', password: 'persisted-password' }),
+      active!,
+      client,
+    );
+    await runtime.start();
+
+    await runtime.setHouseMode('synthetic-current', ArmingMode.away);
+    expect(setHouseMode).toHaveBeenCalledExactlyOnceWith('synthetic-house', ArmingMode.away);
     expect(getDevices).toHaveBeenCalledOnce();
   });
 
