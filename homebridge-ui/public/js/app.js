@@ -1365,7 +1365,8 @@ wizardSettings.addEventListener('change', async (event) => {
   control.disabled = true;
   status.textContent = messages.wizardSettingSending ?? '';
   try {
-    const answer = await requestWithinDeadline('/device/settings/write', { serial: device.serial, setting, value }, 30000);
+    // Past the plugin's own write bound, so its answer arrives before the page gives up.
+    const answer = await requestWithinDeadline('/device/settings/write', { serial: device.serial, setting, value }, 40000);
     // A write that reached the camera is not yet a camera that changed, so the step says sent rather than done.
     status.textContent = answer?.ok ? (messages.wizardSettingSent ?? '') : (messages.wizardSettingFailed ?? '');
   } catch {
