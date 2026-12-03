@@ -283,8 +283,6 @@ interface ReturnAudioProcess extends MediaProcess {
   readonly stdout: Readable;
   /** FFmpeg's fd 3: the AAC-ELD FLV output. */
   readonly eld: Readable;
-  /** FFmpeg's fd 4: the 20 ms Opus Ogg output. */
-  readonly opus: Readable;
 }
 type ReturnAudioProcessFactory = (executable: string, args: readonly string[]) => ReturnAudioProcess;
 type MediaPortFactory = (addressVersion: 'ipv4' | 'ipv6') => Promise<ReservedMediaPort>;
@@ -819,8 +817,6 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
     /** How many adaptation replacements the source's own changes have asked this session for. */
     let sourceInputReplacements = 0;
     let audioInputCodec: LiveAudioFrame['codec'] | undefined;
-    /** The Ogg pages written to the running audio adaptation, which numbers the next one. */
-    let oggPages = 0;
     /** An audio adaptation that exited before any output cannot code this source, so none is started again. */
     let audioFailed = false;
     let rtcpDeadline: ReturnType<typeof setTimeout> | undefined;
@@ -901,7 +897,6 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
       stopAdaptation(returnAudioProcess);
       returnAudioProcess?.stdout.destroy();
       returnAudioProcess?.eld.destroy();
-      returnAudioProcess?.opus.destroy();
       returnAudioProcess = undefined;
       talkbackSink?.destroy();
       talkbackSink = undefined;
@@ -1135,11 +1130,8 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
           audioArguments(frame, negotiated.audio, targetAddress, transport.audio),
         );
         audioProcess = child;
-        oggPages = 0;
         if (frame.config) {
           writeToAdaptation(child.stdin, Buffer.concat([FLV_FILE_HEADER, flvAacTag(0, frame.config)]));
-        } else if (frame.codec === 'opus') {
-          writeToAdaptation(child.stdin, Buffer.concat([oggPage(OPUS_HEAD, oggPages++, 0), oggPage(OPUS_TAGS, oggPages++, 0)]));
         }
         adaptationDiagnostics?.report({ role: 'live-audio', event: 'started' });
         const stderr = new AdaptationStderr();
@@ -1194,22 +1186,14 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
         writeAudio(frame);
         return;
       }
-      writeToAdaptation(
-        audioProcess.stdin,
-        frame.config
-          ? flvAacTag(1, frame.data)
-          : frame.codec === 'opus'
-            ? oggPage(frame.data, oggPages, (oggPages++ - 1) * OPUS_PACKET_SAMPLES)
-            : frame.data,
-      );
+      writeToAdaptation(audioProcess.stdin, frame.config ? flvAacTag(1, frame.data) : frame.data);
     };
 
     /**
      * Write one decoded return-audio chunk through the SDK writable that owns ADTS frame recovery,
      * validation, pacing, and transport backpressure. The first chunk opens exactly one SDK handle;
      * stdout stays paused while that handle is acquired so acquisition cannot create an unbounded queue.
-     * Once the handle's `codec` is `aac-eld` or `opus`, ADTS output is discarded and fd 3 or fd 4 feeds the handle
-     * instead.
+     * Once the handle's `codec` is `aac-eld`, ADTS output is discarded and fd 3 feeds the handle instead.
      */
     const writeReturnAudio = (camera: LiveMediaSource, child: ReturnAudioProcess, chunk: Buffer): void => {
       if (stopped || talkbackEnded) {
@@ -1267,19 +1251,14 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
             }
           });
             sink.on('error', () => failTalkback('device-audio-failed'));
-            if (handle.codec !== 'aac-lc') {
-              const [output, reader, drained] =
-                handle.codec === 'aac-eld'
-                  ? [child.eld, new FlvAacReader(), child.opus]
-                  : [child.opus, new OggOpusReader(), child.eld];
-              drained.resume();
-              output.on('data', (frames: Buffer) => writeReturnFrames(output, reader, sink, frames));
+            if (handle.codec === 'aac-eld') {
+              const reader = new FlvAacReader();
+              child.eld.on('data', (frames: Buffer) => writeReturnFrames(child.eld, reader, sink, frames));
               child.stdout.resume();
               transport.onTalkbackOutcome?.({ outcome: 'talking' });
               return;
             }
             child.eld.resume();
-            child.opus.resume();
             const accepted = sink.write(chunk);
             if (talkbackEnded) {
               return;
@@ -1303,14 +1282,14 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
     };
 
     /**
-     * Write the access units completed by one ELD or Opus output chunk through the SDK's object-mode writable,
+     * Write the access units completed by one ELD output chunk through the SDK's object-mode writable,
      * holding that output from the first refusal until the writable drains. What stays buffered is the SDK's
      * bounded pacing queue and at most the rest of the one read that was in hand. A write that fails or
      * ends the talkback stops the loop.
      */
     const writeReturnFrames = (
       output: Readable,
-      reader: FlvAacReader | OggOpusReader,
+      reader: FlvAacReader,
       sink: Writable,
       chunk: Buffer,
     ): void => {
@@ -1332,9 +1311,9 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
     /**
      * Hand the accessory audio endpoint to FFmpeg and give the spawned process a bounded bind grace before
      * stream start is acknowledged. FFmpeg owns SRTP authentication, RTP AAC-ELD depacketization, decoding,
-     * the AAC-LC ADTS encoding on stdout, the copy of HomeKit's AAC-ELD access units on fd 3, and the Opus
-     * encoding on fd 4; the SDK handle remains unopened until the process produces decoded audio, and the
-     * handle's `codec` then selects the ADTS output (stdout), the ELD output (fd 3) or the Opus output (fd 4).
+     * the AAC-LC ADTS encoding on stdout and the copy of HomeKit's AAC-ELD access units on fd 3; the SDK handle
+     * remains unopened until the process produces decoded audio, and the handle's `codec` then selects the ADTS
+     * output (stdout) or the ELD output (fd 3).
      */
     const startReturnAudio = async (camera: LiveMediaSource, selection: NegotiatedLiveAudio | undefined): Promise<void> => {
       if (!camera.talkback || !selection || !transport.audio || !audioPort) {
@@ -1367,7 +1346,6 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
         });
         child.stdout.on('error', failInput);
         child.eld.on('error', failInput);
-        child.opus.on('error', failInput);
         child.on('error', () => {
           if (!stoppingProcesses.has(child)) {
             reportAdaptation('return-audio', producedOutput ? 'exited-while-streaming' : 'spawn-failed', stderr);
@@ -1685,91 +1663,13 @@ class FlvAacReader {
   }
 }
 
-/** Samples in one 20 ms Opus packet at 48 kHz, the only packet length the SDK's Opus carries. */
-const OPUS_PACKET_SAMPLES = 960;
-
-/** The Ogg Opus identification header (RFC 7845): version 1, mono, no pre-skip, 48 kHz, no gain, mapping family 0. */
-const OPUS_HEAD = Buffer.from([0x4f, 0x70, 0x75, 0x73, 0x48, 0x65, 0x61, 0x64, 1, 1, 0, 0, 0x80, 0xbb, 0, 0, 0, 0, 0]);
-
-/** The Ogg Opus comment header (RFC 7845) with an empty vendor string and no comments. */
-const OPUS_TAGS = Buffer.from([0x4f, 0x70, 0x75, 0x73, 0x54, 0x61, 0x67, 0x73, 0, 0, 0, 0, 0, 0, 0, 0]);
-
-/** The Ogg page checksum table: CRC-32, polynomial 0x04c11db7, unreflected, zero initial value. */
-const OGG_CRC = Array.from({ length: 256 }, (_, byte) => {
-  let crc = byte << 24;
-  for (let bit = 0; bit < 8; bit += 1) {
-    crc = crc & 0x80000000 ? (crc << 1) ^ 0x04c11db7 : crc << 1;
-  }
-  return crc >>> 0;
-});
-
-/** One Ogg page holding exactly `packet`, the first page of the stream being page 0, ending at `granule`. */
-function oggPage(packet: Buffer, sequence: number, granule: number): Buffer {
-  const lacing = [...Array<number>(Math.floor(packet.length / 255)).fill(255), packet.length % 255];
-  const page = Buffer.concat([Buffer.alloc(27 + lacing.length), packet]);
-  page.write('OggS');
-  page[5] = sequence === 0 ? 2 : 0;
-  page.writeBigUInt64LE(BigInt(granule), 6);
-  page.writeUInt32LE(1, 14);
-  page.writeUInt32LE(sequence, 18);
-  page[26] = lacing.length;
-  Buffer.from(lacing).copy(page, 27);
-  let crc = 0;
-  for (const byte of page) {
-    crc = ((crc << 8) ^ OGG_CRC[((crc >>> 24) ^ byte) & 0xff]!) >>> 0;
-  }
-  page.writeUInt32LE(crc, 22);
-  return page;
-}
-
-/**
- * Every Opus packet of one Ogg Opus stream, in order. Bytes arrive in arbitrary pieces, so a partial page is held
- * until the rest arrives, a packet continued across pages is joined, and the two header packets are skipped.
- */
-class OggOpusReader {
-  private held = Buffer.alloc(0);
-  private packet: Buffer[] = [];
-  private headers = 2;
-
-  /** Feed the next bytes of the stream and return the packets they complete. */
-  push(chunk: Buffer): Buffer[] {
-    const bytes = this.held.length ? Buffer.concat([this.held, chunk]) : chunk;
-    const packets: Buffer[] = [];
-    let at = 0;
-    while (bytes.length - at >= 27 && bytes.length >= at + 27 + bytes[at + 26]!) {
-      const table = bytes.subarray(at + 27, at + 27 + bytes[at + 26]!);
-      const end = table.reduce((sum, size) => sum + size, at + 27 + table.length);
-      if (bytes.length < end) {
-        break;
-      }
-      let body = at + 27 + table.length;
-      for (const size of table) {
-        this.packet.push(bytes.subarray(body, (body += size)));
-        if (size < 255) {
-          const packet = Buffer.concat(this.packet);
-          this.packet = [];
-          if (this.headers > 0) {
-            this.headers -= 1;
-          } else {
-            packets.push(packet);
-          }
-        }
-      }
-      at = end;
-    }
-    this.held = Buffer.from(bytes.subarray(at));
-    return packets;
-  }
-}
-
 /**
  * The FFmpeg input format and input options for one source audio stream.
  *
  * A stream whose decoder config travels apart from its access units is framed as FLV, which states that config
  * once ahead of them, and is decoded by `libfdk_aac`, which decodes AAC-ELD in the config the SDK declares. Outside
  * such a config the SDK reports no sample rate or channel count, because a station sends neither;
- * 16 kHz mono is the assumption every Eufy client applies. Opus packets are framed as Ogg, which states their
- * 48 kHz rate in its header. Raw A-law carries nothing at all and must be told that
+ * 16 kHz mono is the assumption every Eufy client applies. Raw A-law carries nothing at all and must be told that
  * assumption, while an ADTS input states its own rate in every frame header and rejects the option outright, which
  * fails the process before it reads a byte.
  */
@@ -1780,7 +1680,7 @@ function audioInput(frame: LiveAudioFrame): [format: string, options: string[]] 
   if (frame.codec === 'g711a') {
     return ['alaw', ['-ar', '16k', '-ac', '1']];
   }
-  return frame.codec === 'opus' ? ['ogg', []] : ['aac', []];
+  return ['aac', []];
 }
 
 /**
@@ -1830,8 +1730,8 @@ function audioArguments(
 
 /**
  * Decode HomeKit's controller-to-accessory AAC-ELD SRTP and emit every talkback input the SDK accepts: 16 kHz mono
- * AAC-LC in ADTS on stdout, HomeKit's own AAC-ELD access units, copied unchanged, in FLV on fd 3, and 20 ms 48 kHz
- * mono Opus packets in Ogg on fd 4. The opened handle's `codec` names the one that is fed; the others are drained. The SDK owns frame validation, the 640-byte
+ * AAC-LC in ADTS on stdout and HomeKit's own AAC-ELD access units, copied unchanged, in FLV on fd 3. The opened
+ * handle's `codec` names the one that is fed; the other is drained. The SDK owns frame validation, the 640-byte
  * limit and pacing, so FFmpeg produces byte streams rather than imposing another clock.
  */
 function returnAudioArguments(): string[] {
@@ -1874,26 +1774,6 @@ function returnAudioArguments(): string[] {
     '-f',
     'flv',
     'pipe:3',
-    '-map',
-    '0:a:0',
-    '-vn',
-    '-c:a',
-    'libopus',
-    '-application',
-    'voip',
-    '-frame_duration',
-    '20',
-    '-ar',
-    '48k',
-    '-ac',
-    '1',
-    '-b:a',
-    '32k',
-    '-page_duration',
-    '20000',
-    '-f',
-    'ogg',
-    'pipe:4',
   ];
 }
 
@@ -1932,8 +1812,8 @@ function spawnLiveMediaProcess(executable: string, args: readonly string[]): Med
 }
 
 function spawnReturnAudioProcess(executable: string, args: readonly string[]): ReturnAudioProcess {
-  const child = spawn(executable, args, { stdio: ['pipe', 'pipe', 'pipe', 'pipe', 'pipe'] });
-  return Object.assign(child, { eld: child.stdio[3] as Readable, opus: child.stdio[4] as Readable });
+  const child = spawn(executable, args, { stdio: ['pipe', 'pipe', 'pipe', 'pipe'] });
+  return Object.assign(child, { eld: child.stdio[3] as Readable });
 }
 
 function reserveMediaPort(addressVersion: 'ipv4' | 'ipv6'): Promise<ReservedMediaPort> {

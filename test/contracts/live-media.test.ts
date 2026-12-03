@@ -198,13 +198,12 @@ function process(stdin?: StallingAdaptationInput): SyntheticProcess {
   };
 }
 
-type SyntheticReturnAudioProcess = SyntheticProcess & { stdout: PassThrough; eld: PassThrough; opus: PassThrough };
+type SyntheticReturnAudioProcess = SyntheticProcess & { stdout: PassThrough; eld: PassThrough };
 
 function returnAudioProcess(): SyntheticReturnAudioProcess {
   const child = process() as SyntheticReturnAudioProcess;
   child.stdout = new PassThrough();
   child.eld = new PassThrough();
-  child.opus = new PassThrough();
   return child;
 }
 
@@ -226,34 +225,6 @@ function flvStream(config: Buffer, units: Buffer[]): Buffer {
 }
 
 const ELD_TALKBACK_CONFIG = Buffer.from('f8f0212c00bc00', 'hex');
-
-/** An Ogg stream of one page per packet, with a zero checksum, built from the Ogg page layout. */
-function oggStream(packets: Buffer[]): Buffer {
-  return Buffer.concat(
-    packets.map((packet, sequence) => {
-      const lacing = [...Array<number>(Math.floor(packet.length / 255)).fill(255), packet.length % 255];
-      const header = Buffer.alloc(27 + lacing.length);
-      header.write('OggS');
-      header.writeUInt32LE(sequence, 18);
-      header[26] = lacing.length;
-      Buffer.from(lacing).copy(header, 27);
-      return Buffer.concat([header, packet]);
-    }),
-  );
-}
-
-/** Every page of an Ogg stream that holds one whole packet, as its granule position and that packet. */
-function oggPackets(bytes: Buffer): Array<{ granule: number; packet: Buffer }> {
-  const pages: Array<{ granule: number; packet: Buffer }> = [];
-  for (let at = 0; at < bytes.length;) {
-    const table = bytes.subarray(at + 27, at + 27 + bytes[at + 26]!);
-    const size = table.reduce((sum, length) => sum + length, 0);
-    const body = at + 27 + table.length;
-    pages.push({ granule: Number(bytes.readBigUInt64LE(at + 6)), packet: bytes.subarray(body, body + size) });
-    at = body + size;
-  }
-  return pages;
-}
 
 class SyntheticTalkback extends EventEmitter implements TalkbackHandle {
   readonly written: Buffer[] = [];
@@ -944,7 +915,7 @@ describe('live media adaptation', () => {
     session.stream.audio({ codec: 'aac', data: Buffer.alloc(4) });
     await settle();
     const replaced = session.children[1]!;
-    session.stream.audio({ codec: 'opus', data: Buffer.alloc(4) });
+    session.stream.audio({ codec: 'g711a', data: Buffer.alloc(4) });
     await settle();
 
     replaced.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
@@ -1925,29 +1896,6 @@ describe('live media adaptation', () => {
     session.prepared.stop();
   });
 
-  /** Opus packets reach FFmpeg as Ogg Opus: its two headers, then one page per 20 ms packet. */
-  it('hands Opus audio to FFmpeg as an Ogg Opus stream', async () => {
-    const session = await liveSession(undefined, { audio: AAC_ELD_16 });
-    await session.start();
-    const first = Buffer.from([0x78, 1, 2]);
-    const second = Buffer.from([0x78, 3]);
-
-    session.stream.audio({ codec: 'opus', data: first });
-    session.stream.audio({ codec: 'opus', data: second });
-    await settle();
-
-    expect(session.children).toHaveLength(1);
-    expect(inputOptions(session.spawned[0]!)).toEqual(expect.arrayContaining(['-f', 'ogg']));
-    const pages = oggPackets(Buffer.concat(session.children[0]!.input));
-    expect(pages.map(({ packet }) => packet.subarray(0, 8).toString('latin1'))[0]).toBe('OpusHead');
-    expect(pages.slice(1)).toEqual([
-      { granule: 0, packet: Buffer.from('OpusTags\0\0\0\0\0\0\0\0', 'latin1') },
-      { granule: 960, packet: first },
-      { granule: 1920, packet: second },
-    ]);
-    session.prepared.stop();
-  });
-
   it('tells only a raw a-law input the sample rate assumption its format cannot carry', async () => {
     const session = await liveSession(undefined, { audio: AAC_ELD_16 });
     await session.start();
@@ -2220,43 +2168,6 @@ describe('isolated return-audio adaptation', () => {
     await settle();
 
     expect(handle.written).toEqual(units);
-    expect(session.talkbackOutcomes).toEqual([{ outcome: 'talking' }]);
-    session.prepared.stop();
-  });
-
-  /** An Opus speaker is fed 20 ms 48 kHz mono Opus packets from fd 4, one per write, never the AAC outputs. */
-  it('feeds an opus speaker the Opus packets FFmpeg encodes on fd 4', async () => {
-    const handle = new SyntheticTalkback('opus');
-    const session = await talkbackSession(async () => handle);
-    const args = session.returnedArgs[0]!;
-    expect(args.slice(args.indexOf('pipe:3') + 1)).toEqual(
-      expect.arrayContaining([
-        '-c:a',
-        'libopus',
-        '-frame_duration',
-        '20',
-        '-ar',
-        '48k',
-        '-ac',
-        '1',
-        '-f',
-        'ogg',
-        'pipe:4',
-      ]),
-    );
-    const child = session.returned[0]!;
-    child.stdout.write(Buffer.from([0xff, 0xf1, 0x60, 0x40]));
-    await settle();
-    child.eld.write(flvStream(ELD_TALKBACK_CONFIG, [Buffer.alloc(120, 1)]));
-    const packets = [Buffer.alloc(300, 3), Buffer.alloc(80, 4)];
-    const bytes = oggStream([Buffer.from('OpusHead'), Buffer.from('OpusTags'), ...packets]);
-    for (let at = 0; at < bytes.length; at += 23) {
-      child.opus.write(bytes.subarray(at, at + 23));
-      await settle();
-    }
-
-    expect(handle.written).toEqual(packets);
-    expect(child.eld.readableFlowing, 'the unused ELD output is drained').toBe(true);
     expect(session.talkbackOutcomes).toEqual([{ outcome: 'talking' }]);
     session.prepared.stop();
   });
