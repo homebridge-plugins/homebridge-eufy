@@ -11,8 +11,10 @@ import type {
 } from '@mega-yfue/eufy-sdk';
 
 import type { EufyConfig } from '../configuration.js';
+import { indexDeviceEvidence } from '../device/member-evidence.js';
+import { isBatteryPowered } from '../device/member-trust.js';
 import { discoverCompleteDeviceRegistry, type CompleteDeviceSnapshot } from '../device/snapshot.js';
-import { createSdkLogger, reportRealtimeReadiness, type PlatformLogger } from '../diagnostics.js';
+import { createSdkLogger, reportRealtimeReadiness, reportRuntimeNotice, type PlatformLogger } from '../diagnostics.js';
 
 export type SdkStartResult =
   | {
@@ -100,6 +102,20 @@ export class PersistedSdkClient implements SdkClient {
     this.epoch += 1;
     this.inventoryListener?.({ state: 'degraded' });
   };
+  /**
+   * States on the console that a battery device ended its own P2P session, by closing it or going silent, which
+   * is how it sleeps to save power. A session this side closed, or one a mains device lost, states nothing.
+   */
+  private readonly handleP2pClose = (stationSn: string, reason: string): void => {
+    const device = this.registry.get(stationSn);
+    if (
+      (reason === 'peer-closed' || reason === 'timed-out') &&
+      device &&
+      isBatteryPowered(indexDeviceEvidence(device.describe()).members)
+    ) {
+      reportRuntimeNotice(this.logger ?? {}, 'camera-asleep', { device: device.name });
+    }
+  };
   private readonly refreshInventory = (): void => {
     if (this.inventoryReady) {
       this.scheduleRefresh();
@@ -146,6 +162,7 @@ export class PersistedSdkClient implements SdkClient {
     client.on('deviceAdded', this.refreshInventory);
     client.on('deviceRemoved', this.refreshInventory);
     client.on('deviceCapabilities', this.refreshInventory);
+    client.on('p2pClose', this.handleP2pClose);
     if (!client.loggedIn) {
       return { state: 'authentication-required' };
     }
@@ -191,6 +208,7 @@ export class PersistedSdkClient implements SdkClient {
     client?.off('deviceAdded', this.refreshInventory);
     client?.off('deviceRemoved', this.refreshInventory);
     client?.off('deviceCapabilities', this.refreshInventory);
+    client?.off('p2pClose', this.handleP2pClose);
     await client?.disconnect();
     this.registry = new Map();
     this.houseIds = new Map();

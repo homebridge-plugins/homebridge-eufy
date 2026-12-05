@@ -2533,6 +2533,7 @@ const RUNTIME_NOTICES = {
   'camera-snapshot-cache-invalid': ['warn', 'log.snapshotCacheInvalid'],
   'discarded-v4-settings-unacknowledged': ['warn', 'log.discardedSettings'],
   'owner-account': ['warn', 'log.notice.ownerAccount'],
+  'camera-asleep': ['info', 'log.notice.cameraAsleep'],
 } as const satisfies Record<string, NoticeRow>;
 
 type NoticeRow = readonly ['info' | 'warn' | 'error', string, string?];
@@ -2857,18 +2858,22 @@ function runtimeNoticeRecord(code: RuntimeNoticeCode, durationMs: number | undef
   };
 }
 
-/** Emits one fixed-shape operational notice selected by its allowlisted code. */
+/**
+ * Emits one fixed-shape operational notice selected by its allowlisted code.
+ *
+ * `device` names a device on the console line only; the record never carries it.
+ */
 export function reportRuntimeNotice(
-  target: Pick<PlatformLogger, 'error' | 'warn'> & Partial<Pick<PlatformLogger, 'debug' | 'info'>>,
+  target: Partial<PlatformLogger>,
   code: RuntimeNoticeCode,
-  fields: { durationMs?: number; finishBy?: string } = {},
+  fields: { durationMs?: number; finishBy?: string; device?: string } = {},
 ): void {
   const record = runtimeNoticeRecord(
     code,
     fields.durationMs === undefined ? undefined : Math.max(0, Math.trunc(fields.durationMs)),
   );
   target[record.level]?.(
-    `[${code}] ${localize(target, record.messageKey, { durationMs: record.durationMs ?? 0, finishBy: fields.finishBy ?? '' })}`,
+    `[${code}] ${localize(target, record.messageKey, { durationMs: record.durationMs ?? 0, finishBy: fields.finishBy ?? '', device: fields.device ?? '' })}`,
   );
   target.debug?.(JSON.stringify(record));
 }

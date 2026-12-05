@@ -797,6 +797,57 @@ describe('persisted runtime owner', () => {
     expect(getDevices).toHaveBeenCalledOnce();
   });
 
+  /**
+   * A battery device that closes its own P2P session or goes silent is named on the console as asleep; a session
+   * this side closed, or a mains device losing one, states nothing, and the record never carries the name.
+   */
+  it('names a battery device that ended its own session as asleep', async () => {
+    const { persistence } = await activeRuntime();
+    const active = await persistence.active();
+    const battery = {
+      capability: 'battery',
+      accessor: 'battery',
+      reads: [{ accessor: 'level', property: 'synthetic_battery', type: 'number', writable: false }],
+      actions: [],
+      undescribedActions: [],
+      events: [],
+    };
+    const devices: Record<string, Device> = {
+      'synthetic-battery': {
+        name: 'Synthetic Garden',
+        describe: () => ({ ...manifest('synthetic-battery'), details: [battery] }),
+      } as unknown as Device,
+      'synthetic-mains': { name: 'Synthetic Hall', describe: () => manifest('synthetic-mains') } as unknown as Device,
+    };
+    const listeners = new Map<string, (...args: unknown[]) => void>();
+    const client = {
+      loggedIn: true,
+      login: vi.fn(async () => ({ status: 'ok' as const, raw: { restored: true } })),
+      waitForRealtime: vi.fn(async () => realtimeReady()),
+      on: vi.fn((event: string, listener: (...args: unknown[]) => void) => listeners.set(event, listener)),
+      off: vi.fn(),
+      getDevices: vi.fn(async () => Object.keys(devices).map((sn) => ({ sn }))),
+      getDevice: vi.fn(async (sn: string) => devices[sn]),
+    } as unknown as EufyMega;
+    const info = vi.fn();
+    const debug = vi.fn();
+    const config = parseConfig({ platform: 'HomebridgeEufy', username: 'runtime@example.invalid', password: 'p' });
+    await new PersistedSdkClient(config, active!, client, { info, debug }).start();
+    debug.mockClear();
+
+    const close = listeners.get('p2pClose')!;
+    close('synthetic-battery', 'peer-closed');
+    close('synthetic-battery', 'timed-out');
+    close('synthetic-battery', 'local');
+    close('synthetic-mains', 'timed-out');
+
+    expect(info.mock.calls).toEqual([
+      ['[camera-asleep] Synthetic Garden went to sleep to preserve its battery; the next view wakes it.'],
+      ['[camera-asleep] Synthetic Garden went to sleep to preserve its battery; the next view wakes it.'],
+    ]);
+    expect(JSON.stringify(debug.mock.calls)).not.toContain('Synthetic Garden');
+  });
+
   /** Each plane's startup is recorded by its counts, which a ready-or-degraded outcome alone cannot tell apart. */
   it('records how each realtime plane settled', async () => {
     const { persistence } = await activeRuntime();
@@ -940,6 +991,7 @@ describe('persisted runtime owner', () => {
       'deviceAdded',
       'deviceRemoved',
       'deviceCapabilities',
+      'p2pClose',
     ]);
 
     const contactEvent = { eventName: 'contactState', deviceSn: 'synthetic-current', open: true };

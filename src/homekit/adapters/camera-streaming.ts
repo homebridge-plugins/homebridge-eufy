@@ -13,7 +13,12 @@ import type {
 } from 'homebridge';
 
 import { satisfiesMemberRequirements } from '../../device/member-evidence.js';
-import { cameraEnablementReader, observesCameraEnablement, untrusted } from '../../device/member-trust.js';
+import {
+  cameraEnablementReader,
+  isBatteryPowered,
+  observesCameraEnablement,
+  untrusted,
+} from '../../device/member-trust.js';
 import {
   CAMERA_ENABLED_WRITE,
   deviceOperationIssuer,
@@ -47,7 +52,6 @@ import type {
   SnapshotMode,
   TalkbackOutcome,
 } from '../../media/contracts.js';
-import { isBatteryPowered } from './battery.js';
 import { hasAdmittedDoorbellPress } from './doorbell.js';
 import { hasAdmittedMotionEvents, motionSensorService } from './motion.js';
 import type {
