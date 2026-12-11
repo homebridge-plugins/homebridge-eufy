@@ -214,7 +214,7 @@ function armingManifest(serial: string): DeviceManifest {
   };
 }
 
-function lockManifest(serial: string, model = 'T8531'): DeviceManifest {
+function lockManifest(serial: string, model = 'T8530'): DeviceManifest {
   return {
     sn: serial,
     name: 'Synthetic lock',
@@ -843,7 +843,7 @@ describe('HomeKit registry reconciliation', () => {
     expect(recording.unregisterPlatformAccessories).not.toHaveBeenCalled();
   });
 
-  it('represents lock targets only for the exact evidenced T8531 boundary', async () => {
+  it('represents a lock on any device offering lock and unlock, and none on one offering only unlock', async () => {
     const serial = 'synthetic-video-lock';
     const source = new RegistrySource();
     const recording = recordingApi();
@@ -866,24 +866,13 @@ describe('HomeKit registry reconciliation', () => {
     source.publishEvent({ eventName: 'lockState', deviceSn: serial, eventType: LockPushEvent.MANUAL_UNLOCK });
     expect(current.value).toBe(Characteristic.LockCurrentState.UNSECURED);
 
-    for (const [suffix, model] of [
-      ['garage-family', 'T85D0'],
-      ['other-family', 'T0000'],
-    ] as const) {
-      const nearMissSource = new RegistrySource();
-      const nearMissRecording = recordingApi();
-      new HomeKitReconciler(nearMissSource, nearMissRecording.api, vi.fn()).start();
-      const nearMiss = lockManifest(`synthetic-${suffix}`, model);
-      nearMissSource.publish(registryView(1, new Map([[nearMiss.sn, lockDevice()]]), snapshot(nearMiss)));
-      expect(nearMissRecording.registerPlatformAccessories, suffix).not.toHaveBeenCalled();
-    }
-    const missingModelSource = new RegistrySource();
-    const missingModelRecording = recordingApi();
-    new HomeKitReconciler(missingModelSource, missingModelRecording.api, vi.fn()).start();
-    const missingModel = lockManifest('synthetic-missing-model');
-    delete missingModel.model;
-    missingModelSource.publish(registryView(1, new Map([[missingModel.sn, lockDevice()]]), snapshot(missingModel)));
-    expect(missingModelRecording.registerPlatformAccessories).not.toHaveBeenCalled();
+    const unlockOnlySource = new RegistrySource();
+    const unlockOnlyRecording = recordingApi();
+    new HomeKitReconciler(unlockOnlySource, unlockOnlyRecording.api, vi.fn()).start();
+    const unlockOnly = lockManifest('synthetic-unlock-only', 'T8790');
+    unlockOnly.details[0]!.actions = [{ name: 'unlock', form: 'momentary' }];
+    unlockOnlySource.publish(registryView(1, new Map([[unlockOnly.sn, lockDevice()]]), snapshot(unlockOnly)));
+    expect(unlockOnlyRecording.registerPlatformAccessories).not.toHaveBeenCalled();
   });
 
   it('withdraws and recreates only the affected service while another primary member remains', () => {

@@ -1,7 +1,7 @@
 import type { AnyDeviceEvent, ArmingMode, AvailabilityObservation, Device } from '@mega-yfue/eufy-sdk';
 import type { HAP, PlatformAccessory, Service, WithUUID } from 'homebridge';
 
-import type { DeviceMemberEvidence, DeviceProductRequirement } from '../device/member-evidence.js';
+import type { DeviceMemberEvidence } from '../device/member-evidence.js';
 import type {
   LiveMediaAdapter,
   LiveVideoSettings,
@@ -179,7 +179,6 @@ export interface AttachedAdapter {
 export interface HomeKitAdapter {
   readonly key: string;
   readonly role: 'primary-purpose' | 'supplemental';
-  readonly requiresProduct?: DeviceProductRequirement;
   readonly requires: readonly DeviceMemberEvidence[];
   readonly requiresAny?: readonly DeviceMemberEvidence[];
   /** The stable evidence ids of every SDK member this adapter represents. */

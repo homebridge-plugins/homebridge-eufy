@@ -3,7 +3,6 @@ import type { DeviceManifest } from '@mega-yfue/eufy-sdk';
 import {
   indexDeviceEvidence,
   satisfiesMemberRequirements,
-  satisfiesProductRequirement,
   type DeviceEvidenceIndex,
 } from '../device/member-evidence.js';
 import type { HomeKitAdapter } from './adapter.js';
@@ -16,10 +15,8 @@ export function admittedHomeKitAdapters(
   manifest: DeviceManifest,
   evidence: DeviceEvidenceIndex = indexDeviceEvidence(manifest),
 ): AdmittedHomeKitAdapter[] {
-  return (Object.entries(ADAPTER_REGISTRY) as Array<[string, HomeKitAdapter]>).filter(
-    ([, adapter]) =>
-      satisfiesProductRequirement(evidence.product, adapter.requiresProduct) &&
-      satisfiesMemberRequirements(evidence.members, adapter.requires, adapter.requiresAny),
+  return (Object.entries(ADAPTER_REGISTRY) as Array<[string, HomeKitAdapter]>).filter(([, adapter]) =>
+    satisfiesMemberRequirements(evidence.members, adapter.requires, adapter.requiresAny),
   );
 }
 
