@@ -209,8 +209,8 @@ Every one of these has already produced a false conclusion, so each is checked r
 - **`package.json` must not be committed with the `file:` dependency.** The contract suite passes on a linked
   checkout: the packed-entry-point contract skips while the specifier is `file:`, because a packed tarball
   cannot resolve a working copy, and continuous integration sets `CI`, which refuses that exemption.
-  Publication refuses the specifier too, because `prepublishOnly` builds and qualifies the release before it
-  verifies, and release qualification rejects a `file:` specifier and a symlinked install outright. So a local
+  Publication refuses the specifier too, because `prepublishOnly` qualifies the release after it verifies, and
+  release qualification rejects a `file:` specifier and a symlinked install outright. So a local
   run is green and a `file:` specifier that reaches a commit fails the
   gate instead of hiding in it. A failing local suite is a defect. What a linked checkout still
   cannot do is build against the published pin, so while the committed pin names an SDK older than the
