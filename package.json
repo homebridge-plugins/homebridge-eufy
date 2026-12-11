@@ -31,7 +31,7 @@
     "qualify:release": "node scripts/qualify-release.mjs",
     "test": "vitest run",
     "verify": "npm run lint && npm run guard:no-ecs && npm run build && npm test",
-    "prepublishOnly": "npm run build && npm run qualify:release && npm run verify"
+    "prepublishOnly": "npm run verify && npm run qualify:release"
   },
   "keywords": [
     "homebridge-plugin",

@@ -138,17 +138,9 @@ jobs:
           npm rebuild ffmpeg-for-homebridge --foreground-scripts
           node_modules/ffmpeg-for-homebridge/ffmpeg -version
 
-      # The gate runs here, at the exact commit being published, before anything touches the registry.
-      # `prepublishOnly` runs it again with release qualification during `npm publish`, which is what covers a
-      # publication that did not come through this workflow.
-      - name: Verify
-        run: npm run verify
-
-      # Inspect what actually ships before it ships — a stray path in the tarball listing is the signal
-      # that something leaked into the package.
-      - name: Inspect the tarball
-        run: npm pack --dry-run
-
+      # `prepublishOnly` is the gate: it verifies and qualifies this exact commit before anything touches the
+      # registry, and covers a publication that does not come through this workflow too. `npm publish` lists
+      # the tarball's contents itself.
       - name: Publish to npm with OIDC
         run: npm publish --tag ${{ steps.release.outputs.channel }} --provenance --access public
 
