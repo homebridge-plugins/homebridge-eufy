@@ -88,6 +88,16 @@ export function isBatteryLevel(value: unknown): value is number {
 }
 
 /**
+ * Whether a device is powered by a battery, which the SDK proves by the device reporting a level at all.
+ *
+ * It is the same evidence the SDK derives every media egress's power budget from, and a solar panel charges a
+ * battery rather than replacing it, so one answer covers both.
+ */
+export function isBatteryPowered(evidence: ReadonlyMap<string, DeviceMemberEvidence>): boolean {
+  return satisfiesMemberRequirements(evidence, [BATTERY_LEVEL_READ]);
+}
+
+/**
  * What a battery-level reading says, where the device reports one.
  *
  * Nothing is answered for a value that is absent, that is not a percentage, or whose read faults: unobserved is
@@ -99,7 +109,7 @@ export function batteryLevel(
   battery: BatteryActions,
   evidence: ReadonlyMap<string, DeviceMemberEvidence>,
 ): number | undefined {
-  if (!satisfiesMemberRequirements(evidence, [BATTERY_LEVEL_READ])) {
+  if (!isBatteryPowered(evidence)) {
     return undefined;
   }
   try {

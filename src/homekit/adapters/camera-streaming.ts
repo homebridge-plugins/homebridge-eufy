@@ -1,5 +1,4 @@
 import type { AnyDeviceEvent, CameraActions } from '@mega-yfue/eufy-sdk';
-import { NightVision } from '@mega-yfue/eufy-sdk';
 import type {
   CameraController,
   CameraRecordingConfiguration,
@@ -14,7 +13,12 @@ import type {
 } from 'homebridge';
 
 import { satisfiesMemberRequirements } from '../../device/member-evidence.js';
-import { cameraEnablementReader, observesCameraEnablement, untrusted } from '../../device/member-trust.js';
+import {
+  cameraEnablementReader,
+  isBatteryPowered,
+  observesCameraEnablement,
+  untrusted,
+} from '../../device/member-trust.js';
 import {
   CAMERA_ENABLED_WRITE,
   deviceOperationIssuer,
@@ -48,7 +52,6 @@ import type {
   SnapshotMode,
   TalkbackOutcome,
 } from '../../media/contracts.js';
-import { isBatteryPowered } from './battery.js';
 import { hasAdmittedDoorbellPress } from './doorbell.js';
 import { hasAdmittedMotionEvents, motionSensorService } from './motion.js';
 import type {
@@ -162,8 +165,8 @@ const CAMERA_STATUS_LED_READ = { id: 'camera.statusLed.read', kind: 'read', type
 const CAMERA_STATUS_LED_WRITE = { id: 'camera.statusLed.persistent-operation', kind: 'persistent-operation' } as const;
 
 /**
- * Night vision, presented on the same service. The SDK reports it as a three-value mode and HomeKit carries
- * one boolean, so the projection is this plugin's: see {@link nightVisionPresentation}.
+ * Night vision, presented on the same service. The SDK reports it as the product's own labelled modes and
+ * HomeKit carries one boolean, so the projection is this plugin's: see {@link nightVisionPresentation}.
  */
 const CAMERA_NIGHT_VISION_READ = { id: 'camera.nightVision.read', kind: 'read', type: 'enum', writable: true } as const;
 const CAMERA_NIGHT_VISION_WRITE = {
@@ -171,8 +174,21 @@ const CAMERA_NIGHT_VISION_WRITE = {
   kind: 'persistent-operation',
 } as const;
 
-/** The night-vision modes the SDK declares, which are the only readings this plugin will project. */
-const NIGHT_VISION_MODES: ReadonlySet<number> = new Set(Object.values(NightVision));
+/**
+ * The night-vision modes the SDK labels for this camera, the one labelled `Off`, and the one turned on when no lit
+ * mode was ever observed: the mode labelled `Infrared`, else the first other mode. Absent without an `Off` mode,
+ * because HomeKit's boolean has nothing to write for false.
+ */
+function nightVisionModes(
+  context: AdapterAttachmentContext,
+): { modes: ReadonlySet<number>; off: number; on: number } | undefined {
+  const labels = Object.entries(context.evidence.get(CAMERA_NIGHT_VISION_READ.id)?.labels ?? {});
+  const off = labels.find(([, label]) => /^off$/i.test(label.trim()));
+  const on = labels.find(([, label]) => /^infrared$/i.test(label.trim())) ?? labels.find((entry) => entry !== off);
+  return off && on
+    ? { modes: new Set(labels.map(([value]) => Number(value))), off: Number(off[0]), on: Number(on[0]) }
+    : undefined;
+}
 
 /**
  * How often an active live session re-reads the enablement observation.
@@ -911,16 +927,14 @@ function homeKitActiveOperation(
 }
 
 /**
- * Presents night vision as the one boolean HomeKit carries, over the three modes the SDK reports.
+ * Presents night vision as the one boolean HomeKit carries, over the modes the SDK labels for this camera.
  *
  * `Off` is the only mode that is not night vision, so anything else reads as on. Turning it on again restores
- * the mode this camera last reported for itself rather than a mode chosen here, because full colour night
- * vision is not offered by every model — the SDK says so, and writing infrared blindly would silently
- * downgrade a camera whose owner had chosen colour. That mode is retained on the accessory, so it survives a
- * reconciliation and a restart: an attachment-local memory would be empty exactly when the camera currently
- * reads off, which is when the restore matters. A camera whose lit mode has never been observed at all is
- * turned on to infrared, which is the mode the SDK reports for every family and the one it says a model may
- * offer without offering colour.
+ * the mode this camera last reported for itself rather than a mode chosen here, because the modes differ per
+ * product and writing one blindly would silently change a camera whose owner had chosen another. That mode is
+ * retained on the accessory, so it survives a reconciliation and a restart: an attachment-local memory would be
+ * empty exactly when the camera currently reads off, which is when the restore matters. A camera whose lit mode
+ * has never been observed at all is turned on to {@link nightVisionModes}' default.
  *
  * A reading outside the modes the SDK declares is refused rather than projected, because "not off" would
  * otherwise make any unexpected number read as night vision and be written back as a mode.
@@ -931,24 +945,22 @@ function nightVisionPresentation(
   { camera, issue, readNumber }: Pick<OperatingModeControls, 'camera' | 'issue' | 'readNumber'>,
 ): void {
   const { hap } = context;
+  const { modes, off, on } = nightVisionModes(context)!;
   interface NightVisionContext {
     homebridgeEufyCameraNightVision?: { version: 1; mode: number };
   }
   const retained = (context.accessory.context ?? {}) as NightVisionContext;
   context.accessory.context = retained;
   const stored = retained.homebridgeEufyCameraNightVision;
-  let lit =
-    stored?.version === 1 && NIGHT_VISION_MODES.has(stored.mode) && stored.mode !== NightVision.Off
-      ? stored.mode
-      : undefined;
+  let lit = stored?.version === 1 && modes.has(stored.mode) && stored.mode !== off ? stored.mode : undefined;
   const mode = (): number => {
     const reading = readNumber(
       'camera',
       'nightVision',
       () => camera.nightVision,
-      (value) => NIGHT_VISION_MODES.has(value),
+      (value) => modes.has(value),
     );
-    if (reading !== NightVision.Off && lit !== reading) {
+    if (reading !== off && lit !== reading) {
       lit = reading;
       retained.homebridgeEufyCameraNightVision = { version: 1, mode: reading };
       context.persist();
@@ -956,19 +968,19 @@ function nightVisionPresentation(
     return reading;
   };
   const characteristic = service.getCharacteristic(hap.Characteristic.NightVision);
-  characteristic.onGet(() => mode() !== NightVision.Off);
+  characteristic.onGet(() => mode() !== off);
   characteristic.onSet((value: unknown) => {
     if (typeof value !== 'boolean') {
       throw new hap.HapStatusError(hap.HAPStatus.INVALID_VALUE_IN_REQUEST);
     }
-    const requested = value ? (lit ?? NightVision.Infrared) : NightVision.Off;
+    const requested = value ? (lit ?? on) : off;
     return issue(
       'camera',
       'nightVision',
       () => camera.setNightVision!(requested),
       () => {
         try {
-          characteristic.updateValue(mode() !== NightVision.Off);
+          characteristic.updateValue(mode() !== off);
         } catch {}
       },
     );
@@ -979,6 +991,7 @@ function nightVisionPresentation(
 function presentsNightVision(context: AdapterAttachmentContext, camera: CameraActions): boolean {
   return (
     satisfiesMemberRequirements(context.evidence, [CAMERA_NIGHT_VISION_READ, CAMERA_NIGHT_VISION_WRITE]) &&
+    nightVisionModes(context) !== undefined &&
     typeof camera.setNightVision === 'function' &&
     !untrusted(camera, 'nightVision')
   );

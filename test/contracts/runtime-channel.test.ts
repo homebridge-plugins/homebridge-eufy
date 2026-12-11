@@ -23,6 +23,7 @@ import {
   RUNTIME_CHANNEL_PROTOCOL,
   RUNTIME_CHANNEL_RESPONSE_TIMEOUT_MS,
   RUNTIME_CHANNEL_STAND_DOWN_TIMEOUT_MS,
+  RUNTIME_CHANNEL_WRITE_TIMEOUT_MS,
   RUNTIME_DIAGNOSTICS_PATH,
   type RuntimeChannelAuthorization,
   type RuntimeChannelDevice,
@@ -909,8 +910,9 @@ describe('runtime channel guarantees that must hold rather than be described', (
       connect: RUNTIME_CHANNEL_CONNECT_TIMEOUT_MS,
       response: RUNTIME_CHANNEL_RESPONSE_TIMEOUT_MS,
       idle: RUNTIME_CHANNEL_IDLE_TIMEOUT_MS,
+      write: RUNTIME_CHANNEL_WRITE_TIMEOUT_MS,
       frame: RUNTIME_CHANNEL_FRAME_BYTES,
-    }).toEqual({ connect: 1_000, response: 5_000, idle: 30_000, frame: 1024 * 1024 });
+    }).toEqual({ connect: 1_000, response: 5_000, idle: 40_000, write: 35_000, frame: 1024 * 1024 });
   });
 
   /**

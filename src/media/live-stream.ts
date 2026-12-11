@@ -1,5 +1,5 @@
 import type { LiveAudioFrame, LiveStreamConsumer, LiveVideoConfig, LiveVideoFrame, TalkbackHandle } from '@mega-yfue/eufy-sdk';
-import { LiveStreamStartError, StationKeyUnavailableError, StationUnreachableError } from '@mega-yfue/eufy-sdk';
+import { LiveStreamStartError, StationUnreachableError } from '@mega-yfue/eufy-sdk';
 import { createSocket } from 'node:dgram';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -132,13 +132,10 @@ function liveSourceFailure(error: unknown): LiveSessionFailure {
  * Why a source stopped producing, as this domain's bounded vocabulary.
  *
  * A station names its own failures apart from the camera's: every camera behind a base that did not connect
- * fails together, and a sealed start the station gave no key for does not resolve by retrying.
+ * fails together.
  */
-export function sourceFailure(error: unknown): 'station-unreachable' | 'station-key-unavailable' | 'source-error' {
-  if (error instanceof StationUnreachableError) {
-    return 'station-unreachable';
-  }
-  return error instanceof StationKeyUnavailableError ? 'station-key-unavailable' : 'source-error';
+export function sourceFailure(error: unknown): 'station-unreachable' | 'source-error' {
+  return error instanceof StationUnreachableError ? 'station-unreachable' : 'source-error';
 }
 
 /** One adaptation process, in the terms every adapted media session controls it by. */
@@ -1203,7 +1200,7 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
         return;
       }
       if (talkbackSink) {
-        if (talkbackHandle?.codec === 'aac-eld') {
+        if (talkbackHandle?.codec !== 'aac-lc') {
           return;
         }
         try {
@@ -1256,7 +1253,7 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
             sink.on('error', () => failTalkback('device-audio-failed'));
             if (handle.codec === 'aac-eld') {
               const reader = new FlvAacReader();
-              child.eld.on('data', (eldChunk: Buffer) => writeReturnFrames(child, reader, sink, eldChunk));
+              child.eld.on('data', (frames: Buffer) => writeReturnFrames(child.eld, reader, sink, frames));
               child.stdout.resume();
               transport.onTalkbackOutcome?.({ outcome: 'talking' });
               return;
@@ -1286,20 +1283,25 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
 
     /**
      * Write the access units completed by one ELD output chunk through the SDK's object-mode writable,
-     * holding fd 3 from the first refusal until that writable drains. What stays buffered is the SDK's
+     * holding that output from the first refusal until the writable drains. What stays buffered is the SDK's
      * bounded pacing queue and at most the rest of the one read that was in hand. A write that fails or
      * ends the talkback stops the loop.
      */
-    const writeReturnFrames = (child: ReturnAudioProcess, reader: FlvAacReader, sink: Writable, chunk: Buffer): void => {
+    const writeReturnFrames = (
+      output: Readable,
+      reader: FlvAacReader,
+      sink: Writable,
+      chunk: Buffer,
+    ): void => {
       for (const data of reader.push(chunk)) {
         if (stopped || talkbackEnded) {
           return;
         }
-        if (!sink.write(data) && !child.eld.isPaused()) {
-          child.eld.pause();
+        if (!sink.write(data) && !output.isPaused()) {
+          output.pause();
           sink.once('drain', () => {
             if (!stopped && !talkbackEnded) {
-              child.eld.resume();
+              output.resume();
             }
           });
         }
@@ -1309,9 +1311,9 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
     /**
      * Hand the accessory audio endpoint to FFmpeg and give the spawned process a bounded bind grace before
      * stream start is acknowledged. FFmpeg owns SRTP authentication, RTP AAC-ELD depacketization, decoding,
-     * the AAC-LC ADTS encoding on stdout, and the copy of HomeKit's AAC-ELD access units on fd 3; the SDK
-     * handle remains unopened until the process produces decoded audio, and the handle's `codec` then
-     * selects the ADTS output (stdout) or the ELD output (fd 3).
+     * the AAC-LC ADTS encoding on stdout and the copy of HomeKit's AAC-ELD access units on fd 3; the SDK handle
+     * remains unopened until the process produces decoded audio, and the handle's `codec` then selects the ADTS
+     * output (stdout) or the ELD output (fd 3).
      */
     const startReturnAudio = async (camera: LiveMediaSource, selection: NegotiatedLiveAudio | undefined): Promise<void> => {
       if (!camera.talkback || !selection || !transport.audio || !audioPort) {
@@ -1727,8 +1729,8 @@ function audioArguments(
 }
 
 /**
- * Decode HomeKit's controller-to-accessory AAC-ELD SRTP and emit both talkback inputs the SDK accepts: 16 kHz mono
- * AAC-LC in ADTS on stdout, and HomeKit's own AAC-ELD access units, copied unchanged, in FLV on fd 3. The opened
+ * Decode HomeKit's controller-to-accessory AAC-ELD SRTP and emit every talkback input the SDK accepts: 16 kHz mono
+ * AAC-LC in ADTS on stdout and HomeKit's own AAC-ELD access units, copied unchanged, in FLV on fd 3. The opened
  * handle's `codec` names the one that is fed; the other is drained. The SDK owns frame validation, the 640-byte
  * limit and pacing, so FFmpeg produces byte streams rather than imposing another clock.
  */

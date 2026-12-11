@@ -14,7 +14,7 @@ import type {
   TalkbackHandle,
 } from '@mega-yfue/eufy-sdk';
 import { LiveStreamStartError } from '@mega-yfue/eufy-sdk';
-import { StationKeyUnavailableError, StationUnreachableError } from '@mega-yfue/eufy-sdk';
+import { StationUnreachableError } from '@mega-yfue/eufy-sdk';
 import bundledFfmpegPath from 'ffmpeg-for-homebridge';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -236,7 +236,7 @@ class SyntheticTalkback extends EventEmitter implements TalkbackHandle {
 
   constructor(readonly codec: TalkbackCodec = 'aac-lc') {
     super();
-    this.sink = codec === 'aac-eld' ? new PassThrough({ objectMode: true, highWaterMark: 4 }) : new PassThrough();
+    this.sink = codec !== 'aac-lc' ? new PassThrough({ objectMode: true, highWaterMark: 4 }) : new PassThrough();
     this.sink.on('data', (chunk: Buffer) => this.written.push(Buffer.from(chunk)));
   }
 
@@ -915,7 +915,7 @@ describe('live media adaptation', () => {
     session.stream.audio({ codec: 'aac', data: Buffer.alloc(4) });
     await settle();
     const replaced = session.children[1]!;
-    session.stream.audio({ codec: 'opus', data: Buffer.alloc(4) });
+    session.stream.audio({ codec: 'g711a', data: Buffer.alloc(4) });
     await settle();
 
     replaced.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
@@ -1969,17 +1969,14 @@ describe('live media adaptation', () => {
    * Reported as `source-error`, both read as the camera's fault. The stage stays `sdk-source-acquisition`,
    * because that is where the session ended.
    */
-  it('names a station that could not be reached, and one that withheld its key', async () => {
-    for (const [error, reason] of [
-      [new StationUnreachableError(20_000), 'station-unreachable'],
-      [new StationKeyUnavailableError(), 'station-key-unavailable'],
-    ] as const) {
-      const session = await liveSession({ live: () => Promise.reject(error) });
-      await expect(session.start()).rejects.toThrow();
+  it('names a station that could not be reached', async () => {
+    const session = await liveSession({ live: () => Promise.reject(new StationUnreachableError(20_000)) });
+    await expect(session.start()).rejects.toThrow();
 
-      expect(session.outcomes).toEqual([{ outcome: 'failed', reason, stage: 'sdk-source-acquisition' }]);
-      expect(session.onVideoFailure).toHaveBeenCalledOnce();
-    }
+    expect(session.outcomes).toEqual([
+      { outcome: 'failed', reason: 'station-unreachable', stage: 'sdk-source-acquisition' },
+    ]);
+    expect(session.onVideoFailure).toHaveBeenCalledOnce();
   });
 
   it('bounds stalled source acquisition and no-RTCP sessions', async () => {
@@ -2144,7 +2141,7 @@ describe('isolated return-audio adaptation', () => {
   it('copies HomeKit return audio, unchanged AAC-ELD, into FLV on fd 3', async () => {
     const session = await talkbackSession(async () => new SyntheticTalkback());
     const args = session.returnedArgs[0]!;
-    const fd3 = args.slice(args.lastIndexOf('-map'));
+    const fd3 = args.slice(args.indexOf('pipe:1') + 1, args.indexOf('pipe:3') + 1);
     expect(fd3).toEqual([
       '-map',
       '0:a:0',

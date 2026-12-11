@@ -8,16 +8,17 @@
       .replaceAll("'", '&#039;');
   }
 
+  /** The nine modes a station reports; a house is set only to the three marked settable. */
   const EUFY_MODES = [
-    { value: 'away', label: 'Away' },
-    { value: 'home', label: 'Home' },
+    { value: 'away', label: 'Away', settable: true },
+    { value: 'home', label: 'Home', settable: true },
     { value: 'schedule', label: 'Schedule' },
     { value: 'custom1', label: 'Custom 1' },
     { value: 'custom2', label: 'Custom 2' },
     { value: 'custom3', label: 'Custom 3' },
     { value: 'off', label: 'Off' },
     { value: 'geo', label: 'Geofencing' },
-    { value: 'disarmed', label: 'Disarmed' },
+    { value: 'disarmed', label: 'Disarmed', settable: true },
   ];
   /** What each HomeKit state means where the household assigned nothing, as the adapter resolves it. */
   const DEFAULT_ARMING_MODES = { home: 'home', away: 'away', off: 'disarmed' };
@@ -47,7 +48,7 @@
     const rows = ARMING_SLOTS.map(({ slot, label }) => {
       const value = assigned[slot] ?? '';
       const id = `arming-${escapeHtml(device.serial)}-${slot}`;
-      const options = EUFY_MODES.map(
+      const options = EUFY_MODES.filter((mode) => mode.settable || mode.value === value).map(
         (mode) =>
           `<option value="${mode.value}"${value === mode.value ? ' selected' : ''}>${escapeHtml(mode.label)}</option>`,
       ).join('');
@@ -300,6 +301,7 @@
     elements.dashboard.hidden = false;
     elements.masthead.hidden = true;
     renderUpdatePending(result, messages, elements);
+    if (elements.ownerAccount) elements.ownerAccount.hidden = result.ownerAccount !== true;
     renderDevices(result.devices, config, messages, elements.groups);
     elements.setup.hidden = true;
     elements.authenticate.hidden = false;

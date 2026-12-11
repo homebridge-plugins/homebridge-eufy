@@ -37,8 +37,8 @@ export const RUNTIME_CHANNEL_CONNECT_TIMEOUT_MS = 1_000;
 /** How long a client waits for one answer, after which the runtime is absent. */
 export const RUNTIME_CHANNEL_RESPONSE_TIMEOUT_MS = 5_000;
 
-/** How long a connection may say nothing before the server closes it. */
-export const RUNTIME_CHANNEL_IDLE_TIMEOUT_MS = 30_000;
+/** How long a connection may say nothing before the server closes it, past a pending write's own wait. */
+export const RUNTIME_CHANNEL_IDLE_TIMEOUT_MS = 40_000;
 
 /**
  * The largest unterminated frame either side accepts, matching the persisted tracker's own read cap.
@@ -152,10 +152,9 @@ export interface RuntimeChannelDeviceSettingWrite {
 /**
  * How long a client waits for a settings write, measured from the request.
  *
- * A write reaches the device over its station's session, which may first have to be connected, so it outlasts an
- * ordinary answer.
+ * It outlasts the SDK's own write answer bound (`WRITE_ANSWER`, 30 s), so the SDK's outcome arrives before this does.
  */
-export const RUNTIME_CHANNEL_WRITE_TIMEOUT_MS = 20_000;
+export const RUNTIME_CHANNEL_WRITE_TIMEOUT_MS = 35_000;
 
 /**
  * How long a client waits for a requested stand-down, measured from the request.

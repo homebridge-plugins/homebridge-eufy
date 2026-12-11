@@ -26,6 +26,7 @@ function session(userId: string): PersistedSession {
     keyIdent: `key-${userId}`,
     tokenExpiresAt: 0,
     savedAt: 1,
+    rtc: { T9000P0000000000: { aes: '00'.repeat(16), contactId: 'contact', addr: '192.0.2.1:8080', authTimestamp: 1 } },
   } as PersistedSession;
 }
 

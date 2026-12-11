@@ -156,7 +156,9 @@ export interface AdapterAttachmentContext {
    * unassigned state carries this adapter's own default, and `night` has none: no vendor mode is a night
    * posture, so HomeKit can set it only once a user says what it means.
    */
-  readonly armingModes?: Readonly<Partial<Record<'home' | 'away' | 'night' | 'off', ArmingMode>>>;
+  readonly armingModes?: Readonly<Partial<Record<'home' | 'away' | 'night' | 'off', string>>>;
+  /** Arms the house this device is in, which is the only mode write a station has. */
+  readonly setHouseMode?: (mode: ArmingMode) => Promise<void>;
   readonly availability?: () => AvailabilityObservation | undefined;
   diagnose(diagnostic: AdapterDiagnostic): void;
   observed(code: string): void;

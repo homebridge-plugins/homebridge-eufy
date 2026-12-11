@@ -26,41 +26,6 @@ interface HomeKitCondition {
   reason: string;
 }
 
-/** One write the device acknowledged and never applied, as the SDK reports it. */
-export interface UnconfirmedWrite {
-  serial: string;
-  /** The SDK property the write targeted, which is its vocabulary and not this plugin's. */
-  property: string;
-}
-
-/**
- * The SDK properties whose unconfirmed write this plugin can name, and what it calls them.
- *
- * A write is acknowledged when the transport carried it, and the SDK reports separately where the device
- * never applied it. Only a member this plugin actually writes is translated: anything else is a property
- * some other consumer of the same account asked for, and claiming it would report a condition against an
- * accessory this plugin never touched.
- */
-const UNCONFIRMED_WRITE_MEMBERS: Readonly<Record<string, { capability: string; member: string }>> = {
-  enabled: { capability: 'camera', member: 'enabled' },
-  statusLed: { capability: 'camera', member: 'statusLed' },
-  nightVision: { capability: 'camera', member: 'nightVision' },
-};
-
-/**
- * The condition an unconfirmed write is reported under, or nothing where this plugin did not write it.
- *
- * It shares the code a failed control operation already uses, because the user's situation is the same one —
- * a control that did not take — and differs only in how it was learnt: no error was raised, the device simply
- * never reported the value. The reason names that distinction so a support case can tell the two apart.
- */
-export function unconfirmedWriteCondition(property: string): HomeKitCondition | undefined {
-  const named = Object.hasOwn(UNCONFIRMED_WRITE_MEMBERS, property) ? UNCONFIRMED_WRITE_MEMBERS[property] : undefined;
-  return named === undefined
-    ? undefined
-    : { code: 'camera-control-operation-failed', ...named, active: true, reason: 'not-confirmed' };
-}
-
 /**
  * One redacted fact about a HomeKit adapter, and the accessory it belongs to.
  *
@@ -205,7 +170,6 @@ const SDK_ERROR_TYPES = [
   'Error',
   'RangeError',
   'SessionExpiredError',
-  'StationKeyUnavailableError',
   'StationUnreachableError',
   'TypeError',
 ] as const;
@@ -339,7 +303,6 @@ const SDK_EVENT_KEYS = new Set([
   'protocol-unhandled',
   'push-received',
   'realtime-readiness',
-  'rtc-sign-refused',
   'session-connecting',
   'session-idle',
   'session-resumed',
@@ -1914,7 +1877,6 @@ export function createDiagnosticLogger(
 /** The class an SDK message belongs to, or nothing when its text matches none of them. */
 function classifySdkEvent(message: string): string | undefined {
   const normalized = message.toLowerCase();
-  if (normalized.includes('rtc sign for') && normalized.includes('refused')) return 'rtc-sign-refused';
   if (normalized.includes('restored persisted session')) return 'session-restored';
   if (normalized.includes('retrying') || normalized.includes('reconnecting')) return 'connection-retrying';
   if (normalized.includes('close') || normalized.includes('disconnect')) return 'connection-closed';
@@ -1998,17 +1960,7 @@ function allowlistedLabel(value: unknown, allowed: readonly string[]): string | 
 const MAX_STARTUP_WINDOW_MS = 60_000;
 
 /** Why a level-2 wait ended without a key, which is the whole of what such an ending states. */
-const LEVEL2_UNAVAILABLE_REASONS = [
-  'no-cipher-key',
-  'derivation-failed',
-  'not-negotiating',
-  'session-closed',
-  'grace-elapsed',
-] as const;
-
-/** The three phases whose only field is the action they report, which the union fixes at `start`. */
-const retainedStart = (candidate: Record<string, unknown>): Record<string, unknown> | undefined =>
-  candidate.action === 'start' ? { action: 'start' } : undefined;
+const LEVEL2_UNAVAILABLE_REASONS = ['no-cipher-key', 'derivation-failed'] as const;
 
 /** A phase whose only field is one bounded integer, retained under the name the SDK declares for it. */
 const retainedInteger =
@@ -2034,13 +1986,10 @@ const retainedInteger =
  */
 const LIVE_TRACE_PHASES = {
   'media-command': (c) => {
-    const topology = allowlistedLabel(c.topology, ['attached', 'own']);
-    const action = allowlistedLabel(c.action, ['keepalive', 'start']);
-    return topology && action && typeof c.level2 === 'boolean' ? { topology, action, level2: c.level2 } : undefined;
+    const cmd = boundedInteger(c.cmd, 0xffff);
+    const key = allowlistedLabel(c.key, ['ecc', 'rsa']);
+    return cmd !== undefined && key ? { cmd, key } : undefined;
   },
-  'media-command-ack': retainedStart,
-  'media-command-retry': retainedStart,
-  'media-command-unacknowledged': retainedStart,
   'first-video-command': (c) => {
     const signCode = boundedInteger(c.signCode, 255);
     return signCode !== undefined && typeof c.accepted === 'boolean' ? { signCode, accepted: c.accepted } : undefined;
@@ -2054,38 +2003,20 @@ const LIVE_TRACE_PHASES = {
   'video-decode-empty': retainedInteger('signCode', 255),
   'datagram-gap': retainedInteger('dataType', 3),
   'sequence-restart': retainedInteger('dataType', 3),
-  'level2-wait': retainedInteger('waitMs', MAX_STARTUP_WINDOW_MS),
   'level2-ready': retainedInteger('cipherId', 65535),
-  'level2-set-payload-only': retainedInteger('cipherId', 65535),
   'session-connect-wait': retainedInteger('waitMs', MAX_STARTUP_WINDOW_MS),
   'session-connected': retainedInteger('waitedMs', MAX_STARTUP_WINDOW_MS),
   'session-unreachable': retainedInteger('waitedMs', MAX_STARTUP_WINDOW_MS),
-  /**
-   * Why a level-2 wait ended without a key, and what it had to name.
-   *
-   * The reason is the record: a wait that ran out states how long it waited, and one answered without waiting
-   * states nothing more, because the negotiation is one-shot per connection. Only a reason reached under a
-   * negotiation has a cipher to name, so both durations are optional and each is retained where it is stated.
-   */
+  /** Why a gateway info's key step ended without a key, and the cipher where the station named one. */
   'level2-unavailable': (c) => {
     const reason = allowlistedLabel(c.reason, LEVEL2_UNAVAILABLE_REASONS);
     if (!reason) {
       return undefined;
     }
     const cipherId = boundedInteger(c.cipherId, 65535);
-    const waitedMs = boundedInteger(c.waitedMs, MAX_STARTUP_WINDOW_MS);
-    return {
-      reason,
-      ...(cipherId === undefined ? {} : { cipherId }),
-      ...(waitedMs === undefined ? {} : { waitedMs }),
-    };
+    return { reason, ...(cipherId === undefined ? {} : { cipherId }) };
   },
-  /** The cipher a station asked for, beside the one whose material answered it. */
-  'cipher-fallback': (c) => {
-    const cipherId = boundedInteger(c.cipherId, 65535);
-    const answeredCipherId = boundedInteger(c.answeredCipherId, 65535);
-    return cipherId === undefined || answeredCipherId === undefined ? undefined : { cipherId, answeredCipherId };
-  },
+
   /** The cipher a negotiation began under, and the gateway info's header version that picked its key branch. */
   'level2-negotiating': (c) => {
     const cipherId = boundedInteger(c.cipherId, 65535);
@@ -2129,42 +2060,13 @@ const LIVE_TRACE_PHASES = {
     const issue = allowlistedLabel(c.issue, ['missing', 'shared']);
     return issue ? { issue } : undefined;
   },
-  /**
-   * How long a connection's path has answered nothing, which is the station stating the path is gone.
-   *
-   * A duration, so it is retained as a bounded tally. Its bound is the warm-up window a start is given: a
-   * silence longer than that belongs to a session nothing is waiting on.
-   */
-  'path-stale': retainedInteger('silentMs', MAX_STARTUP_WINDOW_MS),
-  /**
-   * How long a camera's own channel delivered nothing, and whether the station was asked to serve it again.
-   *
-   * Both halves are the record: a station re-tasked to a sibling is repaired by the re-assert, and a pull
-   * nothing is attached to declines it so the station is left with the camera someone is watching. A picture
-   * that stopped advancing while no such record exists stopped for a reason the station's attention does not
-   * reach.
-   */
-  'channel-silent': (c) => {
-    const silentMs = boundedInteger(c.silentMs, MAX_STARTUP_WINDOW_MS);
-    const outcome = allowlistedLabel(c.outcome, ['declined', 'reasserted']);
-    return silentMs !== undefined && outcome ? { silentMs, outcome } : undefined;
-  },
-  'media-command-unsent': (c) => {
-    const reason = allowlistedLabel(c.reason, ['level2-key', 'address']);
-    return reason ? { reason } : undefined;
-  },
   /** `errorName` is an upstream class name, so it stays out of the archive; reason and stage say enough. */
   'start-failed': (c) => {
     const reason = allowlistedLabel(c.reason, ['warm-timeout', 'source-error', 'source-ended']);
     const stage = allowlistedLabel(c.stage, ['awaiting-first-frame', 'audio-only', 'awaiting-keyframe']);
-    const attempts = boundedInteger(c.attempts, 1000);
-    return reason && stage && attempts !== undefined ? { reason, stage, attempts } : undefined;
+    return reason && stage ? { reason, stage } : undefined;
   },
-  warming: (c) => {
-    const retryMs = boundedInteger(c.retryMs, MAX_STARTUP_WINDOW_MS);
-    const deadlineMs = boundedInteger(c.deadlineMs, MAX_STARTUP_WINDOW_MS);
-    return retryMs === undefined || deadlineMs === undefined ? undefined : { retryMs, deadlineMs };
-  },
+  warming: retainedInteger('deadlineMs', MAX_STARTUP_WINDOW_MS),
 } satisfies Record<LiveTrace['phase'], (candidate: Record<string, unknown>) => Record<string, unknown> | undefined>;
 
 /**
@@ -2178,28 +2080,6 @@ function sanitizeSdkPush(value: Record<string, unknown>): Record<string, unknown
   return eventType === undefined || !device || events === undefined
     ? undefined
     : { scope: 'sdk', level: 'debug', subsystem: 'push', event: 'push-received', eventType, device, events };
-}
-
-const SHARD = /^[a-z]{2}(?:-pr)?$/;
-
-/**
- * A refused RTC sign's HTTP status and cloud code, and the shard it was sent on beside the PHONE and WEB
- * identity shards: a shard 401 apart from any other refusal, and a split account apart from a single-shard one.
- */
-function sanitizeSignRefusal(value: Record<string, unknown>): Record<string, number | string> {
-  const httpStatus = boundedInteger(value.httpStatus, 599, 100);
-  const code = nonNegativeInteger(value.code);
-  const shard = (v: unknown): string | undefined => (typeof v === 'string' && SHARD.test(v) ? v : undefined);
-  const signShard = shard(value.signShard);
-  const phoneShard = shard(value.phoneShard);
-  const webShard = shard(value.webShard);
-  return {
-    ...(httpStatus === undefined ? {} : { httpStatus }),
-    ...(code === undefined ? {} : { code }),
-    ...(signShard === undefined ? {} : { signShard }),
-    ...(phoneShard === undefined ? {} : { phoneShard }),
-    ...(webShard === undefined ? {} : { webShard }),
-  };
 }
 
 function sanitizeSdkLiveStartTrace(candidate: unknown): Record<string, unknown> | undefined {
@@ -2330,23 +2210,10 @@ export function createSdkLogger(target: Partial<PlatformLogger> | undefined): Lo
       }
       return { type: typeof value };
     });
-    const sign =
-      event === 'rtc-sign-refused'
-        ? /(?: on (\S+) \(phone ([^,]+), web ([^)]+)\))? refused: HTTP (\d+) code (\d+)?/.exec(message)
-        : null;
     return {
       scope: 'sdk',
       subsystem,
       event,
-      ...(sign
-        ? sanitizeSignRefusal({
-            signShard: sign[1],
-            phoneShard: sign[2],
-            webShard: sign[3],
-            httpStatus: Number(sign[4]),
-            code: Number(sign[5]),
-          })
-        : {}),
       ...(details.length ? { details } : {}),
       ...(args.length > MAX_SDK_DETAILS ? { detailsTruncated: true } : {}),
     };
@@ -2448,7 +2315,6 @@ const REASONS = new Set([
   'no-output-within-backstop',
   'no-primary-purpose-member',
   'no-retained-image',
-  'not-confirmed',
   'no-video-within-backstop',
   'operation-failure',
   'primary-adapter-unavailable',
@@ -2463,7 +2329,6 @@ const REASONS = new Set([
   'source-stopped',
   'source-unavailable',
   'source-warm-timeout',
-  'station-key-unavailable',
   'station-unreachable',
   'stored-download-failed',
   'stored-failed',
@@ -2667,6 +2532,8 @@ const RUNTIME_NOTICES = {
   'stand-down-account-replaced': ['warn', 'log.notice.standDownAccountReplaced'],
   'camera-snapshot-cache-invalid': ['warn', 'log.snapshotCacheInvalid'],
   'discarded-v4-settings-unacknowledged': ['warn', 'log.discardedSettings'],
+  'owner-account': ['warn', 'log.notice.ownerAccount'],
+  'camera-asleep': ['info', 'log.notice.cameraAsleep'],
 } as const satisfies Record<string, NoticeRow>;
 
 type NoticeRow = readonly ['info' | 'warn' | 'error', string, string?];
@@ -2721,6 +2588,7 @@ const HOMEKIT_CONDITIONS = {
   'smart-light-reconciliation-expired': ['log.homekit.lightReconciliationExpired', 'log.action.checkPhysicalLight'],
   'arming-capability-unavailable': ['log.homekit.armingCapabilityUnavailable', 'log.action.waitArming'],
   'unsupported-arming-mode': ['log.homekit.unsupportedArmingMode', 'log.action.mapArmingMode'],
+  'unsettable-arming-mode': ['log.homekit.unsettableArmingMode', 'log.action.reassignArmingMode'],
   'arming-operation-failed': ['log.homekit.armingOperationFailed', 'log.action.retryArming'],
   'arming-reconciliation-expired': ['log.homekit.armingReconciliationExpired', 'log.action.checkPhysicalArmingMode'],
   'lock-capability-unavailable': ['log.homekit.lockCapabilityUnavailable', 'log.action.waitLock'],
@@ -2777,7 +2645,6 @@ const HOMEKIT_REASON_ACTIONS: Readonly<Record<string, string>> = {
   'camera-control-operation-failed:timeout': 'log.action.controlTimedOut',
   'camera-live-session-failed:station-unreachable': 'log.action.checkStation',
   'camera-live-session-failed:source-warm-timeout': 'log.action.retryLiveViewNoPicture',
-  'camera-live-session-failed:station-key-unavailable': 'log.action.reportStationKey',
   'camera-live-session-failed:no-controller-rtcp': 'log.action.checkControllerNetwork',
   'camera-snapshot-unavailable:live-station-unreachable': 'log.action.checkStation',
   'camera-talkback-failed:no-controller-audio': 'log.action.checkTalkbackMicrophone',
@@ -2887,7 +2754,6 @@ function sanitizeStructuredEvent(message: string): Record<string, unknown> | und
       level,
       subsystem: value.subsystem,
       event: value.event,
-      ...(value.event === 'rtc-sign-refused' ? sanitizeSignRefusal(value) : {}),
       ...(details.length ? { details } : {}),
       ...(value.detailsTruncated === true ? { detailsTruncated: true } : {}),
     };
@@ -2992,18 +2858,22 @@ function runtimeNoticeRecord(code: RuntimeNoticeCode, durationMs: number | undef
   };
 }
 
-/** Emits one fixed-shape operational notice selected by its allowlisted code. */
+/**
+ * Emits one fixed-shape operational notice selected by its allowlisted code.
+ *
+ * `device` names a device on the console line only; the record never carries it.
+ */
 export function reportRuntimeNotice(
-  target: Pick<PlatformLogger, 'error' | 'warn'> & Partial<Pick<PlatformLogger, 'debug' | 'info'>>,
+  target: Partial<PlatformLogger>,
   code: RuntimeNoticeCode,
-  fields: { durationMs?: number; finishBy?: string } = {},
+  fields: { durationMs?: number; finishBy?: string; device?: string } = {},
 ): void {
   const record = runtimeNoticeRecord(
     code,
     fields.durationMs === undefined ? undefined : Math.max(0, Math.trunc(fields.durationMs)),
   );
   target[record.level]?.(
-    `[${code}] ${localize(target, record.messageKey, { durationMs: record.durationMs ?? 0, finishBy: fields.finishBy ?? '' })}`,
+    `[${code}] ${localize(target, record.messageKey, { durationMs: record.durationMs ?? 0, finishBy: fields.finishBy ?? '', device: fields.device ?? '' })}`,
   );
   target.debug?.(JSON.stringify(record));
 }
