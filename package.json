@@ -48,7 +48,7 @@
     "ffmpeg-for-homebridge": "2.2.2"
   },
   "devDependencies": {
-    "@homebridge/hap-nodejs": "2.3.0",
+    "@homebridge/hap-nodejs": "2.3.1",
     "@types/node": "^26.6.6",
     "homebridge": "^2.5.0",
     "prettier": "^3.10.1",
