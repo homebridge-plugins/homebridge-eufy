@@ -10,6 +10,7 @@ import {
   AdaptationStderr,
   commonArguments,
   type FfmpegLiveMedia,
+  keepX264OnNeon,
   stopProcess,
 } from './live-stream.js';
 
@@ -151,6 +152,7 @@ export function startLivePreview(
     process.stderr!.on('data', (chunk: Buffer) => stderr.observe(chunk));
     process.once('error', lost);
     process.once('exit', (code, signal) => {
+      keepX264OnNeon(signal);
       report(role, 'output', stderr, code, signal);
       lost();
     });

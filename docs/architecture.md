@@ -805,7 +805,9 @@ macroblock geometry, every frame, and bytes inside the budget plus the one secon
 borrow. Each selection's outcome, `qualified` or the first check it failed, is recorded with the binary, and
 each live video `started` record names its encoder and source codec, so an archive states why a session was
 copied, hardware-coded or coded by `libx264`. A hardware encoder that exits before output in a session serves
-nothing for the rest of the run.
+nothing for the rest of the run. On arm64, an adaptation that dies of `SIGILL` holds `libx264` to
+`-x264-params asm=ARMv8,NEON` for the rest of the run, and a live session re-runs its encode at the next keyframe:
+some hypervisors on an Apple M4 report SVE2 the CPU lacks, and `superfast` reaches x264's SVE kernels.
 
 No candidate is given `-allow_sw`. VideoToolbox would otherwise substitute Apple's software encoder without
 saying so, and qualification would be measuring an encoder the session never asked for. `h264_v4l2m2m`

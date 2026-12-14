@@ -17,10 +17,12 @@ import type {
 import {
   adaptationReporter,
   AdaptationStderr,
+  keepX264OnNeon,
   type MediaProcess,
   SOURCE_START_BACKSTOP_MS,
   sourceFailure,
   stopProcess,
+  x264Asm,
 } from './live-stream.js';
 
 /**
@@ -247,6 +249,7 @@ export class FfmpegRecordingMedia implements RecordingMediaAdapter {
         }
         return;
       }
+      keepX264OnNeon(signal);
       report(producedOutput ? 'exited-while-streaming' : 'exited-before-output', code, signal);
       fail('adaptation-failed');
     });
@@ -485,6 +488,7 @@ function recordingArguments(negotiated: NegotiatedRecording): string[] {
     negotiated.level,
     '-pix_fmt',
     'yuv420p',
+    ...x264Asm(),
     '-vf',
     `scale=${negotiated.width}:${negotiated.height}:force_original_aspect_ratio=decrease:force_divisible_by=2`,
     '-fpsmax',
