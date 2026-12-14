@@ -363,7 +363,29 @@ function libx264Arguments(selection: NegotiatedLiveVideo): string[] {
     selection.level,
     '-pix_fmt',
     'yuv420p',
+    ...x264Asm(),
   ];
+}
+
+/**
+ * Whether `libx264` is held to plain Armv8 NEON for the rest of the process.
+ *
+ * x264 picks its SVE, SVE2, DotProd and I8MM kernels from the hardware capabilities the kernel reports, and some
+ * hypervisors on an Apple M4 report SVE2 the CPU does not have. `superfast` reaches x264's SVE kernels through
+ * deblocking, adaptive quantization and 4x4 and 8x8 analysis, all of which `ultrafast` skips, so such a guest codes
+ * `ultrafast` and dies of `SIGILL` on `superfast`. Every Armv8 CPU has NEON, so other hosts keep their kernels.
+ */
+let x264NeonOnly = false;
+
+/** Holds `libx264` to NEON once an arm64 adaptation dies of `SIGILL`, returning whether this exit is the one that did. */
+export function keepX264OnNeon(signal: NodeJS.Signals | null | undefined): boolean {
+  if (signal !== 'SIGILL' || process.arch !== 'arm64' || x264NeonOnly) return false;
+  return (x264NeonOnly = true);
+}
+
+/** The arguments that hold `libx264` to NEON once {@link keepX264OnNeon} has. */
+export function x264Asm(): string[] {
+  return x264NeonOnly ? ['-x264-params', 'asm=ARMv8,NEON'] : [];
 }
 
 /** The software encoder every selection no qualified hardware encoder serves is coded by. */
@@ -1035,7 +1057,7 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
         receivedVideoKeyframe = true;
       }
       const inputChanged = adaptationConfig !== undefined && !canCode(adaptationConfig, videoConfig);
-      if (videoProcess && inputChanged && !frame.keyframe) {
+      if ((!videoProcess || inputChanged) && !frame.keyframe) {
         return;
       }
       if (videoProcess && frame.keyframe && inputChanged) {
@@ -1110,6 +1132,11 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
             code,
             signal,
           );
+          if (!producedOutput && encoderName === 'libx264' && keepX264OnNeon(signal)) {
+            stoppingProcesses.add(child);
+            videoProcess = undefined;
+            return;
+          }
           if (!producedOutput && this.qualified.delete(encoderName)) {
             adaptationDiagnostics?.report({ role: 'live-video', event: 'encoder-disqualified', encoder: encoderName });
           }

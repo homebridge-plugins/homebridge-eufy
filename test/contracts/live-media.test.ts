@@ -3243,3 +3243,29 @@ describe('live output bit rate', () => {
     session.prepared.stop();
   });
 });
+
+/** Last in the file, because holding `libx264` to NEON lasts for the rest of the process. */
+describe('an arm64 host that dies of SIGILL', () => {
+  it('re-runs the encode on NEON at the next keyframe instead of failing the session', async () => {
+    const arch = Object.getOwnPropertyDescriptor(globalThis.process, 'arch')!;
+    Object.defineProperty(globalThis.process, 'arch', { value: 'arm64' });
+    try {
+      const session = await liveSession();
+      await session.start();
+      session.stream.video(KEYFRAME);
+      session.children[0]!.emit('exit', null, 'SIGILL');
+      await settle();
+      session.stream.video({ ...KEYFRAME, keyframe: false });
+      session.stream.video(KEYFRAME);
+
+      expect(session.outcomes).toEqual([]);
+      expect(session.spawned).toHaveLength(2);
+      expect(session.spawned[0]).not.toContain('-x264-params');
+      const args = session.spawned[1]!;
+      expect(args[args.indexOf('-x264-params') + 1]).toBe('asm=ARMv8,NEON');
+      session.prepared.stop();
+    } finally {
+      Object.defineProperty(globalThis.process, 'arch', arch);
+    }
+  });
+});
