@@ -145,6 +145,7 @@ function deviceClassOf(codec: DeviceManifest['codec']): DashboardDevice['deviceC
     printer: 'printer',
     display: 'other',
     tracker: 'other',
+    care: 'other',
   };
   return classes[codec];
 }
