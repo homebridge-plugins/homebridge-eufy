@@ -2007,6 +2007,10 @@ const LIVE_TRACE_PHASES = {
   'session-connect-wait': retainedInteger('waitMs', MAX_STARTUP_WINDOW_MS),
   'session-connected': retainedInteger('waitedMs', MAX_STARTUP_WINDOW_MS),
   'session-unreachable': retainedInteger('waitedMs', MAX_STARTUP_WINDOW_MS),
+  'rtc-call': (c) => {
+    const step = allowlistedLabel(c.step, ['placed', 'answered', 'relay']);
+    return step ? { step } : undefined;
+  },
   /** Why a gateway info's key step ended without a key, and the cipher where the station named one. */
   'level2-unavailable': (c) => {
     const reason = allowlistedLabel(c.reason, LEVEL2_UNAVAILABLE_REASONS);
