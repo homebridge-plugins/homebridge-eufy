@@ -2434,7 +2434,7 @@ const ADAPTATION_EVENTS = new Set([
   'output',
 ]);
 /** How a settings-page live preview ended. */
-const PREVIEW_OUTCOMES = ['picture', 'unplayable', 'no-video', 'stopped'] as const;
+const PREVIEW_OUTCOMES = ['picture', 'unplayable', 'no-video', 'stopped', 'unavailable', 'busy'] as const;
 /** The iPhone asks a live preview codes for, and the live video settings it may try. */
 const PREVIEW_ASKS = ['wifi', 'cellular'] as const;
 const PREVIEW_SETTINGS = [
