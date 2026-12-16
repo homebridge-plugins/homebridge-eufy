@@ -690,7 +690,7 @@ describe('guided diagnostics session', () => {
    * The result of a settings-page live preview is kept with no capture open, as one record of allowlisted labels
    * and bounded numbers per HomeKit run, with the ask and the settings it was coded with; a field outside its
    * allowlist is dropped, and a record whose outcome is not one
-   * is dropped whole. The preview's FFmpeg records stay gated like a live session's, kept only under a profile
+   * is dropped whole. A preview the runtime refuses to start is kept the same way, as `unavailable` or `busy`. The preview's FFmpeg records stay gated like a live session's, kept only under a profile
    * that declares FFmpeg evidence.
    */
   it('keeps every live preview result, and its FFmpeg records only inside a live media capture', async () => {
@@ -726,6 +726,7 @@ describe('guided diagnostics session', () => {
       const rogue = { ...tried, ask: 'satellite', smallVideoPackets: 'yes' } as never as typeof tried;
       reportLivePreview(logger, { outcome: 'unplayable', selection, ...rogue, encoder: 'h264_rogue', source: 'h264' });
       reportLivePreview(logger, { outcome: 'exploded', selection, ...tried, encoder: 'libx264' });
+      reportLivePreview(logger, { outcome: 'busy', selection, ...tried, accessory });
       reportAdaptationNotice(logger, { role: 'preview-encode', event: 'started', encoder: 'libx264' });
       await logger.flush?.();
       expect(read()).toEqual([
@@ -750,6 +751,7 @@ describe('guided diagnostics session', () => {
           source: 'h264',
           outcome: 'unplayable',
         },
+        { scope: 'live-preview', level: 'info', ...recorded, ...tried, outcome: 'busy', accessory },
       ]);
 
       const diagnostics = new GuidedDiagnostics(root);
@@ -757,7 +759,7 @@ describe('guided diagnostics session', () => {
       reportAdaptationNotice(logger, { role: 'preview-encode', event: 'started', encoder: 'libx264' });
       reportAdaptationNotice(logger, { role: 'preview-decode', event: 'output', stderr: ['bitrate= 287.0kbits/s'] });
       await logger.flush?.();
-      expect(read().slice(2)).toEqual([
+      expect(read().slice(3)).toEqual([
         { scope: 'ffmpeg', level: 'debug', role: 'preview-encode', event: 'started', encoder: 'libx264' },
         { scope: 'ffmpeg', level: 'debug', role: 'preview-decode', event: 'output', stderr: ['bitrate= 287.0kbits/s'] },
       ]);
