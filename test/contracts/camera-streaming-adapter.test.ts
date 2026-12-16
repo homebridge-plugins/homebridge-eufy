@@ -2120,6 +2120,56 @@ describe('camera streaming bundle adapter', () => {
     });
   });
 
+  /** A start is answered once its media is launched, without waiting for a source that may never arrive. */
+  it('answers a start before its source is acquired', async () => {
+    const target = new Accessory(
+      'Synthetic slow-source camera',
+      uuid.generate('synthetic-slow-source-camera-stream'),
+    ) as unknown as PlatformAccessory;
+    const configureController = vi.spyOn(target, 'configureController');
+    const start = vi.fn(() => new Promise<void>(() => undefined));
+    const prepare = vi.fn(async () => ({ videoPort: 41000, start, stop: vi.fn() }) satisfies PreparedLiveMedia);
+
+    CAMERA_STREAMING_ADAPTER.attach({
+      device: { camera: () => ({ live: vi.fn() }) } as never,
+      evidence: snapshotEvidence(),
+      accessory: target,
+      hap: HAP,
+      liveMedia: { prepare },
+      audioEnabled: false,
+      diagnose: vi.fn(),
+      observed: vi.fn(),
+      persist: vi.fn(),
+    } satisfies AdapterAttachmentContext);
+    const controller = configureController.mock.calls[0][0] as CameraController & {
+      delegate: CameraStreamingDelegate;
+    };
+    const sessionID = '4faf7f01-2ff6-4dea-9c1a-4d0b1e1a0006';
+    await setupEndpoints(streamManagements(target)[0]!, hapConnection(), sessionID);
+
+    await expect(
+      callStream(controller.delegate, {
+        sessionID,
+        type: StreamRequestTypes.START,
+        video: {
+          codec: 0,
+          profile: H264Profile.MAIN,
+          level: H264Level.LEVEL3_1,
+          packetizationMode: 0,
+          width: 1280,
+          height: 720,
+          fps: 30,
+          pt: 99,
+          ssrc: 1,
+          max_bit_rate: 300,
+          rtcp_interval: 0.5,
+          mtu: 1200,
+        },
+      } as StreamingRequest),
+    ).resolves.toBeUndefined();
+    expect(start).toHaveBeenCalledOnce();
+  });
+
   it('latches one live-session failure reason and clears it when a later session streams', async () => {
     const target = new Accessory(
       'Synthetic reported camera',

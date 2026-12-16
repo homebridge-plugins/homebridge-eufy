@@ -1431,6 +1431,10 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
     };
   }
 
+  /**
+   * Answers a start once its media is launched, not once the source is acquired: acquisition may take longer
+   * than HomeKit waits for the answer. A start that fails later ends the session through its video failure.
+   */
   handleStreamRequest(request: StreamingRequest, callback: StreamRequestCallback): void {
     if (request.type === 'stop') {
       this.release(request.sessionID);
@@ -1497,13 +1501,8 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
             }
           : {}),
       })
-      .then(
-        () => callback(),
-        (error: unknown) => {
-          this.release(request.sessionID);
-          callback(error instanceof Error ? error : new Error('stream failed'));
-        },
-      );
+      .catch(() => this.release(request.sessionID));
+    callback();
   }
 
   /**
