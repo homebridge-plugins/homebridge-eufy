@@ -46,6 +46,7 @@ type HomeKitEventTrace = { adapter: string; serial?: string } & (
       maxBitRate: number;
       addressVersion: (typeof HOMEKIT_LIVE_ADDRESS_VERSIONS)[number];
       camera?: number;
+      local?: boolean;
     }
   | {
       event: 'live-session-failed';
@@ -383,6 +384,7 @@ const DIAGNOSTICS_UI_EVENTS = [
   'home-picture-stutter',
   'home-picture-slow',
   'home-picture-none',
+  'home-picture-away',
   'cellular-picture-seen',
   'cellular-picture-not-seen',
 ] as const;
@@ -681,6 +683,8 @@ interface GuidedLiveStart {
   height?: number;
   maxBitRate?: number;
   firstMs?: number;
+  /** Whether HomeKit asked for the video at an address inside a subnet of this host. */
+  local?: boolean;
   state: 'started' | 'streaming' | 'ended';
 }
 
@@ -726,6 +730,7 @@ export interface GuidedLive {
     | 'cellular'
     | 'cellular-answer'
     | 'success'
+    | 'remote'
     | 'kept'
     | 'slow'
     | 'report';
@@ -747,7 +752,7 @@ export function guidedLive(entries: readonly (DiagnosticsUiEvent | GuidedLiveSta
         home: 'home-answer',
         'home-silent': 'home-answer',
         'repair-wait': 'repair-answer',
-        cellular: 'cellular-answer',
+        cellular: entry.local === false && state.symptom === 'away' ? 'remote' : 'cellular-answer',
       } as const;
       state.step = answering[state.step as keyof typeof answering] ?? state.step;
       continue;
@@ -761,7 +766,11 @@ export function guidedLive(entries: readonly (DiagnosticsUiEvent | GuidedLiveSta
     if (entry.startsWith('home-picture-') && entry !== 'home-picture-good' && entry !== 'home-picture-none') {
       state.symptom = entry.slice('home-picture-'.length);
       state.step =
-        state.symptom === 'slow' && (state.measure?.firstMs ?? 0) >= CAMERA_WAKE_MS ? 'slow' : 'repair-setting';
+        state.symptom === 'away'
+          ? 'cellular'
+          : state.symptom === 'slow' && (state.measure?.firstMs ?? 0) >= CAMERA_WAKE_MS
+            ? 'slow'
+            : 'repair-setting';
       continue;
     }
     switch (entry) {
@@ -803,9 +812,13 @@ export function guidedLive(entries: readonly (DiagnosticsUiEvent | GuidedLiveSta
         state.step = state.tried.length >= MAX_REPAIR_SETTINGS ? 'report' : 'repair-setting';
         break;
       case 'repair-exhausted':
-      case 'cellular-picture-seen':
-      case 'cellular-picture-not-seen':
         state.step = 'report';
+        break;
+      case 'cellular-picture-seen':
+        state.step = state.symptom === 'away' ? 'success' : 'report';
+        break;
+      case 'cellular-picture-not-seen':
+        state.step = state.symptom === 'away' && state.step === 'cellular' ? 'remote' : 'report';
         break;
     }
   }
@@ -1769,6 +1782,7 @@ export class GuidedDiagnostics {
                 ...(typeof record.width === 'number' ? { width: record.width } : {}),
                 ...(typeof record.height === 'number' ? { height: record.height } : {}),
                 ...(typeof record.maxBitRate === 'number' ? { maxBitRate: record.maxBitRate } : {}),
+                ...(typeof record.local === 'boolean' ? { local: record.local } : {}),
                 state: 'started' as const,
               },
             };
@@ -3508,6 +3522,7 @@ function sanitizeLiveVideoSelection(value: Record<string, unknown>): Record<stri
     ...(maxBitRate === undefined ? {} : { maxBitRate }),
     addressVersion,
     ...(camera === undefined ? {} : { camera }),
+    ...(typeof value.local === 'boolean' ? { local: value.local } : {}),
     ...(alias === undefined ? {} : { accessory: alias }),
   };
 }

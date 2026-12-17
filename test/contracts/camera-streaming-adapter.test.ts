@@ -1719,6 +1719,48 @@ describe('camera streaming bundle adapter', () => {
     expect(stop).toHaveBeenCalledOnce();
   });
 
+  /** A guided start records whether HomeKit asked for the video inside a subnet of this host, never the address. */
+  it('records whether a guided start targets the host network', async () => {
+    const target = new Accessory(
+      'Synthetic camera',
+      uuid.generate('synthetic-guided-camera'),
+    ) as unknown as PlatformAccessory;
+    const configureController = vi.spyOn(target, 'configureController');
+    const prepared: PreparedLiveMedia = {
+      videoPort: 41000,
+      start: vi.fn(async () => undefined),
+      stop: vi.fn(),
+    };
+    const trace = vi.fn();
+    CAMERA_STREAMING_ADAPTER.attach({
+      device: { camera: () => ({ live: vi.fn() }) } as never,
+      evidence: snapshotEvidence(),
+      accessory: target,
+      hap: HAP,
+      liveMedia: { prepare: vi.fn(async () => prepared) },
+      audioEnabled: false,
+      diagnose: vi.fn(),
+      observed: vi.fn(),
+      trace,
+      persist: vi.fn(),
+      guidedLiveCamera: () => ({ camera: 0 }),
+    } satisfies AdapterAttachmentContext);
+    const { delegate } = configureController.mock.calls[0][0] as CameraController & {
+      delegate: CameraStreamingDelegate;
+    };
+
+    for (const [targetAddress, local] of [
+      ['127.0.0.1', true],
+      ['192.0.2.10', false],
+    ] as const) {
+      const request = { ...prepareRequest(`synthetic-${local}`), targetAddress };
+      const response = await callPrepare(delegate, request);
+      await callStream(delegate, startRequest(request.sessionID, response.video.ssrc));
+      expect(trace).toHaveBeenLastCalledWith(expect.objectContaining({ camera: 0, local }));
+      expect(JSON.stringify(trace.mock.lastCall)).not.toContain(targetAddress);
+    }
+  });
+
   it('serves a snapshot during an active live session without disturbing its media', async () => {
     const target = new Accessory(
       'Synthetic overlapping camera',

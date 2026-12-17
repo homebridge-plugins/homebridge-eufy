@@ -1365,6 +1365,11 @@ describe('packed plugin', () => {
       'guideWaitHome',
       'guideHomeSilentLink',
       'guideIntermittent',
+      'guideSymptomAway',
+      'guideCellularAway',
+      'guideTestAgain',
+      'guideRemote',
+      'guideMeasureRemote',
       'guideHomeSilent',
       'guideHomeSilentAgain',
       'guideHomeAnswer',
@@ -2776,7 +2781,9 @@ describe('packed plugin', () => {
       measure: { width: 640, height: 360, maxBitRate: 132, firstMs: 1200, state: 'ended' },
     });
     await answerUi.mastheadDiagnostics.dispatch('click');
-    expect(answerUi.guideChoices.children, 'one picture per fault to compare against').toHaveLength(6);
+    expect(answerUi.guideChoices.children, 'one picture per fault, then the picture that fails only away').toHaveLength(
+      7,
+    );
     expect(answerUi.guideMeasure.textContent).toBe(
       'The Home app asked for 640×360 at 132 kbps. The first picture left after 1.2 s.',
     );

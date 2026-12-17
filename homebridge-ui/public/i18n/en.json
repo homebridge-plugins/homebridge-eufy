@@ -367,5 +367,10 @@
   "guideReport": "Nothing fixed it. Get the report file and send it to the developers.",
   "guideReportAction": "Get the report",
   "deviceDiagnose": "Not working?",
-  "guideIntermittent": "It comes back now and then"
+  "guideIntermittent": "It comes back now and then",
+  "guideSymptomAway": "It works at home, not away",
+  "guideCellularAway": "To check, turn Wi-Fi off on your phone, open {camera} in the Home app on mobile data, then turn Wi-Fi back on and come back here: this page does not open without Wi-Fi.",
+  "guideTestAgain": "Test again",
+  "guideRemote": "Away from home, the Home app goes through your Apple TV or HomePod. It must be connected to the same internet router as Homebridge. To check: in the Home app, tap ⋯ › Home Settings › Home Hubs & Bridges. If none is listed, video away from home cannot work. Once fixed, come back here and test again.",
+  "guideMeasureRemote": "The Home app asked for the video from outside the network of Homebridge."
 }

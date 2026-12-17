@@ -436,12 +436,17 @@ const GUIDE_STEPS = {
   'repair-setting': { phase: 2, text: 'guideRepairSetting' },
   'repair-wait': { phase: 2, text: 'guideHome', wait: 'guideWaitHome' },
   'repair-answer': { phase: 2, text: 'guideRepairAnswer' },
-  cellular: { phase: 2, text: 'guideCellular', choices: GUIDE_CELLULAR },
+  cellular: { phase: 2, text: 'guideCellular', wait: 'guideWaitHome', choices: GUIDE_CELLULAR },
   'cellular-answer': { phase: 2, text: 'guideCellular', choices: GUIDE_CELLULAR },
   success: {
     phase: 3,
     text: 'guideSuccess',
     choices: [...GUIDE_CLOSE, ['guideIntermittent', () => guideIntermittent(), true]],
+  },
+  remote: {
+    phase: 2,
+    text: 'guideRemote',
+    choices: [['guideTestAgain', 'home-picture-away'], ['guideReportAction', () => finishDiagnosticsCapture(), true]],
   },
   kept: { phase: 3, text: 'guideKept', choices: GUIDE_CLOSE },
   slow: { phase: 3, text: 'guideSlow', choices: GUIDE_CLOSE },
@@ -637,15 +642,19 @@ function renderGuide(state) {
       choices: [['guideBetter', 'repair-better'], ['guideNotBetter', () => guideRestart(reverted), true]],
     };
   }
+  if (guided.symptom === 'away' && view.text === 'guideCellular') view = { ...view, text: 'guideCellularAway' };
   if (view.symptoms) {
     view = {
       ...view,
-      choices: GUIDE_SYMPTOMS.map((symptom) => [
-        `guideSymptom${symptom[0].toUpperCase()}${symptom.slice(1)}`,
-        `home-picture-${symptom}`,
-        false,
-        `guide-symptom guide-symptom-${symptom}`,
-      ]),
+      choices: [
+        ...GUIDE_SYMPTOMS.map((symptom) => [
+          `guideSymptom${symptom[0].toUpperCase()}${symptom.slice(1)}`,
+          `home-picture-${symptom}`,
+          false,
+          `guide-symptom guide-symptom-${symptom}`,
+        ]),
+        ['guideSymptomAway', 'home-picture-away', true],
+      ],
     };
   }
   guidePhases.dataset.phase = String(view.phase ?? 1);
@@ -657,14 +666,17 @@ function renderGuide(state) {
   guideCountdown.hidden = !view.countdown;
   guideCountdown.textContent = view.countdown ? guideFill('guideCountdown', { seconds: view.countdown }) : '';
   const measured = measure && ['home-answer', 'repair-answer', 'slow'].includes(guided.step) && !guideBusy;
-  guideMeasure.textContent = measured
-    ? [
-        measure.width ? guideFill('guideMeasure', { width: measure.width, height: measure.height, kbps: measure.maxBitRate }) : '',
-        measure.firstMs === undefined ? '' : guideFill('guideMeasureFirst', { seconds: (measure.firstMs / 1000).toFixed(1) }),
-      ]
-        .filter(Boolean)
-        .join(' ')
-    : '';
+  guideMeasure.textContent =
+    guided.step === 'remote' && measure?.local === false
+      ? (messages.guideMeasureRemote ?? '')
+      : measured
+        ? [
+            measure.width ? guideFill('guideMeasure', { width: measure.width, height: measure.height, kbps: measure.maxBitRate }) : '',
+            measure.firstMs === undefined ? '' : guideFill('guideMeasureFirst', { seconds: (measure.firstMs / 1000).toFixed(1) }),
+          ]
+            .filter(Boolean)
+            .join(' ')
+        : '';
   const choices = view.choices ?? [];
   const drawn = `${guideStep}:${choices.map(([label]) => label).join()}`;
   if (drawn === guideDrawn) return;

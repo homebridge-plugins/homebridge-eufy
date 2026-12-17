@@ -367,5 +367,10 @@
   "guideReport": "Rien n’a réglé le problème. Récupérez le fichier de rapport et envoyez-le aux développeurs.",
   "guideReportAction": "Récupérer le rapport",
   "deviceDiagnose": "Ça ne marche pas ?",
-  "guideIntermittent": "Ça revient de temps en temps"
+  "guideIntermittent": "Ça revient de temps en temps",
+  "guideSymptomAway": "Elle marche chez moi, pas à l’extérieur",
+  "guideCellularAway": "Pour le vérifier, coupez le Wi-Fi du téléphone, ouvrez {camera} dans Maison en 4G ou 5G, puis remettez le Wi-Fi et revenez ici : cette page ne s’ouvre pas sans Wi-Fi.",
+  "guideTestAgain": "Refaire le test",
+  "guideRemote": "Hors de chez vous, Maison passe par votre Apple TV ou HomePod. Il doit être branché sur la même box internet que Homebridge. Pour le voir : dans Maison, touchez ⋯ › Réglages de la maison › Concentrateurs. S’il n’y en a aucun, la vidéo hors de chez vous ne peut pas marcher. Une fois corrigé, revenez ici et refaites le test.",
+  "guideMeasureRemote": "Maison a demandé la vidéo depuis un autre réseau que celui de Homebridge."
 }
