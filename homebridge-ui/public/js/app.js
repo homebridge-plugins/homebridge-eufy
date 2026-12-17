@@ -366,8 +366,6 @@ let guideTicks = 0;
 let guideStep;
 /** What a repair under way shows in place of the step: a wait, or the one thing the reporter must do. */
 let guideBusy;
-/** Whether the reporter chose to go on without the newer version Homebridge offers. */
-let guideUpdateSkipped = false;
 /** Whether an answer is on its way, so a countdown or a timeout records it once. */
 let guideSending = false;
 /** The choices last drawn, so redrawing every second keeps the same buttons under the finger. */
@@ -406,7 +404,7 @@ const GUIDE_UPDATE = {
   text: 'guideUpdate',
   choices: [
     ['guideUpdateAction', () => homebridge.closeSettings()],
-    ['guideUpdateSkip', () => ((guideUpdateSkipped = true), renderGuide(diagnosticsState)), true],
+    ['guideUpdateSkip', 'update-skipped', true],
   ],
 };
 
@@ -556,8 +554,8 @@ function guidePreviewStart(serial) {
 }
 
 /** Why the camera cannot stream before anything is tried, read from the dashboard's own record of it. */
-function guideBlocked(device) {
-  if (!guideUpdateSkipped && homebridge.plugin?.updateAvailable) return 'guideUpdate';
+function guideBlocked(device, guided) {
+  if (!guided.updateSkipped && homebridge.plugin?.updateAvailable && homebridge.plugin.latestVersion) return 'guideUpdate';
   if (device?.enabled === false) return 'guideOff';
   if (device?.availability === 'unavailable') return 'guideUnreachable';
   return device?.battery < GUIDE_LOW_BATTERY ? 'guideBattery' : '';
@@ -582,8 +580,8 @@ function renderGuide(state) {
   }
   const serial = state.affectedDevices[0];
   const device = dashboardDevices.find((candidate) => candidate.serial === serial);
-  const values = { camera: device?.name ?? '', version: homebridge.plugin?.latestVersion ?? '' };
-  const blocked = guided.step === 'preview' && !guideBusy ? guideBlocked(device) : '';
+  const values = { camera: device?.name ?? '' };
+  const blocked = guided.step === 'preview' && !guideBusy ? guideBlocked(device, guided) : '';
   guideTimer = setTimeout(() => {
     if (guideTicks++ % 3) return renderGuide(diagnosticsState);
     if (blocked) {

@@ -360,6 +360,7 @@ const DIAGNOSTICS_UI_EVENTS = [
   'authentication-commit-failed',
   'authentication-timed-out',
   'authentication-closed',
+  'update-skipped',
   'live-preview-seen',
   'live-preview-not-seen',
   'eufy-picture-seen',
@@ -705,7 +706,8 @@ const MAX_REPAIR_SETTINGS = 2;
  * that was reloaded or left for another app resumes on the step the reporter really reached.
  *
  * `symptom` is the last picture the reporter chose, `tried` every setting switched on for a try in order,
- * `applied` the one still on, and `measure` the last HomeKit start of the camera.
+ * `applied` the one still on, `measure` the last HomeKit start of the camera, and `updateSkipped` whether the
+ * reporter went on without the newer plugin version offered.
  */
 export interface GuidedLive {
   step:
@@ -731,6 +733,7 @@ export interface GuidedLive {
   tried: RepairSetting[];
   applied?: RepairSetting;
   measure?: GuidedLiveStart;
+  updateSkipped?: true;
 }
 
 /** Folds a capture's UI events and HomeKit starts, in the order they happened, into the step its repair reached. */
@@ -762,6 +765,9 @@ export function guidedLive(entries: readonly (DiagnosticsUiEvent | GuidedLiveSta
       continue;
     }
     switch (entry) {
+      case 'update-skipped':
+        state.updateSkipped = true;
+        break;
       case 'live-preview-seen':
         state.step = 'home';
         break;

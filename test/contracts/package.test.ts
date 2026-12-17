@@ -2735,12 +2735,22 @@ describe('packed plugin', () => {
     const updateUi = await guidedUi({ step: 'preview' });
     Object.assign(updateUi.plugin, { updateAvailable: true, latestVersion: '5.9.0-beta.1' });
     await updateUi.mastheadDiagnostics.dispatch('click');
-    expect(updateUi.guideStepText.textContent).toContain('5.9.0-beta.1');
+    expect(updateUi.guideStepText.textContent).toBe(en.guideUpdate);
     expect(updateUi.requests.map(({ path }) => path)).not.toContain('/device/live/start');
     await (updateUi.guideChoices.children[0] as { dispatch(event: string): Promise<void> }).dispatch('click');
     expect(updateUi.plugin.settingsClosed).toBe(true);
     await (updateUi.guideChoices.children[1] as { dispatch(event: string): Promise<void> }).dispatch('click');
-    expect(updateUi.requests.map(({ path }) => path)).toContain('/device/live/start');
+    expect(updateUi.requests, 'going on without it is recorded with the answers').toContainEqual({
+      path: '/diagnostics/ui-event',
+      body: { event: 'update-skipped' },
+    });
+    const skippedUi = await guidedUi({ step: 'preview', updateSkipped: true });
+    Object.assign(skippedUi.plugin, { updateAvailable: true, latestVersion: '5.9.0-beta.1' });
+    await skippedUi.mastheadDiagnostics.dispatch('click');
+    expect(
+      skippedUi.requests.map(({ path }) => path),
+      'a recorded skip survives a reload',
+    ).toContain('/device/live/start');
 
     const answerUi = await guidedUi({
       step: 'home-answer',
