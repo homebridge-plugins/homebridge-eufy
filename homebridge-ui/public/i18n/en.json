@@ -374,7 +374,7 @@
   "guideSymptomAway": "It works at home, not away",
   "guideCellularAway": "To check, turn Wi-Fi off on your phone, open {camera} in the Home app on mobile data, then turn Wi-Fi back on and come back here: this page does not open without Wi-Fi.",
   "guideTestAgain": "Test again",
-  "guideRemote": "Away from home, the Home app goes through your Apple TV or HomePod. It must be connected to the same internet router as Homebridge. To check: in the Home app, tap ⋯ › Home Settings › Home Hubs & Bridges. If none is listed, video away from home cannot work. Once fixed, come back here and test again.",
+  "guideRemote": "Away from home, the Home app goes through your Apple TV or HomePod. It must be connected to the same internet router as Homebridge. To check: in the Home app, tap ⋯ › Home Settings › Home Hubs & Bridges. If none is listed, video away from home cannot work. Once fixed, come back here and test again. If it is an Apple TV on tvOS 26.6 or later and on the right network, Apple’s update currently blocks video away from home: nothing to change on your side.",
   "guideMeasureRemote": "The Home app asked for the video from outside the network of Homebridge.",
   "guideMotionDevices": "Which device's motion does not reach the Home app?",
   "guideMotionWalk": "Walk in front of {camera}, then come back to this page.",
