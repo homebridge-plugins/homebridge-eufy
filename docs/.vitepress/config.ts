@@ -55,6 +55,7 @@ export default defineConfig({
             { text: "Authentication", link: "/troubleshooting/authentication" },
             { text: "Discovery & runtime", link: "/troubleshooting/discovery-runtime" },
             { text: "Node.js compatibility", link: "/troubleshooting/node-compatibility" },
+            { text: "Diagnostics menu", link: "/troubleshooting/using-diagnostics" },
             { text: "Collecting diagnostics", link: "/troubleshooting/collecting-diagnostics" },
           ],
         },
