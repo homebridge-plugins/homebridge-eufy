@@ -56,6 +56,7 @@ export default defineConfig({
             { text: "Discovery & runtime", link: "/troubleshooting/discovery-runtime" },
             { text: "Node.js compatibility", link: "/troubleshooting/node-compatibility" },
             { text: "Diagnostics menu", link: "/troubleshooting/using-diagnostics" },
+            { text: "Known causes", link: "/troubleshooting/known-causes" },
             { text: "Collecting diagnostics", link: "/troubleshooting/collecting-diagnostics" },
           ],
         },
