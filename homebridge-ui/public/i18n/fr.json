@@ -367,5 +367,7 @@
   "guideReport": "Rien n’a réglé le problème. Récupérez le fichier de rapport et envoyez-le aux développeurs.",
   "guideReportAction": "Récupérer le rapport",
   "deviceDiagnose": "Ça ne marche pas ?",
-  "guideIntermittent": "Ça revient de temps en temps"
+  "guideIntermittent": "Ça revient de temps en temps",
+  "guideRemoteOnly": "Ça ne marche pas hors de chez moi",
+  "guideRemote": "Hors de chez vous, Maison lit {camera} par votre concentrateur (Apple TV ou HomePod) : il doit être sur le même réseau que Homebridge. Dans Maison, vérifiez Réglages de la maison > Concentrateurs et ponts."
 }

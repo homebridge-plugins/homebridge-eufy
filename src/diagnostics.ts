@@ -385,6 +385,7 @@ const DIAGNOSTICS_UI_EVENTS = [
   'home-picture-none',
   'cellular-picture-seen',
   'cellular-picture-not-seen',
+  'remote-only',
 ] as const;
 
 export type DiagnosticsUiEvent = (typeof DIAGNOSTICS_UI_EVENTS)[number];
@@ -726,6 +727,7 @@ export interface GuidedLive {
     | 'cellular'
     | 'cellular-answer'
     | 'success'
+    | 'remote'
     | 'kept'
     | 'slow'
     | 'report';
@@ -791,6 +793,9 @@ export function guidedLive(entries: readonly (DiagnosticsUiEvent | GuidedLiveSta
         break;
       case 'home-picture-good':
         state.step = 'success';
+        break;
+      case 'remote-only':
+        state.step = 'remote';
         break;
       case 'home-picture-none':
         state.step = state.measure?.firstMs === undefined ? 'report' : 'cellular';

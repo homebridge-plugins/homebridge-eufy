@@ -441,7 +441,16 @@ const GUIDE_STEPS = {
   success: {
     phase: 3,
     text: 'guideSuccess',
-    choices: [...GUIDE_CLOSE, ['guideIntermittent', () => guideIntermittent(), true]],
+    choices: [
+      ...GUIDE_CLOSE,
+      ['guideIntermittent', () => guideIntermittent(), true],
+      ['guideRemoteOnly', 'remote-only', true],
+    ],
+  },
+  remote: {
+    phase: 3,
+    text: 'guideRemote',
+    choices: [...GUIDE_CLOSE, ['guideReportAction', () => finishDiagnosticsCapture(), true]],
   },
   kept: { phase: 3, text: 'guideKept', choices: GUIDE_CLOSE },
   slow: { phase: 3, text: 'guideSlow', choices: GUIDE_CLOSE },

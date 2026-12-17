@@ -367,5 +367,7 @@
   "guideReport": "Nothing fixed it. Get the report file and send it to the developers.",
   "guideReportAction": "Get the report",
   "deviceDiagnose": "Not working?",
-  "guideIntermittent": "It comes back now and then"
+  "guideIntermittent": "It comes back now and then",
+  "guideRemoteOnly": "It fails only away from home",
+  "guideRemote": "Away from home, the Home app plays {camera} through your Home hub (Apple TV or HomePod), so that hub must be on the same network as Homebridge. In the Home app, check Home Settings > Home Hubs & Bridges."
 }

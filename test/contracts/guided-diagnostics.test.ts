@@ -273,6 +273,10 @@ describe('guided diagnostics session', () => {
     );
     expect(guidedLive(['live-preview-seen', streamed, 'home-picture-good']).step).toBe('success');
     expect(
+      guidedLive(['live-preview-seen', streamed, 'home-picture-good', 'remote-only']).step,
+      'a picture that fails only away from home is the Home hub',
+    ).toBe('remote');
+    expect(
       guidedLive(['live-preview-seen', streamed, 'home-picture-none']).step,
       'video that left but was not seen is the network',
     ).toBe('cellular');

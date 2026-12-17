@@ -1365,6 +1365,8 @@ describe('packed plugin', () => {
       'guideWaitHome',
       'guideHomeSilentLink',
       'guideIntermittent',
+      'guideRemoteOnly',
+      'guideRemote',
       'guideHomeSilent',
       'guideHomeSilentAgain',
       'guideHomeAnswer',
