@@ -1312,6 +1312,7 @@ describe('packed plugin', () => {
       'snapshotModeLiveDescription',
       'snapshotModeHelp',
       'snapshotModeRefreshDescription',
+      'representationGrouped',
       'representationLabel',
       'serviceCamera',
       'serviceCameraSwitches',
@@ -2215,6 +2216,7 @@ describe('packed plugin', () => {
             controllable: false,
             diagnosticOnly: false,
             preferences: ['represented'],
+            representation: ['camera.controls', 'motion.sensor'],
             enabled: false,
             battery: 29,
           },
@@ -2229,6 +2231,7 @@ describe('packed plugin', () => {
             controllable: false,
             diagnosticOnly: false,
             preferences: ['represented', 'securitySystem', 'armingModes'],
+            representation: ['camera.streaming', 'smart-light.lightbulb'],
             enabled: true,
           },
           {
@@ -2274,6 +2277,18 @@ describe('packed plugin', () => {
       target: {
         closest: (selector: string) =>
           selector === '.device-open-control'
+            ? { closest: () => ({ dataset: { serial: 'synthetic-camera' } }) }
+            : undefined,
+      },
+    });
+    expect(
+      dashboardUi.deviceSettingsControls.innerHTML,
+      'switches and motion without a stream do not hide inside a camera tile',
+    ).not.toContain(catalogs['i18n/en.json']!.representationGrouped);
+    await dashboardUi.deviceGroups.dispatch('click', {
+      target: {
+        closest: (selector: string) =>
+          selector === '.device-open-control'
             ? { closest: () => ({ dataset: { serial: 'synthetic-working-camera' } }) }
             : undefined,
       },
@@ -2284,6 +2299,10 @@ describe('packed plugin', () => {
     ).toMatch(
       /<details class="arming-setting" data-setting hidden data-requires-representation data-requires-security-system>/,
     );
+    expect(
+      dashboardUi.deviceSettingsControls.innerHTML,
+      'a device exposed as several services says the Home app groups them in one tile',
+    ).toContain(catalogs['i18n/en.json']!.representationGrouped);
     expect(dashboardUi.deviceGroups.innerHTML).toContain('assets/devices/security/security-T8910.webp');
     expect(dashboardUi.deviceGroups.innerHTML.indexOf('Back contact')).toBeLessThan(
       dashboardUi.deviceGroups.innerHTML.indexOf('Front contact'),

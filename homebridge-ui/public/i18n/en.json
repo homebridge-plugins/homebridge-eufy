@@ -237,6 +237,7 @@
   "reauthSummary": "Homebridge Eufy can no longer use the saved Eufy session, so your devices are not updating in HomeKit. Sign in again to reconnect them.",
   "reauthTitle": "Sign-in needed",
   "representationLabel": "Exposed as:",
+  "representationGrouped": "In the Home app, tap the device, then the ⚙︎ gear at the bottom. Scroll down and turn on “Show as Separate Tiles”. If it is missing from “Exposed as” above, splitting won’t add it: create a report from Diagnostics.",
   "serviceCamera": "Camera",
   "serviceCameraSwitches": "Camera switches",
   "serviceContact": "Contact sensor",
