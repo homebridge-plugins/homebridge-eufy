@@ -60,6 +60,7 @@ const diagnosticsGuidanceAction = document.querySelector('[data-diagnostics-guid
 const diagnosticsCaptureNote = document.querySelector('[data-diagnostics-capture-note]');
 const diagnosticsCameras = document.querySelector('[data-diagnostics-cameras]');
 const diagnosticsCameraList = document.querySelector('[data-diagnostics-camera-list]');
+const diagnosticsCamerasHeading = document.querySelector('#diagnostics-cameras-heading');
 const diagnosticsGuide = document.querySelector('[data-diagnostics-guide]');
 const guidePhases = document.querySelector('[data-guide-phases]');
 const guideWait = document.querySelector('[data-guide-wait]');
@@ -82,6 +83,7 @@ const deviceSettingsTitle = document.querySelector('[data-device-settings-title]
 const deviceSettingsEyebrow = document.querySelector('[data-device-settings-eyebrow]');
 const deviceSettingsControls = document.querySelector('[data-device-settings-controls]');
 const deviceDiagnose = document.querySelector('[data-device-diagnose]');
+const deviceDiagnoseMotion = document.querySelector('[data-device-diagnose-motion]');
 const advancedClose = document.querySelector('[data-advanced-close]');
 const advancedPolling = document.querySelector('[data-advanced-polling]');
 const advancedConcurrentMedia = document.querySelector('[data-advanced-concurrent-media]');
@@ -261,6 +263,7 @@ const diagnosticsProfiles = {
   'startup-authentication': { title: 'diagnosticsProfileStartup', action: 'diagnosticsStartupAction' },
   'device-representation': { title: 'diagnosticsProfileDevices', action: 'diagnosticsDevicesAction' },
   'control-state': { title: 'diagnosticsProfileControl', action: 'diagnosticsControlAction' },
+  motion: { title: 'diagnosticsProfileMotion', action: 'diagnosticsControlAction' },
   'live-media': { title: 'diagnosticsProfileLiveMedia', action: 'diagnosticsLiveAction' },
   'hksv-recording': { title: 'diagnosticsProfileRecording', action: 'diagnosticsRecordingAction' },
   'dashboard-ui': { title: 'diagnosticsProfileDashboard', action: 'diagnosticsDashboardAction' },
@@ -348,7 +351,7 @@ function renderDiagnostics(state) {
     if (reviewing && !diagnosticsArchiveDownloaded) void ensureArchiveReview(state.supportCaseId ?? '');
   }
   if (screen === 'reproduce') {
-    renderDiagnosticsGuidance(state.profile);
+    renderDiagnosticsGuidance(state.guided && state.profile === 'control-state' ? 'motion' : state.profile);
     const stopsAt = new Date(state.expiresAt).toLocaleString(shell.lang || undefined, {
       weekday: 'long',
       hour: 'numeric',
@@ -377,6 +380,9 @@ let guidePictureAt = 0;
 
 const GUIDE_PREVIEW_MS = 20000;
 const GUIDE_COUNTDOWN_MS = 10000;
+const GUIDE_MOTION_MS = 120000;
+/** When the guide entered the step it shows, so a wait with a limit knows when it is up. */
+let guideStepAt = 0;
 const GUIDE_LOW_BATTERY = 10;
 const CAMERA_LIVE_SETTINGS = ['liveVideoPassthrough', 'ignoreHomeBitRate'];
 /** The settings tried for each picture fault, in order. */
@@ -450,6 +456,9 @@ const GUIDE_STEPS = {
   },
   kept: { phase: 3, text: 'guideKept', choices: GUIDE_CLOSE },
   slow: { phase: 3, text: 'guideSlow', choices: GUIDE_CLOSE },
+  'motion-walk': { phase: 1, text: 'guideMotionWalk', wait: 'guideWaitMotion', limit: GUIDE_MOTION_MS, choices: [['guideMotionNone', 'motion-not-seen', true]] },
+  'motion-eufy': { phase: 1, text: 'guideMotionEufy', wait: 'guideWaitMotion', limit: GUIDE_MOTION_MS, choices: [['guideHomeSilentAgain', 'motion-not-seen', true]] },
+  'motion-home': { phase: 3, text: 'guideMotionHome', choices: [...GUIDE_CLOSE, ['guideMotionAlreadyOn', 'motion-not-seen', true]] },
   report: { phase: 3, text: 'guideReport', choices: [['guideReportAction', () => finishDiagnosticsCapture()]] },
 };
 
@@ -619,7 +628,11 @@ function renderGuide(state) {
   if (blocked || guided.step !== 'preview' || guideBusy) {
     if (guidePreviewSerial) guidePreviewStart(undefined);
   }
+  if (guideStep !== (guideBusy ? 'busy' : guided.step)) guideStepAt = Date.now();
   guideStep = guideBusy ? 'busy' : guided.step;
+  if (view.limit && Date.now() - guideStepAt > view.limit) {
+    view = { ...view, wait: undefined, choices: view.choices.map(([label, action]) => [label, action]) };
+  }
   const measure = guided.measure;
   if (guided.step === 'repair-setting' && !guideBusy) {
     const current = liveAdaptation(serial);
@@ -678,7 +691,7 @@ function renderGuide(state) {
             .join(' ')
         : '';
   const choices = view.choices ?? [];
-  const drawn = `${guideStep}:${choices.map(([label]) => label).join()}`;
+  const drawn = `${guideStep}:${choices.map(([label, , quiet]) => `${label}${quiet ? '?' : ''}`).join()}`;
   if (drawn === guideDrawn) return;
   guideDrawn = drawn;
   guideChoices.replaceChildren(
@@ -852,23 +865,33 @@ async function startDiagnosticsCapture(profile, affectedDevices, reproductionMod
   }
 }
 
+/** The profile each guided tile captures, the devices it picks from, and the question that asks for one. */
+const GUIDE_PICKS = {
+  'live-media': ['live-media', (device) => device.deviceClass === 'camera', 'guideCameras'],
+  motion: ['control-state', (device) => device.representation?.includes('motion.sensor'), 'guideMotionDevices'],
+};
+/** The device panel's way into each guide. */
+const DEVICE_GUIDES = [
+  [deviceDiagnose, 'live-media'],
+  [deviceDiagnoseMotion, 'motion'],
+];
+
 /**
- * A live-media capture first asks which camera shows no picture, and one tap on it starts the guided repair of that
- * camera. The last tile, a camera not in the list, captures the area as any other.
+ * A guided area first asks which device misbehaves, and one tap on it starts the guide for that device. The last
+ * tile, a device not in the list, captures the area as any other.
  */
 for (const tile of diagnosticsTiles) {
   tile.addEventListener('click', () => {
-    const cameras = dashboardDevices.filter((device) => device.deviceClass === 'camera' && !device.diagnosticOnly);
-    if (tile.dataset.diagnosticsTile !== 'live-media' || cameras.length === 0) {
-      return startDiagnosticsCapture(tile.dataset.diagnosticsTile);
-    }
+    const [profile, picks, question] = GUIDE_PICKS[tile.dataset.diagnosticsTile] ?? [tile.dataset.diagnosticsTile, () => false];
+    const cameras = dashboardDevices.filter((device) => picks(device) && !device.diagnosticOnly);
+    if (cameras.length === 0) return startDiagnosticsCapture(profile);
+    diagnosticsCamerasHeading.dataset.i18n = question;
+    diagnosticsCamerasHeading.textContent = messages[question] ?? '';
     const choices = [...cameras, { serial: '', name: messages.guideNotListed ?? '' }].map((camera) => {
       const choice = Object.assign(document.createElement('button'), { type: 'button' });
       if (camera.artwork) choice.append(Object.assign(document.createElement('img'), { src: camera.artwork, alt: '' }));
       choice.append(camera.name);
-      choice.addEventListener('click', () =>
-        startDiagnosticsCapture('live-media', camera.serial ? [camera.serial] : undefined),
-      );
+      choice.addEventListener('click', () => startDiagnosticsCapture(profile, camera.serial ? [camera.serial] : undefined));
       return choice;
     });
     diagnosticsCameraList.replaceChildren(...choices);
@@ -1250,13 +1273,15 @@ dashboardView.bindPreferences(dashboardElements, configuredBlock, updateConfig, 
   const device = dashboardDevices.find((candidate) => candidate.serial === serial);
   if (!device) return;
   dashboardView.renderDeviceSettings(device, configuredBlock() ?? {}, messages, dashboardElements);
-  deviceDiagnose.hidden = device.deviceClass !== 'camera' || Boolean(device.diagnosticOnly);
+  for (const [button, guide] of DEVICE_GUIDES) button.hidden = !GUIDE_PICKS[guide][1](device) || Boolean(device.diagnosticOnly);
   deviceDiagnose.dataset.serial = serial;
   openDashboardPanel(devicePanel, trigger);
 });
-deviceDiagnose.addEventListener('click', () =>
-  openDiagnostics({ profile: 'live-media', affectedDevices: [deviceDiagnose.dataset.serial] }),
-);
+for (const [button, guide] of DEVICE_GUIDES) {
+  button.addEventListener('click', () =>
+    openDiagnostics({ profile: GUIDE_PICKS[guide][0], affectedDevices: [deviceDiagnose.dataset.serial] }),
+  );
+}
 
 /*
  * The setup wizard walks every device once a sign-in has a running plugin to show it: each camera live, the eufy

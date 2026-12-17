@@ -218,6 +218,7 @@ async function renderUi(
     },
   };
   const deviceDiagnose = interactiveElement({ hidden: true, dataset: {} as Record<string, string> });
+  const deviceDiagnoseMotion = interactiveElement({ hidden: true });
   const diagnosticsPhaseTitle = {
     focused: false,
     textContent: '',
@@ -457,6 +458,7 @@ async function renderUi(
           '[data-guide-measure]': guideMeasure,
           '[data-guide-choices]': guideChoices,
           '[data-device-diagnose]': deviceDiagnose,
+          '[data-device-diagnose-motion]': deviceDiagnoseMotion,
           '[data-diagnostics-phase-title]': diagnosticsPhaseTitle,
           '[data-diagnostics-guidance-action]': diagnosticsGuidanceAction,
           '[data-diagnostics-capture-note]': diagnosticsCaptureNote,
@@ -1100,6 +1102,7 @@ describe('packed plugin', () => {
         'continueAuthentication',
         'countryLabel',
         'deviceDiagnose',
+        'deviceDiagnoseMotion',
         'devicesEyebrow',
         'diagnosticsActionLabel',
         'diagnosticsArchiveExport',
@@ -1108,6 +1111,7 @@ describe('packed plugin', () => {
         'diagnosticsEyebrow',
         'diagnosticsOpenIssue',
         'diagnosticsProfileControl',
+        'diagnosticsProfileMotion',
         'diagnosticsProfileDashboard',
         'diagnosticsProfileDevices',
         'diagnosticsProfileLiveMedia',
@@ -1122,6 +1126,7 @@ describe('packed plugin', () => {
         'diagnosticsStartupSummary',
         'diagnosticsDevicesSummary',
         'diagnosticsControlSummary',
+        'diagnosticsMotionSummary',
         'diagnosticsLiveSummary',
         'diagnosticsRecordingSummary',
         'diagnosticsDashboardSummary',
@@ -1129,7 +1134,7 @@ describe('packed plugin', () => {
         'guideCameras',
         'diagnosticsBack',
         'guidePhaseCheck',
-        'guidePhaseCamera',
+        'guidePhaseDevice',
         'guidePhaseHome',
         'guidePhaseResult',
         'diagnosticsStartAnother',
@@ -1394,6 +1399,13 @@ describe('packed plugin', () => {
       'guideSlow',
       'guideReport',
       'guideReportAction',
+      'guideMotionDevices',
+      'guideMotionWalk',
+      'guideWaitMotion',
+      'guideMotionNone',
+      'guideMotionEufy',
+      'guideMotionHome',
+      'guideMotionAlreadyOn',
       ...conditionKeys,
     ].sort();
     expect(Object.keys(catalogs['i18n/en.json']).sort()).toEqual(expectedCatalogKeys);

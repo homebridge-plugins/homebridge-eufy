@@ -23,7 +23,7 @@ import {
   type DiagnosticsProfile,
   GuidedDiagnostics,
   guidedLive,
-  guidedLiveCameras,
+  guidedDevices,
   recordFleet,
   recordHostEnvironment,
   reportAdaptationNotice,
@@ -145,19 +145,19 @@ describe('guided diagnostics session', () => {
     }
   });
 
-  /** A live start is placed only for a camera the reproducing live-media capture named, by its position there. */
-  it('places live starts of the named cameras only', async () => {
+  /** A record is placed only for a device the reproducing capture named, by its position there. */
+  it('places records of the named devices only', async () => {
     const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-guided-'));
     const diagnostics = new GuidedDiagnostics(root);
-    const place = guidedLiveCameras(root);
+    const place = guidedDevices(root);
 
     try {
       await diagnostics.authorize('live-media', 'now', ['T0000000000000A1', 'T0000000000000B2']);
       expect(place('T0000000000000A1'), 'a start before the capture began is not placed').toBeUndefined();
       await diagnostics.startReproduction();
-      expect([place('T0000000000000A1'), place('T0000000000000A1')]).toEqual([{ camera: 0 }, { camera: 0 }]);
-      expect(place('T0000000000000B2')).toEqual({ camera: 1 });
-      expect(place('T0000000000000C3'), 'an unnamed camera is not placed').toBeUndefined();
+      expect([place('T0000000000000A1'), place('T0000000000000A1')]).toEqual([{ device: 0 }, { device: 0 }]);
+      expect(place('T0000000000000B2')).toEqual({ device: 1 });
+      expect(place('T0000000000000C3'), 'an unnamed device is not placed').toBeUndefined();
     } finally {
       rmSync(root, { force: true, recursive: true });
     }
@@ -185,7 +185,7 @@ describe('guided diagnostics session', () => {
         mtu: 1378,
         maxBitRate: 132,
         addressVersion: 'ipv4',
-        camera: 0,
+        device: 0,
         local: false,
       });
       reportHomeKitEvent(logger, { adapter: 'camera.streaming', event: 'live-session-streaming' });
@@ -223,6 +223,50 @@ describe('guided diagnostics session', () => {
         (await diagnostics.status()).guided,
         'a capture left running for the problem to return guides nothing',
       ).toBe(undefined);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  /**
+   * The motion test waits for the named device's HomeKit motion: none sends the reporter to eufy's notifications
+   * and then to the report, and motion from the named device, not another, sends them to the Home app, whose
+   * settings already on end on the report.
+   */
+  it('follows the motion test from its UI events and the named device HomeKit motion', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-guided-'));
+    const diagnostics = new GuidedDiagnostics(root);
+    const logger = createDiagnosticLogger({ error: vi.fn(), info: vi.fn(), warn: vi.fn() }, root);
+    const motion = async (device?: number) => {
+      reportHomeKitEvent(logger, {
+        adapter: 'motion.sensor',
+        event: 'motion-detection',
+        observation: 'valid',
+        ...(device === undefined ? {} : { device }),
+      });
+      await logger.flush?.();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    };
+
+    try {
+      await diagnostics.authorize('control-state', 'now', ['T0000000000000A1']);
+      await diagnostics.startReproduction();
+      expect((await diagnostics.status()).guided).toEqual({ step: 'motion-walk' });
+      await motion();
+      expect((await diagnostics.status()).guided, 'motion of an unnamed device').toEqual({ step: 'motion-walk' });
+      await diagnostics.recordUiEvent('motion-not-seen');
+      expect((await diagnostics.status()).guided).toEqual({ step: 'motion-eufy' });
+      await motion(0);
+      expect((await diagnostics.status()).guided).toEqual({ step: 'motion-home' });
+      await diagnostics.recordUiEvent('motion-not-seen');
+      await motion(0);
+      expect((await diagnostics.status()).guided, 'Home notifications already on').toEqual({ step: 'report' });
+      await diagnostics.cancel();
+      await diagnostics.authorize('control-state', 'now', ['T0000000000000A1']);
+      await diagnostics.startReproduction();
+      await diagnostics.recordUiEvent('motion-not-seen');
+      await diagnostics.recordUiEvent('motion-not-seen');
+      expect((await diagnostics.status()).guided).toEqual({ step: 'report' });
     } finally {
       rmSync(root, { force: true, recursive: true });
     }

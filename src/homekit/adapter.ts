@@ -48,7 +48,7 @@ export interface AdapterDiagnostic {
 }
 
 /** A redacted account of one capability event handled in debug mode. */
-export interface AdapterEventTrace {
+export interface AdapterEventTrace extends Partial<GuidedDevice> {
   event: string;
   /** `ignored` is an announcement the adapter read and deliberately presents nothing for. */
   observation: 'valid' | 'missing' | 'malformed' | 'ignored';
@@ -79,15 +79,15 @@ type AdapterLiveVideoTrace = Pick<
   /** The family of address this selection's adapted output is sent to. The address itself is never recorded. */
   addressVersion: 'ipv4' | 'ipv6';
 } & Partial<
-    GuidedLiveCamera & {
+    GuidedDevice & {
       /** Whether a guided start's address lies inside a subnet of this host. The address itself is never recorded. */
       local: boolean;
     }
   >;
 
-/** Where a guided live-media capture places one live start: the camera's position among the cameras the reporter chose. */
-export interface GuidedLiveCamera {
-  readonly camera: number;
+/** Where a guided capture places one record: the device's position among the devices the reporter chose. */
+export interface GuidedDevice {
+  readonly device: number;
 }
 
 /** An identity-free live-session failure or release milestone. */
@@ -145,8 +145,8 @@ export interface AdapterAttachmentContext {
   readonly hdLiveVideo?: boolean;
   /** The live video settings this camera is coded with, its own override of each else the global one. */
   readonly liveVideoSettings?: LiveVideoSettings;
-  /** The position of this camera in a guided live-media capture that named it, or nothing outside one. */
-  readonly guidedLiveCamera?: () => GuidedLiveCamera | undefined;
+  /** The position of this device in a guided capture that named it, or nothing outside one. */
+  readonly guidedDevice?: () => GuidedDevice | undefined;
   readonly audioEnabled?: boolean;
   readonly securitySystemEnabled?: boolean;
   readonly snapshotMode?: SnapshotMode;
