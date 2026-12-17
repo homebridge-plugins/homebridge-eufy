@@ -215,6 +215,13 @@ describe('guided diagnostics session', () => {
       await diagnostics.recordUiEvent('repair-better');
       expect((await diagnostics.status()).guided).toMatchObject({ step: 'kept', tried: ['ignoreHomeBitRate'] });
       expect((await diagnostics.endReproduction()).missingEvidence).not.toContain('ui-log');
+      await diagnostics.cancel();
+      await diagnostics.authorize('live-media', 'intermittent', ['T0000000000000A1']);
+      await diagnostics.startReproduction();
+      expect(
+        (await diagnostics.status()).guided,
+        'a capture left running for the problem to return guides nothing',
+      ).toBe(undefined);
     } finally {
       rmSync(root, { force: true, recursive: true });
     }

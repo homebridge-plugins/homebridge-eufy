@@ -362,5 +362,6 @@
   "guideSlow": "{camera} wakes up before it sends video, so a few seconds of wait is normal.",
   "guideReport": "Nothing fixed it. Get the report file and send it to the developers.",
   "guideReportAction": "Get the report",
-  "deviceDiagnose": "Not working?"
+  "deviceDiagnose": "Not working?",
+  "guideIntermittent": "It comes back now and then"
 }

@@ -1704,7 +1704,10 @@ export class GuidedDiagnostics {
       partialExportAvailable: exportable,
       ...(session.affectedDevices === undefined ? {} : { affectedDevices: session.affectedDevices }),
       issueUrl: bugReportUrl(session, missingEvidence, readHostEnvironment(this.storageRoot)),
-      ...(status === 'reproducing' && session.profile === 'live-media' && Array.isArray(session.affectedDevices)
+      ...(status === 'reproducing' &&
+      session.profile === 'live-media' &&
+      session.reproductionMode === 'now' &&
+      Array.isArray(session.affectedDevices)
         ? { guided: await this.guided(session) }
         : {}),
     };
