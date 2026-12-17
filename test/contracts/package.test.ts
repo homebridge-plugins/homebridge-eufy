@@ -2191,7 +2191,6 @@ describe('packed plugin', () => {
             controllable: false,
             diagnosticOnly: false,
             preferences: ['represented', 'audio', 'snapshotMode'],
-            representation: ['contact.sensor'],
           },
           {
             serial: 'synthetic-back-contact',
@@ -2217,6 +2216,7 @@ describe('packed plugin', () => {
             controllable: false,
             diagnosticOnly: false,
             preferences: ['represented'],
+            representation: ['camera.controls', 'motion.sensor'],
             enabled: false,
             battery: 29,
           },
@@ -2272,8 +2272,19 @@ describe('packed plugin', () => {
       dashboardUi.deviceSettingsControls.innerHTML,
       'a setting that only means something for a represented device is withheld while it is not',
     ).toContain('data-requires-representation hidden');
-    expect(dashboardUi.deviceSettingsControls.innerHTML).not.toContain(catalogs['i18n/en.json']!.representationGrouped);
     expect(dashboardUi.devicePanel.hidden).toBe(false);
+    await dashboardUi.deviceGroups.dispatch('click', {
+      target: {
+        closest: (selector: string) =>
+          selector === '.device-open-control'
+            ? { closest: () => ({ dataset: { serial: 'synthetic-camera' } }) }
+            : undefined,
+      },
+    });
+    expect(
+      dashboardUi.deviceSettingsControls.innerHTML,
+      'switches and motion without a stream do not hide inside a camera tile',
+    ).not.toContain(catalogs['i18n/en.json']!.representationGrouped);
     await dashboardUi.deviceGroups.dispatch('click', {
       target: {
         closest: (selector: string) =>

@@ -237,7 +237,7 @@
   "reauthSummary": "Homebridge Eufy ne peut plus utiliser la session Eufy enregistrée : vos appareils ne se mettent plus à jour dans HomeKit. Reconnectez-vous pour les retrouver.",
   "reauthTitle": "Reconnexion nécessaire",
   "representationLabel": "Exposé comme :",
-  "representationGrouped": "L'app Maison les regroupe dans une seule vignette. Pour les séparer, ouvrez les réglages de l'accessoire et activez « Afficher en vignettes séparées ».",
+  "representationGrouped": "Dans l’app Maison, touchez l’appareil, puis la roue dentée ⚙︎ en bas. Faites défiler et activez « Afficher en vignettes séparées ». Si l’élément manque dans la liste « Exposé comme » ci-dessus, le séparer ne le fera pas apparaître : créez un rapport depuis Diagnostics.",
   "serviceCamera": "Caméra",
   "serviceCameraSwitches": "Interrupteurs caméra",
   "serviceContact": "Capteur d’ouverture",
