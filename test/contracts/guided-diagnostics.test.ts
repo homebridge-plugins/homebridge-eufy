@@ -22,7 +22,8 @@ import {
   createDiagnosticLogger,
   type DiagnosticsProfile,
   GuidedDiagnostics,
-  liveEncodeAttempts,
+  guidedLive,
+  guidedLiveCameras,
   recordFleet,
   recordHostEnvironment,
   reportAdaptationNotice,
@@ -144,57 +145,157 @@ describe('guided diagnostics session', () => {
     }
   });
 
-  /**
-   * A reproducing live-media capture codes the first six live starts of each camera it named with encoder variants
-   * 0 to 5, counted per camera from the reproduction's start, and follows each start and the picture answers.
-   */
-  it('counts guided live encode attempts per named camera', async () => {
+  /** A live start is placed only for a camera the reproducing live-media capture named, by its position there. */
+  it('places live starts of the named cameras only', async () => {
     const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-guided-'));
     const diagnostics = new GuidedDiagnostics(root);
-    const attempt = liveEncodeAttempts(root);
+    const place = guidedLiveCameras(root);
 
     try {
       await diagnostics.authorize('live-media', 'now', ['T0000000000000A1', 'T0000000000000B2']);
-      expect(attempt('T0000000000000A1'), 'a start before the capture began is not an attempt').toBeUndefined();
+      expect(place('T0000000000000A1'), 'a start before the capture began is not placed').toBeUndefined();
       await diagnostics.startReproduction();
-      const first = Array.from({ length: 7 }, () => attempt('T0000000000000A1'));
-      expect(first).toEqual([0, 1, 2, 3, 4, 5].map((variant) => ({ camera: 0, variant })).concat({ camera: 0 }));
-      expect(attempt('T0000000000000B2')).toEqual({ camera: 1, variant: 0 });
-      expect(attempt('T0000000000000C3'), 'an unnamed camera is not counted').toBeUndefined();
+      expect([place('T0000000000000A1'), place('T0000000000000A1')]).toEqual([{ camera: 0 }, { camera: 0 }]);
+      expect(place('T0000000000000B2')).toEqual({ camera: 1 });
+      expect(place('T0000000000000C3'), 'an unnamed camera is not placed').toBeUndefined();
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
 
-      const logger = createDiagnosticLogger({ error: vi.fn(), info: vi.fn(), warn: vi.fn() }, root);
+  /**
+   * The guided repair resumes from what the capture recorded: a seen preview waits for HomeKit, the camera's
+   * HomeKit start carries what HomeKit asked for and how long its first output took, and the reporter's picture
+   * and a setting's try move it on.
+   */
+  it('follows the guided repair from its UI events and the camera HomeKit starts', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-guided-'));
+    const diagnostics = new GuidedDiagnostics(root);
+    const logger = createDiagnosticLogger({ error: vi.fn(), info: vi.fn(), warn: vi.fn() }, root);
+    const start = async () => {
       reportHomeKitEvent(logger, {
         adapter: 'camera.streaming',
         event: 'live-video-selected',
         operation: 'start',
         profile: 'main',
         level: '3.1',
-        width: 1280,
-        height: 720,
+        width: 640,
+        height: 360,
         fps: 30,
         mtu: 1378,
-        maxBitRate: 299,
+        maxBitRate: 132,
         addressVersion: 'ipv4',
-        camera: 1,
-        variant: 0,
+        camera: 0,
       });
       reportHomeKitEvent(logger, { adapter: 'camera.streaming', event: 'live-session-streaming' });
-      reportHomeKitEvent(logger, { adapter: 'camera.streaming', event: 'live-session-released', release: 'requested' });
       await logger.flush?.();
-      await diagnostics.recordUiEvent('live-preview-seen');
-      await diagnostics.recordUiEvent('live-picture-not-seen');
-      await diagnostics.recordUiEvent('live-preview-not-seen');
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    };
 
-      expect((await diagnostics.status()).liveEncode).toEqual({
-        attempts: 6,
-        starts: [{ camera: 1, variant: 0, state: 'ended' }],
-        answers: 1,
-        previews: [true, false],
+    try {
+      await diagnostics.authorize('live-media', 'now', ['T0000000000000A1']);
+      await diagnostics.startReproduction();
+      expect((await diagnostics.status()).guided).toEqual({ step: 'preview', tried: [] });
+      await diagnostics.recordUiEvent('live-preview-seen');
+      expect((await diagnostics.status()).guided?.step).toBe('home');
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await start();
+      const answering = (await diagnostics.status()).guided;
+      expect(answering).toMatchObject({
+        step: 'home-answer',
+        measure: { width: 640, height: 360, maxBitRate: 132, state: 'streaming' },
       });
+      expect(answering?.measure?.firstMs).toBeGreaterThanOrEqual(0);
+      await diagnostics.recordUiEvent('home-picture-blurry');
+      expect((await diagnostics.status()).guided).toMatchObject({ step: 'repair-setting', symptom: 'blurry' });
+      await diagnostics.recordUiEvent('repair-ignore-home-bit-rate');
+      expect((await diagnostics.status()).guided).toMatchObject({ step: 'repair-wait', applied: 'ignoreHomeBitRate' });
+      await start();
+      expect((await diagnostics.status()).guided?.step).toBe('repair-answer');
+      await diagnostics.recordUiEvent('repair-better');
+      expect((await diagnostics.status()).guided).toMatchObject({ step: 'kept', tried: ['ignoreHomeBitRate'] });
       expect((await diagnostics.endReproduction()).missingEvidence).not.toContain('ui-log');
     } finally {
       rmSync(root, { force: true, recursive: true });
     }
+  });
+
+  /** Each answer leads where the repair can still help, and to the report only once nothing is left to try. */
+  it('decides each guided repair step from the answers and measures', () => {
+    const streamed = { firstMs: 800, state: 'streaming' as const };
+    const sleepy = { firstMs: 9000, state: 'streaming' as const };
+    const silent = { state: 'ended' as const };
+    expect(guidedLive(['live-preview-not-seen', 'eufy-picture-seen']).step).toBe('repair-restart');
+    expect(
+      guidedLive([
+        'live-preview-not-seen',
+        'eufy-picture-seen',
+        'repair-restart',
+        'live-preview-not-seen',
+        'eufy-picture-seen',
+      ]).step,
+    ).toBe('repair-access');
+    expect(
+      guidedLive([
+        'live-preview-not-seen',
+        'eufy-picture-seen',
+        'repair-restart',
+        'live-preview-not-seen',
+        'eufy-picture-seen',
+        'repair-access',
+        'live-preview-not-seen',
+        'eufy-picture-seen',
+      ]).step,
+      'two repairs that changed nothing hand over to the report',
+    ).toBe('report');
+    expect(
+      guidedLive([
+        'live-preview-not-seen',
+        'eufy-picture-not-seen',
+        'repair-camera',
+        'live-preview-not-seen',
+        'eufy-picture-not-seen',
+      ]).step,
+      'a camera dark in its own app is eufy support, not a report',
+    ).toBe('eufy-support');
+    expect(guidedLive(['live-preview-seen', 'home-silent']).step).toBe('home-silent');
+    expect(guidedLive(['live-preview-seen', 'home-silent', 'home-silent']).step).toBe('report');
+    expect(guidedLive(['live-preview-seen', 'home-silent', silent]).step, 'a start after silence is answered').toBe(
+      'home-answer',
+    );
+    expect(guidedLive(['live-preview-seen', streamed, 'home-picture-good']).step).toBe('success');
+    expect(
+      guidedLive(['live-preview-seen', streamed, 'home-picture-none']).step,
+      'video that left but was not seen is the network',
+    ).toBe('cellular');
+    expect(guidedLive(['live-preview-seen', silent, 'home-picture-none']).step).toBe('report');
+    expect(
+      guidedLive(['live-preview-seen', streamed, 'home-picture-none', 'cellular-picture-seen']).step,
+      'a picture seen away from home is still reported',
+    ).toBe('report');
+    expect(
+      guidedLive(['live-preview-seen', sleepy, 'home-picture-slow']).step,
+      'a camera waking up is explained, not repaired',
+    ).toBe('slow');
+    expect(guidedLive(['live-preview-seen', streamed, 'home-picture-slow']).step).toBe('repair-setting');
+    const twice = guidedLive([
+      'live-preview-seen',
+      streamed,
+      'home-picture-blocks',
+      'repair-small-video-packets',
+      streamed,
+      'repair-not-better',
+      'repair-live-video-passthrough',
+      streamed,
+      'repair-not-better',
+    ]);
+    expect(twice, 'two settings that did not help hand over to the report with none left on').toEqual({
+      step: 'report',
+      symptom: 'blocks',
+      tried: ['smallVideoPackets', 'liveVideoPassthrough'],
+      measure: streamed,
+    });
+    expect(guidedLive(['live-preview-seen', streamed, 'home-picture-stutter', 'repair-exhausted']).step).toBe('report');
   });
 
   it('collects settings-page sign-in steps in a startup-authentication session', async () => {
