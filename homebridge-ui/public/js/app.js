@@ -436,7 +436,7 @@ const GUIDE_STEPS = {
   'repair-setting': { phase: 2, text: 'guideRepairSetting' },
   'repair-wait': { phase: 2, text: 'guideHome', wait: 'guideWaitHome' },
   'repair-answer': { phase: 2, text: 'guideRepairAnswer' },
-  cellular: { phase: 2, text: 'guideCellular', choices: GUIDE_CELLULAR },
+  cellular: { phase: 2, text: 'guideCellular', wait: 'guideWaitHome', choices: [GUIDE_CELLULAR[1]] },
   'cellular-answer': { phase: 2, text: 'guideCellular', choices: GUIDE_CELLULAR },
   success: {
     phase: 3,
@@ -666,14 +666,17 @@ function renderGuide(state) {
   guideCountdown.hidden = !view.countdown;
   guideCountdown.textContent = view.countdown ? guideFill('guideCountdown', { seconds: view.countdown }) : '';
   const measured = measure && ['home-answer', 'repair-answer', 'slow'].includes(guided.step) && !guideBusy;
-  guideMeasure.textContent = measured
-    ? [
-        measure.width ? guideFill('guideMeasure', { width: measure.width, height: measure.height, kbps: measure.maxBitRate }) : '',
-        measure.firstMs === undefined ? '' : guideFill('guideMeasureFirst', { seconds: (measure.firstMs / 1000).toFixed(1) }),
-      ]
-        .filter(Boolean)
-        .join(' ')
-    : '';
+  guideMeasure.textContent =
+    guided.step === 'remote' && measure?.local === false
+      ? (messages.guideMeasureRemote ?? '')
+      : measured
+        ? [
+            measure.width ? guideFill('guideMeasure', { width: measure.width, height: measure.height, kbps: measure.maxBitRate }) : '',
+            measure.firstMs === undefined ? '' : guideFill('guideMeasureFirst', { seconds: (measure.firstMs / 1000).toFixed(1) }),
+          ]
+            .filter(Boolean)
+            .join(' ')
+        : '';
   const choices = view.choices ?? [];
   const drawn = `${guideStep}:${choices.map(([label]) => label).join()}`;
   if (drawn === guideDrawn) return;

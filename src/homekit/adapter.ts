@@ -78,7 +78,12 @@ type AdapterLiveVideoTrace = Pick<
   operation: 'start' | 'reconfigure';
   /** The family of address this selection's adapted output is sent to. The address itself is never recorded. */
   addressVersion: 'ipv4' | 'ipv6';
-} & Partial<GuidedLiveCamera>;
+} & Partial<
+    GuidedLiveCamera & {
+      /** Whether a guided start's address lies inside a subnet of this host. The address itself is never recorded. */
+      local: boolean;
+    }
+  >;
 
 /** Where a guided live-media capture places one live start: the camera's position among the cameras the reporter chose. */
 export interface GuidedLiveCamera {

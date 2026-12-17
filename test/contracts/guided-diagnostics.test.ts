@@ -186,6 +186,7 @@ describe('guided diagnostics session', () => {
         maxBitRate: 132,
         addressVersion: 'ipv4',
         camera: 0,
+        local: false,
       });
       reportHomeKitEvent(logger, { adapter: 'camera.streaming', event: 'live-session-streaming' });
       await logger.flush?.();
@@ -203,7 +204,7 @@ describe('guided diagnostics session', () => {
       const answering = (await diagnostics.status()).guided;
       expect(answering).toMatchObject({
         step: 'home-answer',
-        measure: { width: 640, height: 360, maxBitRate: 132, state: 'streaming' },
+        measure: { width: 640, height: 360, maxBitRate: 132, local: false, state: 'streaming' },
       });
       expect(answering?.measure?.firstMs).toBeGreaterThanOrEqual(0);
       await diagnostics.recordUiEvent('home-picture-blurry');
@@ -272,17 +273,25 @@ describe('guided diagnostics session', () => {
       'home-answer',
     );
     expect(guidedLive(['live-preview-seen', streamed, 'home-picture-good']).step).toBe('success');
+    const good = ['live-preview-seen', streamed, 'home-picture-good', 'remote-only'] as const;
+    expect(guidedLive(good).step, 'a picture that fails only away from home is tested on mobile data').toBe('cellular');
     expect(
-      guidedLive(['live-preview-seen', streamed, 'home-picture-good', 'remote-only']).step,
-      'a picture that fails only away from home is the Home hub',
+      guidedLive([...good, 'cellular-picture-not-seen']).step,
+      'no start on mobile data is a Home hub that never reached Homebridge',
     ).toBe('remote');
+    expect(
+      guidedLive([...good, { ...streamed, local: false }]).step,
+      'a start from outside the host network is a Home hub on another network',
+    ).toBe('remote');
+    expect(guidedLive([...good, { ...streamed, local: true }]).step).toBe('cellular-answer');
+    expect(guidedLive([...good, { ...streamed, local: true }, 'cellular-picture-not-seen']).step).toBe('report');
     expect(
       guidedLive(['live-preview-seen', streamed, 'home-picture-none']).step,
       'video that left but was not seen is the network',
     ).toBe('cellular');
     expect(guidedLive(['live-preview-seen', silent, 'home-picture-none']).step).toBe('report');
     expect(
-      guidedLive(['live-preview-seen', streamed, 'home-picture-none', 'cellular-picture-seen']).step,
+      guidedLive(['live-preview-seen', streamed, 'home-picture-none', streamed, 'cellular-picture-seen']).step,
       'a picture seen away from home is still reported',
     ).toBe('report');
     expect(

@@ -1,3 +1,5 @@
+import { BlockList, isIPv6 } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import type { AnyDeviceEvent, CameraActions } from '@mega-yfue/eufy-sdk';
 import type {
   CameraController,
@@ -1120,6 +1122,8 @@ interface PendingSession {
   capturedFallback?: boolean;
   /** The family of address this session's media is sent to, as the prepare request declared it. */
   addressVersion: 'ipv4' | 'ipv6';
+  /** The address this session's media is sent to, as the prepare request declared it. It is never recorded. */
+  targetAddress: string;
 }
 
 /**
@@ -1405,6 +1409,7 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
       prepared,
       videoSsrc,
       addressVersion: request.addressVersion,
+      targetAddress: request.targetAddress,
       ...(audioSsrc === undefined ? {} : { audioSsrc }),
       ...(this.binding.snapshotMedia ? { snapshotMedia: this.binding.snapshotMedia } : {}),
     };
@@ -1478,7 +1483,13 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
     }
     session.selection = request;
     const video = negotiatedVideo(request.video, session.videoSsrc, this.hap);
-    this.traceSelection('start', video, session.addressVersion, this.binding.guidedLiveCamera?.());
+    const guided = this.binding.guidedLiveCamera?.();
+    this.traceSelection(
+      'start',
+      video,
+      session.addressVersion,
+      guided && { ...guided, local: onHostSubnet(session.targetAddress) },
+    );
     this.watchForOutcome(request.sessionID);
     const source = this.binding.source;
     session.source = source;
@@ -1552,7 +1563,7 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
     operation: 'start' | 'reconfigure',
     video: NegotiatedLiveVideo,
     addressVersion: 'ipv4' | 'ipv6',
-    guided?: GuidedLiveCamera,
+    guided?: GuidedLiveCamera & { local: boolean },
   ): void {
     this.binding.reportSelection?.({
       ...guided,
@@ -1915,4 +1926,15 @@ class RecordingCameraDelegate implements CameraRecordingDelegate {
     }
     return Boolean(service.getCharacteristic(this.hap.Characteristic.RecordingAudioActive).value);
   }
+}
+
+/** Whether `address` lies inside the subnet of one of this host's network interfaces. */
+function onHostSubnet(address: string): boolean {
+  const subnets = new BlockList();
+  for (const own of Object.values(networkInterfaces()).flat()) {
+    const [network, prefix] = own?.cidr?.split('/') ?? [];
+    if (network) subnets.addSubnet(network, Number(prefix), own!.family === 'IPv6' ? 'ipv6' : 'ipv4');
+  }
+  const bare = address.split('%')[0];
+  return subnets.check(bare, isIPv6(bare) ? 'ipv6' : 'ipv4');
 }

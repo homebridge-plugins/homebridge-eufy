@@ -358,9 +358,9 @@
   "guideRepairAnswer": "Ouvrez à nouveau {camera} dans Maison. Par rapport à avant, l’image est :",
   "guideBetter": "Mieux",
   "guideNotBetter": "Pareil ou moins bien",
-  "guideCellular": "La vidéo est partie vers Maison mais ne s’est pas affichée. Coupez le Wi-Fi du téléphone, ouvrez {camera} dans Maison en 4G ou 5G, puis remettez le Wi-Fi et revenez ici : cette page ne s’ouvre pas sans Wi-Fi.",
+  "guideCellular": "Coupez le Wi-Fi du téléphone, ouvrez {camera} dans Maison en 4G ou 5G, puis remettez le Wi-Fi et revenez ici : cette page ne s’ouvre pas sans Wi-Fi.",
   "guideCellularSeen": "Je l’ai vue en 4G ou 5G",
-  "guideCellularNotSeen": "Toujours pas d’image",
+  "guideCellularNotSeen": "J’ai essayé, rien ne s’affiche",
   "guideSuccess": "{camera} fonctionne dans Maison. Rien à signaler.",
   "guideKept": "Le réglage reste : {camera} fonctionne mieux avec.",
   "guideSlow": "{camera} se réveille avant d’envoyer la vidéo : quelques secondes d’attente sont normales.",
@@ -369,5 +369,6 @@
   "deviceDiagnose": "Ça ne marche pas ?",
   "guideIntermittent": "Ça revient de temps en temps",
   "guideRemoteOnly": "Ça ne marche pas hors de chez moi",
-  "guideRemote": "Hors de chez vous, Maison lit {camera} par votre concentrateur (Apple TV ou HomePod) : il doit être sur le même réseau que Homebridge. Dans Maison, vérifiez Réglages de la maison > Concentrateurs et ponts."
+  "guideRemote": "Hors de chez vous, Maison lit {camera} par votre concentrateur (Apple TV ou HomePod) : il doit être sur le même réseau que Homebridge. Dans Maison, vérifiez Réglages de la maison > Concentrateurs et ponts.",
+  "guideMeasureRemote": "Maison a demandé la vidéo depuis un autre réseau que celui de Homebridge."
 }

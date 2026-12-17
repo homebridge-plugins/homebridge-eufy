@@ -1367,6 +1367,7 @@ describe('packed plugin', () => {
       'guideIntermittent',
       'guideRemoteOnly',
       'guideRemote',
+      'guideMeasureRemote',
       'guideHomeSilent',
       'guideHomeSilentAgain',
       'guideHomeAnswer',
