@@ -125,6 +125,7 @@
       </div>
       <div class="preference-grid" data-device-settings-controls></div>
       <button type="button" data-device-diagnose hidden data-i18n="deviceDiagnose"></button>
+      <button type="button" data-device-diagnose-motion hidden data-i18n="deviceDiagnoseMotion"></button>
     </section>
 
     <section class="dashboard-panel advanced-panel" data-advanced-settings hidden aria-labelledby="advanced-title">
@@ -359,6 +360,10 @@
               <span data-i18n="diagnosticsProfileControl"></span>
               <small data-i18n="diagnosticsControlSummary"></small>
             </button>
+            <button type="button" data-diagnostics-tile="motion">
+              <span data-i18n="diagnosticsProfileMotion"></span>
+              <small data-i18n="diagnosticsMotionSummary"></small>
+            </button>
             <button type="button" data-diagnostics-tile="live-media">
               <span data-i18n="diagnosticsProfileLiveMedia"></span>
               <small data-i18n="diagnosticsLiveSummary"></small>
@@ -395,7 +400,7 @@
         <div class="diagnostics-guide" data-diagnostics-guide hidden>
           <ol class="guide-phases" data-guide-phases>
             <li data-i18n="guidePhaseCheck"></li>
-            <li data-i18n="guidePhaseCamera"></li>
+            <li data-i18n="guidePhaseDevice"></li>
             <li data-i18n="guidePhaseHome"></li>
             <li data-i18n="guidePhaseResult"></li>
           </ol>

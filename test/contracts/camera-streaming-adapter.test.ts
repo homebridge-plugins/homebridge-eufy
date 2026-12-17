@@ -1743,7 +1743,7 @@ describe('camera streaming bundle adapter', () => {
       observed: vi.fn(),
       trace,
       persist: vi.fn(),
-      guidedLiveCamera: () => ({ camera: 0 }),
+      guidedDevice: () => ({ device: 0 }),
     } satisfies AdapterAttachmentContext);
     const { delegate } = configureController.mock.calls[0][0] as CameraController & {
       delegate: CameraStreamingDelegate;
@@ -1756,7 +1756,7 @@ describe('camera streaming bundle adapter', () => {
       const request = { ...prepareRequest(`synthetic-${local}`), targetAddress };
       const response = await callPrepare(delegate, request);
       await callStream(delegate, startRequest(request.sessionID, response.video.ssrc));
-      expect(trace).toHaveBeenLastCalledWith(expect.objectContaining({ camera: 0, local }));
+      expect(trace).toHaveBeenLastCalledWith(expect.objectContaining({ device: 0, local }));
       expect(JSON.stringify(trace.mock.lastCall)).not.toContain(targetAddress);
     }
   });

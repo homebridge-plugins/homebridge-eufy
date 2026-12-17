@@ -33,7 +33,7 @@ interface HomeKitCondition {
  * which is what names one camera of a household in a record that names no device.
  */
 type HomeKitEventTrace = { adapter: string; serial?: string } & (
-  | { event: string; observation: string; announcedBy?: string }
+  | { event: string; observation: string; announcedBy?: string; device?: number }
   | {
       event: 'live-video-selected';
       operation: (typeof HOMEKIT_LIVE_VIDEO_OPERATIONS)[number];
@@ -45,7 +45,7 @@ type HomeKitEventTrace = { adapter: string; serial?: string } & (
       mtu: number;
       maxBitRate: number;
       addressVersion: (typeof HOMEKIT_LIVE_ADDRESS_VERSIONS)[number];
-      camera?: number;
+      device?: number;
       local?: boolean;
     }
   | {
@@ -387,6 +387,7 @@ const DIAGNOSTICS_UI_EVENTS = [
   'home-picture-away',
   'cellular-picture-seen',
   'cellular-picture-not-seen',
+  'motion-not-seen',
 ] as const;
 
 export type DiagnosticsUiEvent = (typeof DIAGNOSTICS_UI_EVENTS)[number];
@@ -549,16 +550,19 @@ const DIAGNOSTICS_PROFILES: Readonly<Record<DiagnosticsProfile, readonly Diagnos
   other: ['plugin-log', 'sdk-log', 'homekit-log', 'ffmpeg-log'],
 };
 
+/** The profiles whose capture of named devices is a guide, the live picture repair and the motion test. */
+const GUIDED_PROFILES = new Set<DiagnosticsProfile>(['live-media', 'control-state']);
+
 /**
- * The evidence a session collects: its profile's, and the UI log too for a live-media capture that named cameras,
- * whose guided encoder attempts record the reporter's picture answers.
+ * The evidence a session collects: its profile's, and the UI log too for a guided capture that named devices, whose
+ * steps record the reporter's answers.
  */
 function selectedEvidence(session: {
   profile: DiagnosticsProfile;
   affectedDevices?: AffectedDevices;
 }): readonly DiagnosticEvidence[] {
   const evidence = DIAGNOSTICS_PROFILES[session.profile];
-  return session.profile === 'live-media' &&
+  return GUIDED_PROFILES.has(session.profile) &&
     Array.isArray(session.affectedDevices) &&
     session.affectedDevices.length > 0
     ? [...evidence, 'ui-log']
@@ -606,8 +610,8 @@ interface GuidedDiagnosticsStatus {
   partialExportAvailable: boolean;
   affectedDevices?: AffectedDevices;
   issueUrl?: string;
-  /** Where the guided repair of a reproducing live-media capture that named a camera stands. */
-  guided?: GuidedLive;
+  /** Where the guide of a reproducing capture that named a device stands. */
+  guided?: GuidedLive | GuidedMotion;
 }
 
 function diagnosticsSessionPath(storageRoot: string): string {
@@ -654,23 +658,18 @@ function activeDiagnosticsSession(storageRoot: string, now: number): PersistedDi
 }
 
 /**
- * Places a live start of a camera that a reproducing live-media capture named: its position among the named ones.
- * Outside a reproduction, and for a camera it did not name, it places nothing.
+ * Places a record of a device that a reproducing capture named: its position among the named ones. Outside a
+ * reproduction, and for a device it did not name, it places nothing.
  */
-export function guidedLiveCameras(
+export function guidedDevices(
   storageRoot: string,
   now: () => number = Date.now,
-): (serial: string) => { camera: number } | undefined {
+): (serial: string) => { device: number } | undefined {
   return (serial) => {
     const session = activeDiagnosticsSession(storageRoot, now());
     const named = session?.affectedDevices;
-    const camera = named === undefined || named === 'all' ? -1 : named.indexOf(serial);
-    return session?.profile === 'live-media' &&
-      session.reproductionStartedAt &&
-      !session.reproductionEndedAt &&
-      camera >= 0
-      ? { camera }
-      : undefined;
+    const device = named === undefined || named === 'all' ? -1 : named.indexOf(serial);
+    return session?.reproductionStartedAt && !session.reproductionEndedAt && device >= 0 ? { device } : undefined;
   };
 }
 
@@ -823,6 +822,25 @@ export function guidedLive(entries: readonly (DiagnosticsUiEvent | GuidedLiveSta
     }
   }
   return state;
+}
+
+/** Where the motion test of one device stands: walk in front of it, then eufy notifications, then the report. */
+export interface GuidedMotion {
+  step: 'motion-walk' | 'motion-eufy' | 'motion-home' | 'report';
+}
+
+/**
+ * Folds a capture's UI events and the named device's HomeKit motion, in the order they happened, into the step its
+ * motion test reached. Motion that reached HomeKit leaves only the Home app's own notification setting to check, and
+ * a miss after it is the report.
+ */
+export function guidedMotion(entries: readonly (DiagnosticsUiEvent | GuidedLiveStart | 'motion')[]): GuidedMotion {
+  let step: GuidedMotion['step'] = 'motion-walk';
+  for (const entry of entries) {
+    if (entry === 'motion' && step !== 'report') step = 'motion-home';
+    else if (entry === 'motion-not-seen') step = step === 'motion-walk' ? 'motion-eufy' : 'report';
+  }
+  return { step };
 }
 
 /**
@@ -1724,7 +1742,7 @@ export class GuidedDiagnostics {
       ...(session.affectedDevices === undefined ? {} : { affectedDevices: session.affectedDevices }),
       issueUrl: bugReportUrl(session, missingEvidence, readHostEnvironment(this.storageRoot)),
       ...(status === 'reproducing' &&
-      session.profile === 'live-media' &&
+      GUIDED_PROFILES.has(session.profile) &&
       session.reproductionMode === 'now' &&
       Array.isArray(session.affectedDevices)
         ? { guided: await this.guided(session) }
@@ -1732,20 +1750,20 @@ export class GuidedDiagnostics {
     };
   }
 
-  /** The named camera's HomeKit starts followed so far, with when each happened, for one reproduction of one capture. */
+  /** The named device's HomeKit starts and motion followed so far, with when each happened, for one reproduction. */
   private guidedScan?: {
     reproduction: string;
     offset: number;
-    starts: { at: number; start: GuidedLiveStart }[];
+    starts: { at: number; start: GuidedLiveStart | 'motion' }[];
     byAccessory: Map<unknown, { at: number; start: GuidedLiveStart }>;
   };
 
   /**
-   * Where the guided repair of a reproducing live-media capture stands: its UI events and the named camera's
-   * HomeKit starts, merged in time. The starts are read from what the current plugin log gained since the last
+   * Where the guide of a reproducing capture stands: its UI events and the named device's HomeKit starts and
+   * motion, merged in time. The starts are read from what the current plugin log gained since the last
    * read, and kept across a rotation; a process that restarts after one follows only what the new file holds.
    */
-  private async guided(session: PersistedDiagnosticsSession): Promise<GuidedLive> {
+  private async guided(session: PersistedDiagnosticsSession): Promise<GuidedLive | GuidedMotion> {
     const reproduction = `${session.supportCaseId}@${session.reproductionStartedAt}`;
     if (this.guidedScan?.reproduction !== reproduction) {
       this.guidedScan = { reproduction, offset: 0, starts: [], byAccessory: new Map() };
@@ -1769,12 +1787,16 @@ export class GuidedDiagnostics {
             continue;
           }
           const at = Date.parse(String(record.timestamp));
-          if (record.adapter !== 'camera.streaming' || !(at >= startedAt)) continue;
+          if (!(at >= startedAt)) continue;
+          if (record.event === 'motion-detection' && typeof record.device === 'number') {
+            scan.starts.push({ at, start: 'motion' });
+          }
+          if (record.adapter !== 'camera.streaming') continue;
           const known = scan.byAccessory.get(record.accessory);
           if (
             record.event === 'live-video-selected' &&
             record.operation === 'start' &&
-            typeof record.camera === 'number'
+            typeof record.device === 'number'
           ) {
             const followed = {
               at,
@@ -1807,12 +1829,15 @@ export class GuidedDiagnostics {
       .map((line) => JSON.parse(line) as { timestamp: string; event: DiagnosticsUiEvent })
       .map(({ timestamp, event }) => ({
         at: Date.parse(timestamp),
-        entry: event as DiagnosticsUiEvent | GuidedLiveStart,
+        entry: event as DiagnosticsUiEvent | GuidedLiveStart | 'motion',
       }));
     const timeline = [...events, ...scan.starts.map(({ at, start }) => ({ at, entry: start }))].sort(
       (a, b) => a.at - b.at,
     );
-    return guidedLive(timeline.map(({ entry }) => entry));
+    const entries = timeline.map(({ entry }) => entry);
+    return session.profile === 'live-media'
+      ? guidedLive(entries.filter((entry) => entry !== 'motion'))
+      : guidedMotion(entries);
   }
 
   /**
@@ -3168,12 +3193,14 @@ function sanitizeHomeKitEvent(value: Record<string, unknown>): Record<string, un
     return undefined;
   }
   const alias = opaqueAccessoryAlias(value.accessory);
+  const device = boundedInteger(value.device, MAX_ACCESSORY_ALIASES);
   return {
     scope: 'homekit',
     level: 'debug',
     adapter: value.adapter,
     event: value.event,
     observation: value.observation,
+    ...(device === undefined ? {} : { device }),
     ...(typeof value.announcedBy === 'string' && HOMEKIT_ANNOUNCEMENTS.has(value.announcedBy)
       ? { announcedBy: value.announcedBy }
       : {}),
@@ -3495,7 +3522,7 @@ function sanitizeLiveVideoSelection(value: Record<string, unknown>): Record<stri
   const mtu = boundedInteger(value.mtu, MAX_LIVE_VIDEO_MTU, MIN_LIVE_VIDEO_MTU);
   const maxBitRate = boundedInteger(value.maxBitRate, MAX_LIVE_VIDEO_BIT_RATE, 0);
   const addressVersion = allowlistedLabel(value.addressVersion, HOMEKIT_LIVE_ADDRESS_VERSIONS);
-  const camera = boundedInteger(value.camera, MAX_ACCESSORY_ALIASES);
+  const device = boundedInteger(value.device, MAX_ACCESSORY_ALIASES);
   if (
     !operation ||
     !profile ||
@@ -3521,7 +3548,7 @@ function sanitizeLiveVideoSelection(value: Record<string, unknown>): Record<stri
     mtu,
     ...(maxBitRate === undefined ? {} : { maxBitRate }),
     addressVersion,
-    ...(camera === undefined ? {} : { camera }),
+    ...(device === undefined ? {} : { device }),
     ...(typeof value.local === 'boolean' ? { local: value.local } : {}),
     ...(alias === undefined ? {} : { accessory: alias }),
   };
