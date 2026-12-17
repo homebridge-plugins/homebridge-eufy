@@ -366,6 +366,8 @@ let guideTicks = 0;
 let guideStep;
 /** What a repair under way shows in place of the step: a wait, or the one thing the reporter must do. */
 let guideBusy;
+/** Whether the reporter chose to go on without the newer version Homebridge offers. */
+let guideUpdateSkipped = false;
 /** Whether an answer is on its way, so a countdown or a timeout records it once. */
 let guideSending = false;
 /** The choices last drawn, so redrawing every second keeps the same buttons under the finger. */
@@ -399,6 +401,14 @@ const GUIDE_CELLULAR = [
   ['guideCellularNotSeen', 'cellular-picture-not-seen', true],
 ];
 const GUIDE_CLOSE = [['guideClose', () => endDiagnosticsCase()]];
+const GUIDE_UPDATE = {
+  phase: 0,
+  text: 'guideUpdate',
+  choices: [
+    ['guideUpdateAction', () => homebridge.closeSettings()],
+    ['guideUpdateSkip', () => ((guideUpdateSkipped = true), renderGuide(diagnosticsState)), true],
+  ],
+};
 
 /** The value a repair tries for a setting: the opposite of its default. */
 const repairValue = (setting) => setting !== 'hardwareVideoEncoder';
@@ -547,6 +557,7 @@ function guidePreviewStart(serial) {
 
 /** Why the camera cannot stream before anything is tried, read from the dashboard's own record of it. */
 function guideBlocked(device) {
+  if (!guideUpdateSkipped && homebridge.plugin?.updateAvailable) return 'guideUpdate';
   if (device?.enabled === false) return 'guideOff';
   if (device?.availability === 'unavailable') return 'guideUnreachable';
   return device?.battery < GUIDE_LOW_BATTERY ? 'guideBattery' : '';
@@ -571,7 +582,7 @@ function renderGuide(state) {
   }
   const serial = state.affectedDevices[0];
   const device = dashboardDevices.find((candidate) => candidate.serial === serial);
-  const values = { camera: device?.name ?? '' };
+  const values = { camera: device?.name ?? '', version: homebridge.plugin?.latestVersion ?? '' };
   const blocked = guided.step === 'preview' && !guideBusy ? guideBlocked(device) : '';
   guideTimer = setTimeout(() => {
     if (guideTicks++ % 3) return renderGuide(diagnosticsState);
@@ -584,7 +595,7 @@ function renderGuide(state) {
   }, 1000);
   let view = guideBusy ?? GUIDE_STEPS[guided.step] ?? {};
   if (guided.step === 'preview' && !guideBusy) {
-    if (blocked) view = { phase: 0, text: blocked, wait: 'guideWaitCamera' };
+    if (blocked) view = blocked === 'guideUpdate' ? GUIDE_UPDATE : { phase: 0, text: blocked, wait: 'guideWaitCamera' };
     else {
       if (guideStep !== 'preview' || !guidePreviewSerial) guidePreviewStart(serial);
       const left = GUIDE_COUNTDOWN_MS - (Date.now() - guidePictureAt);

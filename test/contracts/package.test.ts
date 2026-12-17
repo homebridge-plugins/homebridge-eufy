@@ -387,6 +387,7 @@ async function renderUi(
     },
   }));
   let ready: (() => Promise<void>) | undefined;
+  const plugin: Record<string, unknown> = { updateAvailable: false, latestVersion: null };
 
   runInNewContext(script, {
     document: {
@@ -552,6 +553,10 @@ async function renderUi(
     }),
     clearTimeout,
     homebridge: {
+      plugin,
+      closeSettings: () => {
+        plugin.settingsClosed = true;
+      },
       addEventListener(event: string, listener: (event: { data: unknown }) => Promise<void>) {
         if (event === 'ready') {
           ready = listener as () => Promise<void>;
@@ -709,6 +714,7 @@ async function renderUi(
 
   await ready?.();
   return {
+    plugin,
     menuWizard,
     wizardPanel,
     wizardProgress,
@@ -1333,6 +1339,9 @@ describe('packed plugin', () => {
       'guideOff',
       'guideUnreachable',
       'guideBattery',
+      'guideUpdate',
+      'guideUpdateAction',
+      'guideUpdateSkip',
       'guideWaitCamera',
       'guidePreview',
       'guideWaitPreview',
@@ -2721,6 +2730,17 @@ describe('packed plugin', () => {
       path: '/diagnostics/ui-event',
       body: { event: 'live-preview-not-seen' },
     });
+
+    /** A newer published version is offered before the repair, and the reporter may go on without it. */
+    const updateUi = await guidedUi({ step: 'preview' });
+    Object.assign(updateUi.plugin, { updateAvailable: true, latestVersion: '5.9.0-beta.1' });
+    await updateUi.mastheadDiagnostics.dispatch('click');
+    expect(updateUi.guideStepText.textContent).toContain('5.9.0-beta.1');
+    expect(updateUi.requests.map(({ path }) => path)).not.toContain('/device/live/start');
+    await (updateUi.guideChoices.children[0] as { dispatch(event: string): Promise<void> }).dispatch('click');
+    expect(updateUi.plugin.settingsClosed).toBe(true);
+    await (updateUi.guideChoices.children[1] as { dispatch(event: string): Promise<void> }).dispatch('click');
+    expect(updateUi.requests.map(({ path }) => path)).toContain('/device/live/start');
 
     const answerUi = await guidedUi({
       step: 'home-answer',
