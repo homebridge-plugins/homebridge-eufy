@@ -90,7 +90,7 @@ interface HomeKitRun {
  * started. A codec change, a source or camera side failure, the time limit and `stop` end the whole preview, and
  * `onEnd` is called exactly once, saying whether the last run was unplayable. `diagnostics` receives each
  * process's `started` and `output` notices as a live session's do, under the `preview-raw`, `preview-encode` and
- * `preview-decode` roles.
+ * `preview-decode` roles, and a camera-side decode lost before its first picture as `exited-before-output`.
  */
 export function startLivePreview(
   executable: string,
@@ -156,8 +156,10 @@ export function startLivePreview(
     const process = spawn(executable, args, { stdio: ['pipe', 'pipe', 'pipe'] });
     const stderr = new AdaptationStderr();
     const lost = (): void => {
-      if (process === raw) end();
-      else if (homekit?.processes.includes(process)) fail();
+      if (process === raw) {
+        if (!ended && !rawPictures) diagnostics?.report({ role, event: 'exited-before-output' });
+        end();
+      } else if (homekit?.processes.includes(process)) fail();
     };
     process.stderr!.on('data', (chunk: Buffer) => stderr.observe(chunk));
     process.once('error', lost);
