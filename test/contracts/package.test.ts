@@ -1312,6 +1312,7 @@ describe('packed plugin', () => {
       'snapshotModeLiveDescription',
       'snapshotModeHelp',
       'snapshotModeRefreshDescription',
+      'representationGrouped',
       'representationLabel',
       'serviceCamera',
       'serviceCameraSwitches',
@@ -2190,6 +2191,7 @@ describe('packed plugin', () => {
             controllable: false,
             diagnosticOnly: false,
             preferences: ['represented', 'audio', 'snapshotMode'],
+            representation: ['contact.sensor'],
           },
           {
             serial: 'synthetic-back-contact',
@@ -2229,6 +2231,7 @@ describe('packed plugin', () => {
             controllable: false,
             diagnosticOnly: false,
             preferences: ['represented', 'securitySystem', 'armingModes'],
+            representation: ['camera.streaming', 'smart-light.lightbulb'],
             enabled: true,
           },
           {
@@ -2269,6 +2272,7 @@ describe('packed plugin', () => {
       dashboardUi.deviceSettingsControls.innerHTML,
       'a setting that only means something for a represented device is withheld while it is not',
     ).toContain('data-requires-representation hidden');
+    expect(dashboardUi.deviceSettingsControls.innerHTML).not.toContain(catalogs['i18n/en.json']!.representationGrouped);
     expect(dashboardUi.devicePanel.hidden).toBe(false);
     await dashboardUi.deviceGroups.dispatch('click', {
       target: {
@@ -2284,6 +2288,10 @@ describe('packed plugin', () => {
     ).toMatch(
       /<details class="arming-setting" data-setting hidden data-requires-representation data-requires-security-system>/,
     );
+    expect(
+      dashboardUi.deviceSettingsControls.innerHTML,
+      'a device exposed as several services says the Home app groups them in one tile',
+    ).toContain(catalogs['i18n/en.json']!.representationGrouped);
     expect(dashboardUi.deviceGroups.innerHTML).toContain('assets/devices/security/security-T8910.webp');
     expect(dashboardUi.deviceGroups.innerHTML.indexOf('Back contact')).toBeLessThan(
       dashboardUi.deviceGroups.innerHTML.indexOf('Front contact'),

@@ -225,7 +225,8 @@
   function representationLine(device, messages) {
     const named = (device.representation ?? []).map((key) => messages[HOMEKIT_SERVICE_LABELS[key]]).filter(Boolean);
     if (named.length === 0) return '';
-    return `<p class="preference-representation">${escapeHtml(`${messages.representationLabel} ${named.join(', ')}`)}</p>`;
+    const grouped = named.length > 1 ? `<p class="snapshot-help">${escapeHtml(messages.representationGrouped)}</p>` : '';
+    return `<p class="preference-representation">${escapeHtml(`${messages.representationLabel} ${named.join(', ')}`)}</p>${grouped}`;
   }
 
   function renderUpdatePending(result, messages, elements) {
