@@ -1354,6 +1354,7 @@ describe('packed plugin', () => {
       'guideHome',
       'guideWaitHome',
       'guideHomeSilentLink',
+      'guideIntermittent',
       'guideHomeSilent',
       'guideHomeSilentAgain',
       'guideHomeAnswer',
@@ -2744,6 +2745,14 @@ describe('packed plugin', () => {
     expect(repairUi.guideStepText.textContent, 'a plugin that cannot restart itself names the action').toBe(
       en.guideRestartManual,
     );
+
+    const successUi = await guidedUi({ step: 'success' });
+    await successUi.mastheadDiagnostics.dispatch('click');
+    await (successUi.guideChoices.children[1] as { dispatch(event: string): Promise<void> }).dispatch('click');
+    expect(successUi.requests, 'a problem that comes back keeps recording that camera').toContainEqual({
+      path: '/diagnostics/authorize',
+      body: { profile: 'live-media', reproductionMode: 'intermittent', affectedDevices: ['synthetic-camera'] },
+    });
 
     /**
      * An authorization that outlives the page's deadline is reported as failed, and its late landing redraws the

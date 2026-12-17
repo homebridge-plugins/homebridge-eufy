@@ -362,5 +362,6 @@
   "guideSlow": "{camera} se réveille avant d’envoyer la vidéo : quelques secondes d’attente sont normales.",
   "guideReport": "Rien n’a réglé le problème. Récupérez le fichier de rapport et envoyez-le aux développeurs.",
   "guideReportAction": "Récupérer le rapport",
-  "deviceDiagnose": "Ça ne marche pas ?"
+  "deviceDiagnose": "Ça ne marche pas ?",
+  "guideIntermittent": "Ça revient de temps en temps"
 }

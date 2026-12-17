@@ -430,7 +430,11 @@ const GUIDE_STEPS = {
   'repair-answer': { phase: 2, text: 'guideRepairAnswer' },
   cellular: { phase: 2, text: 'guideCellular', choices: GUIDE_CELLULAR },
   'cellular-answer': { phase: 2, text: 'guideCellular', choices: GUIDE_CELLULAR },
-  success: { phase: 3, text: 'guideSuccess', choices: GUIDE_CLOSE },
+  success: {
+    phase: 3,
+    text: 'guideSuccess',
+    choices: [...GUIDE_CLOSE, ['guideIntermittent', () => guideIntermittent(), true]],
+  },
   kept: { phase: 3, text: 'guideKept', choices: GUIDE_CLOSE },
   slow: { phase: 3, text: 'guideSlow', choices: GUIDE_CLOSE },
   report: { phase: 3, text: 'guideReport', choices: [['guideReportAction', () => finishDiagnosticsCapture()]] },
@@ -515,6 +519,17 @@ async function guideRestart(before) {
   if (restarted) return resume();
   guideBusy = { text: 'guideRestartManual', choices: [['guideDone', resume]] };
   renderGuide(diagnosticsState);
+}
+
+/** Swaps the guided capture for one of the same camera that keeps recording until the problem comes back. */
+async function guideIntermittent() {
+  const cameras = diagnosticsState.affectedDevices;
+  try {
+    await requestWithinDeadline('/diagnostics/cancel', undefined, 12000);
+  } catch (error) {
+    return redrawDiagnosticsAfterFailure('inactive', error);
+  }
+  await startDiagnosticsCapture('live-media', cameras, 'intermittent');
 }
 
 /** Shows `serial`'s own video in the guide, stopping any other first; nothing stops it. */
@@ -792,13 +807,13 @@ async function settleDiagnostics() {
  * Captures the area picked. The area is the only answer a capture needs, so the pick opens the session and starts
  * it in one go.
  */
-async function startDiagnosticsCapture(profile, affectedDevices) {
+async function startDiagnosticsCapture(profile, affectedDevices, reproductionMode = 'now') {
   for (const tile of diagnosticsTiles) tile.disabled = true;
   diagnosticsCameras.hidden = true;
   try {
     await requestWithinDeadline(
       '/diagnostics/authorize',
-      affectedDevices?.length ? { profile, reproductionMode: 'now', affectedDevices } : { profile },
+      affectedDevices?.length ? { profile, reproductionMode, affectedDevices } : { profile },
       12000,
     );
     const state = await requestWithinDeadline('/diagnostics/reproduction/start', undefined, 12000);
