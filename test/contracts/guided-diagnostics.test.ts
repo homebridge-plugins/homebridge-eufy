@@ -269,9 +269,10 @@ describe('guided diagnostics session', () => {
       'video that left but was not seen is the network',
     ).toBe('cellular');
     expect(guidedLive(['live-preview-seen', silent, 'home-picture-none']).step).toBe('report');
-    expect(guidedLive(['live-preview-seen', streamed, 'home-picture-none', 'cellular-picture-seen']).step).toBe(
-      'network',
-    );
+    expect(
+      guidedLive(['live-preview-seen', streamed, 'home-picture-none', 'cellular-picture-seen']).step,
+      'a picture seen away from home is still reported',
+    ).toBe('report');
     expect(
       guidedLive(['live-preview-seen', sleepy, 'home-picture-slow']).step,
       'a camera waking up is explained, not repaired',

@@ -1376,7 +1376,6 @@ describe('packed plugin', () => {
       'guideSuccess',
       'guideKept',
       'guideSlow',
-      'guideNetwork',
       'guideReport',
       'guideReportAction',
       ...conditionKeys,
@@ -2736,10 +2735,10 @@ describe('packed plugin', () => {
     await repairUi.mastheadDiagnostics.dispatch('click');
     await (repairUi.guideChoices.children[0] as { dispatch(event: string): Promise<void> }).dispatch('click');
     expect(repairUi.updatedConfig?.[0]).toMatchObject({
-      entityPreferences: { 'synthetic-camera': { ignoreHomeBitRate: true } },
+      hdLiveVideo: true,
     });
     expect(repairUi.requests.slice(-2)).toEqual([
-      { path: '/diagnostics/ui-event', body: { event: 'repair-ignore-home-bit-rate' } },
+      { path: '/diagnostics/ui-event', body: { event: 'repair-hd-live-video' } },
       { path: '/update/restart', body: {} },
     ]);
     expect(repairUi.guideStepText.textContent, 'a plugin that cannot restart itself names the action').toBe(

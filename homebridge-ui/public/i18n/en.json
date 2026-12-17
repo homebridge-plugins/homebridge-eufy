@@ -360,7 +360,6 @@
   "guideSuccess": "{camera} works in the Home app. Nothing to report.",
   "guideKept": "The setting stays: {camera} works better with it.",
   "guideSlow": "{camera} wakes up before it sends video, so a few seconds of wait is normal.",
-  "guideNetwork": "{camera} works on mobile data, so your home network loses the video. Restart your router, or bring the camera closer to it.",
   "guideReport": "Nothing fixed it. Get the report file and send it to the developers.",
   "guideReportAction": "Get the report",
   "deviceDiagnose": "Not working?"

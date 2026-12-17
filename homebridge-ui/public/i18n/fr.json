@@ -360,7 +360,6 @@
   "guideSuccess": "{camera} fonctionne dans Maison. Rien à signaler.",
   "guideKept": "Le réglage reste : {camera} fonctionne mieux avec.",
   "guideSlow": "{camera} se réveille avant d’envoyer la vidéo : quelques secondes d’attente sont normales.",
-  "guideNetwork": "{camera} fonctionne en 4G, c’est donc votre réseau local qui perd la vidéo. Redémarrez votre box, ou rapprochez-en la caméra.",
   "guideReport": "Rien n’a réglé le problème. Récupérez le fichier de rapport et envoyez-le aux développeurs.",
   "guideReportAction": "Récupérer le rapport",
   "deviceDiagnose": "Ça ne marche pas ?"

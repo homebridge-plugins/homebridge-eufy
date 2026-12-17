@@ -367,6 +367,7 @@ const DIAGNOSTICS_UI_EVENTS = [
   'repair-restart',
   'repair-access',
   'repair-camera',
+  'repair-hd-live-video',
   'repair-ignore-home-bit-rate',
   'repair-small-video-packets',
   'repair-live-video-passthrough',
@@ -684,6 +685,7 @@ interface GuidedLiveStart {
 
 /** A setting the guided repair may switch on for one try, by the UI event that records the try. */
 const REPAIR_SETTINGS = {
+  'repair-hd-live-video': 'hdLiveVideo',
   'repair-ignore-home-bit-rate': 'ignoreHomeBitRate',
   'repair-small-video-packets': 'smallVideoPackets',
   'repair-live-video-passthrough': 'liveVideoPassthrough',
@@ -724,7 +726,6 @@ export interface GuidedLive {
     | 'success'
     | 'kept'
     | 'slow'
-    | 'network'
     | 'report';
   symptom?: string;
   tried: RepairSetting[];
@@ -795,10 +796,8 @@ export function guidedLive(entries: readonly (DiagnosticsUiEvent | GuidedLiveSta
         state.applied = undefined;
         state.step = state.tried.length >= MAX_REPAIR_SETTINGS ? 'report' : 'repair-setting';
         break;
-      case 'cellular-picture-seen':
-        state.step = 'network';
-        break;
       case 'repair-exhausted':
+      case 'cellular-picture-seen':
       case 'cellular-picture-not-seen':
         state.step = 'report';
         break;

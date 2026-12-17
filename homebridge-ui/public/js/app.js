@@ -381,12 +381,13 @@ const GUIDE_LOW_BATTERY = 10;
 const CAMERA_LIVE_SETTINGS = ['liveVideoPassthrough', 'ignoreHomeBitRate'];
 /** The settings tried for each picture fault, in order. */
 const GUIDE_REPAIRS = {
-  blurry: ['ignoreHomeBitRate'],
+  blurry: ['hdLiveVideo', 'ignoreHomeBitRate'],
   blocks: ['smallVideoPackets'],
   stutter: ['liveVideoPassthrough', 'hardwareVideoEncoder'],
   slow: ['liveVideoPassthrough', 'hardwareVideoEncoder'],
 };
 const GUIDE_SETTING_LABELS = {
+  hdLiveVideo: 'advancedHdLiveVideoLabel',
   ignoreHomeBitRate: 'advancedIgnoreHomeBitRateLabel',
   smallVideoPackets: 'advancedSmallVideoPacketsLabel',
   liveVideoPassthrough: 'advancedLiveVideoPassthroughLabel',
@@ -432,7 +433,6 @@ const GUIDE_STEPS = {
   success: { phase: 3, text: 'guideSuccess', choices: GUIDE_CLOSE },
   kept: { phase: 3, text: 'guideKept', choices: GUIDE_CLOSE },
   slow: { phase: 3, text: 'guideSlow', choices: GUIDE_CLOSE },
-  network: { phase: 3, text: 'guideNetwork', choices: GUIDE_CLOSE },
   report: { phase: 3, text: 'guideReport', choices: [['guideReportAction', () => finishDiagnosticsCapture()]] },
 };
 
@@ -447,6 +447,7 @@ function liveAdaptation(serial) {
   const own = config.entityPreferences?.[serial] ?? {};
   return {
     smallVideoPackets: config.smallVideoPackets === true,
+    hdLiveVideo: config.hdLiveVideo === true,
     liveVideoPassthrough: (own.liveVideoPassthrough ?? config.liveVideoPassthrough) === true,
     hardwareVideoEncoder: config.hardwareVideoEncoder !== false,
     ignoreHomeBitRate: (own.ignoreHomeBitRate ?? config.ignoreHomeBitRate) === true,
@@ -545,6 +546,8 @@ function renderGuide(state) {
   clearTimeout(guideTimer);
   const guided = state.status === 'reproducing' && !diagnosticsPanel.hidden ? state.guided : undefined;
   diagnosticsGuide.hidden = !guided;
+  diagnosticsCancel.hidden = false;
+  diagnosticsCaptureNote.hidden = false;
   diagnosticsReproduction.hidden = Boolean(guided);
   if (!guided) {
     if (guidePreviewSerial) guidePreviewStart(undefined);
@@ -622,6 +625,8 @@ function renderGuide(state) {
     };
   }
   guidePhases.dataset.phase = String(view.phase ?? 1);
+  diagnosticsCancel.hidden = view.phase === 3;
+  diagnosticsCaptureNote.hidden = view.phase === 3;
   guideWait.hidden = !view.wait;
   guideWait.textContent = view.wait ? guideFill(view.wait, values) : '';
   guideStepText.textContent = view.text ? guideFill(view.text, values) : '';

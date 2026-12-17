@@ -2543,12 +2543,17 @@ p.wizard-map-base {
 
 .guide-choices .guide-symptom {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   padding: 8px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--ink);
 }
 
 /* Each picture a reporter compares against: a scene drawn the way that fault shows it. */
 .guide-symptom::before {
+  width: 100%;
   aspect-ratio: 16 / 9;
   border-radius: 6px;
   background: linear-gradient(160deg, #7fb2d9 0 45%, #5b8c4a 45% 100%);
