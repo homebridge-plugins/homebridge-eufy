@@ -232,6 +232,7 @@ describe('guided diagnostics session', () => {
     const streamed = { firstMs: 800, state: 'streaming' as const };
     const sleepy = { firstMs: 9000, state: 'streaming' as const };
     const silent = { state: 'ended' as const };
+    expect(guidedLive(['update-skipped'])).toEqual({ step: 'preview', tried: [], updateSkipped: true });
     expect(guidedLive(['live-preview-not-seen', 'eufy-picture-seen']).step).toBe('repair-restart');
     expect(
       guidedLive([

@@ -399,6 +399,14 @@ const GUIDE_CELLULAR = [
   ['guideCellularNotSeen', 'cellular-picture-not-seen', true],
 ];
 const GUIDE_CLOSE = [['guideClose', () => endDiagnosticsCase()]];
+const GUIDE_UPDATE = {
+  phase: 0,
+  text: 'guideUpdate',
+  choices: [
+    ['guideUpdateAction', () => homebridge.closeSettings()],
+    ['guideUpdateSkip', 'update-skipped', true],
+  ],
+};
 
 /** The value a repair tries for a setting: the opposite of its default. */
 const repairValue = (setting) => setting !== 'hardwareVideoEncoder';
@@ -546,7 +554,8 @@ function guidePreviewStart(serial) {
 }
 
 /** Why the camera cannot stream before anything is tried, read from the dashboard's own record of it. */
-function guideBlocked(device) {
+function guideBlocked(device, guided) {
+  if (!guided.updateSkipped && homebridge.plugin?.updateAvailable && homebridge.plugin.latestVersion) return 'guideUpdate';
   if (device?.enabled === false) return 'guideOff';
   if (device?.availability === 'unavailable') return 'guideUnreachable';
   return device?.battery < GUIDE_LOW_BATTERY ? 'guideBattery' : '';
@@ -572,7 +581,7 @@ function renderGuide(state) {
   const serial = state.affectedDevices[0];
   const device = dashboardDevices.find((candidate) => candidate.serial === serial);
   const values = { camera: device?.name ?? '' };
-  const blocked = guided.step === 'preview' && !guideBusy ? guideBlocked(device) : '';
+  const blocked = guided.step === 'preview' && !guideBusy ? guideBlocked(device, guided) : '';
   guideTimer = setTimeout(() => {
     if (guideTicks++ % 3) return renderGuide(diagnosticsState);
     if (blocked) {
@@ -584,7 +593,7 @@ function renderGuide(state) {
   }, 1000);
   let view = guideBusy ?? GUIDE_STEPS[guided.step] ?? {};
   if (guided.step === 'preview' && !guideBusy) {
-    if (blocked) view = { phase: 0, text: blocked, wait: 'guideWaitCamera' };
+    if (blocked) view = blocked === 'guideUpdate' ? GUIDE_UPDATE : { phase: 0, text: blocked, wait: 'guideWaitCamera' };
     else {
       if (guideStep !== 'preview' || !guidePreviewSerial) guidePreviewStart(serial);
       const left = GUIDE_COUNTDOWN_MS - (Date.now() - guidePictureAt);
