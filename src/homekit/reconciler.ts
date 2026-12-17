@@ -18,7 +18,7 @@ import type {
   AdapterTrace,
   AttachedAdapter,
   HomeKitDefinitions,
-  LiveEncodeAttempt,
+  GuidedLiveCamera,
 } from './adapter.js';
 import { admittedHomeKitAdapters } from './representation.js';
 
@@ -134,7 +134,7 @@ export class HomeKitReconciler {
     private readonly stationLiveSessions?: StationLiveSessionRegistry,
     private readonly hdLiveVideo = false,
     private readonly liveVideoSettings?: (serial: string) => LiveVideoSettings,
-    private readonly liveEncodeAttempt?: (serial: string) => LiveEncodeAttempt | undefined,
+    private readonly guidedLiveCamera?: (serial: string) => GuidedLiveCamera | undefined,
   ) {
     for (const accessory of cachedAccessories) {
       this.accessories.set(accessory.UUID, accessory);
@@ -232,7 +232,7 @@ export class HomeKitReconciler {
           ...(this.stationLiveSessions ? { stationLiveSessions: this.stationLiveSessions } : {}),
           ...(this.hdLiveVideo ? { hdLiveVideo: true } : {}),
           ...(this.liveVideoSettings ? { liveVideoSettings: this.liveVideoSettings(serial) } : {}),
-          ...(this.liveEncodeAttempt ? { liveEncodeAttempt: () => this.liveEncodeAttempt!(serial) } : {}),
+          ...(this.guidedLiveCamera ? { guidedLiveCamera: () => this.guidedLiveCamera!(serial) } : {}),
           audioEnabled: this.entityPreferences[serial]?.audio !== false,
           securitySystemEnabled: this.entityPreferences[serial]?.securitySystem !== false,
           snapshotMode: this.entityPreferences[serial]?.snapshotMode ?? 'Refresh',

@@ -124,6 +124,7 @@
         </div>
       </div>
       <div class="preference-grid" data-device-settings-controls></div>
+      <button type="button" data-device-diagnose hidden data-i18n="deviceDiagnose"></button>
     </section>
 
     <section class="dashboard-panel advanced-panel" data-advanced-settings hidden aria-labelledby="advanced-title">
@@ -376,7 +377,7 @@
             </button>
           </div>
           <div class="diagnostics-cameras" data-diagnostics-cameras hidden>
-            <h3 id="diagnostics-cameras-heading" data-i18n="diagnosticsEncodeCameras"></h3>
+            <h3 id="diagnostics-cameras-heading" data-i18n="guideCameras"></h3>
             <div
               class="diagnostics-tiles diagnostics-camera-tiles"
               role="group"
@@ -385,20 +386,25 @@
             ></div>
             <div class="diagnostics-actions">
               <button type="button" data-diagnostics-cameras-back data-i18n="diagnosticsBack"></button>
-              <button type="button" data-diagnostics-cameras-start data-i18n="diagnosticsEncodeStart"></button>
             </div>
           </div>
         </div>
       </div>
       <div class="diagnostics-guidance diagnostics-surface" data-diagnostics-guidance hidden>
         <h3 tabindex="-1" data-diagnostics-phase-title></h3>
-        <div class="diagnostics-encode" data-diagnostics-encode hidden>
-          <p aria-live="polite" data-diagnostics-encode-step></p>
-          <img class="diagnostics-encode-preview" alt="" data-diagnostics-encode-preview hidden />
-          <div class="diagnostics-actions" data-diagnostics-encode-answer hidden>
-            <button type="button" data-encode-answer="live-picture-seen" data-i18n="diagnosticsEncodeSeen"></button>
-            <button type="button" data-encode-answer="live-picture-not-seen" data-i18n="diagnosticsEncodeNotSeen"></button>
-          </div>
+        <div class="diagnostics-guide" data-diagnostics-guide hidden>
+          <ol class="guide-phases" data-guide-phases>
+            <li data-i18n="guidePhaseCheck"></li>
+            <li data-i18n="guidePhaseCamera"></li>
+            <li data-i18n="guidePhaseHome"></li>
+            <li data-i18n="guidePhaseResult"></li>
+          </ol>
+          <p class="guide-wait" data-guide-wait hidden></p>
+          <p class="guide-text" aria-live="polite" data-guide-text></p>
+          <img class="guide-preview" alt="" data-guide-preview hidden />
+          <p class="guide-countdown" data-guide-countdown hidden></p>
+          <p class="diagnostics-note" data-guide-measure></p>
+          <div class="guide-choices" data-guide-choices></div>
         </div>
         <div>
           <span class="guidance-label" data-i18n="diagnosticsActionLabel"></span>

@@ -61,7 +61,7 @@ import type {
   AttachedAdapter,
   HomeKitAdapter,
   HomeKitDefinitions,
-  LiveEncodeAttempt,
+  GuidedLiveCamera,
 } from '../adapter.js';
 
 export const CAMERA_STREAMING_ADAPTER_KEY = 'camera.streaming';
@@ -411,7 +411,7 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
     media: context.liveMedia,
     ...(context.snapshotMedia ? { snapshotMedia: context.snapshotMedia } : {}),
     ...(context.liveVideoSettings ? { liveVideoSettings: context.liveVideoSettings } : {}),
-    ...(context.liveEncodeAttempt ? { liveEncodeAttempt: context.liveEncodeAttempt } : {}),
+    ...(context.guidedLiveCamera ? { guidedLiveCamera: context.guidedLiveCamera } : {}),
     audioEnabled: context.audioEnabled !== false,
     snapshotMode,
     enablement,
@@ -1156,7 +1156,7 @@ interface LiveCameraBinding {
   readonly media: LiveMediaAdapter;
   readonly snapshotMedia?: SnapshotMediaAdapter;
   readonly liveVideoSettings?: LiveVideoSettings;
-  readonly liveEncodeAttempt?: AdapterAttachmentContext['liveEncodeAttempt'];
+  readonly guidedLiveCamera?: AdapterAttachmentContext['guidedLiveCamera'];
   readonly audioEnabled: boolean;
   readonly snapshotMode: SnapshotMode;
   readonly enablement: () => boolean | undefined;
@@ -1478,8 +1478,7 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
     }
     session.selection = request;
     const video = negotiatedVideo(request.video, session.videoSsrc, this.hap);
-    const attempt = this.binding.liveEncodeAttempt?.();
-    this.traceSelection('start', video, session.addressVersion, attempt);
+    this.traceSelection('start', video, session.addressVersion, this.binding.guidedLiveCamera?.());
     this.watchForOutcome(request.sessionID);
     const source = this.binding.source;
     session.source = source;
@@ -1487,7 +1486,6 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
     void session.prepared
       .start(source, {
         video,
-        ...(attempt?.variant === undefined ? {} : { encodeVariant: attempt.variant }),
         ...(this.binding.audioEnabled && session.audioSsrc !== undefined
           ? {
               audio: {
@@ -1554,10 +1552,10 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
     operation: 'start' | 'reconfigure',
     video: NegotiatedLiveVideo,
     addressVersion: 'ipv4' | 'ipv6',
-    attempt?: LiveEncodeAttempt,
+    guided?: GuidedLiveCamera,
   ): void {
     this.binding.reportSelection?.({
-      ...attempt,
+      ...guided,
       event: 'live-video-selected',
       operation,
       profile: video.profile,

@@ -60,11 +60,14 @@ const diagnosticsGuidanceAction = document.querySelector('[data-diagnostics-guid
 const diagnosticsCaptureNote = document.querySelector('[data-diagnostics-capture-note]');
 const diagnosticsCameras = document.querySelector('[data-diagnostics-cameras]');
 const diagnosticsCameraList = document.querySelector('[data-diagnostics-camera-list]');
-const diagnosticsCamerasStart = document.querySelector('[data-diagnostics-cameras-start]');
-const diagnosticsEncode = document.querySelector('[data-diagnostics-encode]');
-const diagnosticsEncodeStep = document.querySelector('[data-diagnostics-encode-step]');
-const diagnosticsEncodeAnswer = document.querySelector('[data-diagnostics-encode-answer]');
-const diagnosticsEncodePreview = document.querySelector('[data-diagnostics-encode-preview]');
+const diagnosticsGuide = document.querySelector('[data-diagnostics-guide]');
+const guidePhases = document.querySelector('[data-guide-phases]');
+const guideWait = document.querySelector('[data-guide-wait]');
+const guideStepText = document.querySelector('[data-guide-text]');
+const guidePreview = document.querySelector('[data-guide-preview]');
+const guideCountdown = document.querySelector('[data-guide-countdown]');
+const guideMeasure = document.querySelector('[data-guide-measure]');
+const guideChoices = document.querySelector('[data-guide-choices]');
 const diagnosticsHandoff = document.querySelector('[data-diagnostics-handoff]');
 const diagnosticsHandoffNote = document.querySelector('[data-diagnostics-handoff-note]');
 const diagnosticsResultStatus = document.querySelector('[data-diagnostics-result-status]');
@@ -78,6 +81,7 @@ const deviceClose = document.querySelector('[data-device-close]');
 const deviceSettingsTitle = document.querySelector('[data-device-settings-title]');
 const deviceSettingsEyebrow = document.querySelector('[data-device-settings-eyebrow]');
 const deviceSettingsControls = document.querySelector('[data-device-settings-controls]');
+const deviceDiagnose = document.querySelector('[data-device-diagnose]');
 const advancedClose = document.querySelector('[data-advanced-close]');
 const advancedPolling = document.querySelector('[data-advanced-polling]');
 const advancedConcurrentMedia = document.querySelector('[data-advanced-concurrent-media]');
@@ -352,121 +356,313 @@ function renderDiagnostics(state) {
     });
     diagnosticsCaptureNote.textContent = (messages.diagnosticsCaptureKeepsRunning ?? '').replace('{time}', stopsAt);
   }
-  renderLiveEncode(state);
+  renderGuide(state);
   diagnosticsStatus.textContent = '';
 }
 
-let liveEncodePoll;
-/** How many live starts the guided encoder attempts had recorded, and when that last changed. */
-let liveEncodeProgress = { starts: -1, at: 0 };
+let guideTimer;
+let guideTicks = 0;
+/** The step the guide last drew; entering the preview again restarts the camera's video. */
+let guideStep;
+/** What a repair under way shows in place of the step: a wait, or the one thing the reporter must do. */
+let guideBusy;
+/** Whether an answer is on its way, so a countdown or a timeout records it once. */
+let guideSending = false;
+/** The choices last drawn, so redrawing every second keeps the same buttons under the finger. */
+let guideDrawn = '';
+/** The camera whose own video the guide shows, when that preview started, and when its first picture came. */
+let guidePreviewSerial;
+let guidePreviewAt = 0;
+let guidePictureAt = 0;
 
-/** A guided encoder message with its `{camera}`, `{attempt}` and `{attempts}` filled. */
-function liveEncodeText(key, values) {
-  return Object.entries(values).reduce((text, [name, value]) => text.replace(`{${name}}`, value), messages[key] ?? '');
-}
+const GUIDE_PREVIEW_MS = 20000;
+const GUIDE_COUNTDOWN_MS = 10000;
+const GUIDE_LOW_BATTERY = 10;
+const CAMERA_LIVE_SETTINGS = ['liveVideoPassthrough', 'ignoreHomeBitRate'];
+/** The settings tried for each picture fault, in order. */
+const GUIDE_REPAIRS = {
+  blurry: ['ignoreHomeBitRate'],
+  blocks: ['smallVideoPackets'],
+  stutter: ['liveVideoPassthrough', 'hardwareVideoEncoder'],
+  slow: ['liveVideoPassthrough', 'hardwareVideoEncoder'],
+};
+const GUIDE_SETTING_LABELS = {
+  ignoreHomeBitRate: 'advancedIgnoreHomeBitRateLabel',
+  smallVideoPackets: 'advancedSmallVideoPacketsLabel',
+  liveVideoPassthrough: 'advancedLiveVideoPassthroughLabel',
+  hardwareVideoEncoder: 'advancedHardwareVideoEncoderLabel',
+};
+const GUIDE_SYMPTOMS = ['good', 'blurry', 'blocks', 'stutter', 'slow', 'none'];
+const GUIDE_CELLULAR = [
+  ['guideCellularSeen', 'cellular-picture-seen'],
+  ['guideCellularNotSeen', 'cellular-picture-not-seen', true],
+];
+const GUIDE_CLOSE = [['guideClose', () => endDiagnosticsCase()]];
+
+/** The value a repair tries for a setting: the opposite of its default. */
+const repairValue = (setting) => setting !== 'hardwareVideoEncoder';
 
 /**
- * Walks a reporter through the guided encoder attempts of a live-media capture that named cameras: which camera to
- * open next and which attempt it is, read back from the starts the capture recorded; a camera it did not name; a
- * reminder after three minutes without a start; the picture question once an attempt ended; and finishing once
- * every camera made its attempts. Polls the capture's status while the panel shows it.
+ * What each step of the guided camera repair shows: its phase among check, camera, Home app and result, its text, what
+ * it waits for, and its choices, each a UI event to record or an action. A quiet choice is the one not expected.
  */
-function renderLiveEncode(state) {
-  clearTimeout(liveEncodePoll);
-  const live = state.status === 'reproducing' && !diagnosticsPanel.hidden ? state.liveEncode : undefined;
-  diagnosticsEncode.hidden = !live;
-  diagnosticsReproduction.textContent = messages[live ? 'wizardFinish' : 'diagnosticsNowFinish'] ?? '';
-  diagnosticsReproduction.hidden = Boolean(live);
-  const cameras = live ? state.affectedDevices : [];
-  const previewing = live && live.previews.length < cameras.length ? cameras[live.previews.length] : undefined;
-  previewLiveEncode(previewing);
-  if (!live) return;
-  diagnosticsCaptureNote.textContent = messages.diagnosticsEncodeKeepOpen ?? '';
-  liveEncodePoll = setTimeout(() => {
-    requestWithinDeadline('/diagnostics/status', undefined, 12000).then(renderDiagnostics, () =>
-      renderLiveEncode(diagnosticsState),
-    );
-  }, 3000);
-  const name = (index) => dashboardDevices.find(({ serial }) => serial === cameras[index])?.name ?? `#${index + 1}`;
-  if (previewing) {
-    const asked = liveEncodeText('diagnosticsEncodePreview', { camera: name(live.previews.length) });
-    const text = liveEncodePreviewEnd ? `${asked} ${liveEncodePreviewEnd}` : asked;
-    if (diagnosticsEncodeStep.textContent !== text) diagnosticsEncodeStep.textContent = text;
-    diagnosticsEncodeAnswer.hidden = false;
-    return;
-  }
-  const attempted = live.starts.filter(({ variant }) => variant !== undefined);
-  const made = cameras.map((_, index) =>
-    live.previews[index] ? attempted.filter(({ camera }) => camera === index).length : live.attempts,
-  );
-  const pending = attempted[live.answers];
-  const latest = live.starts.at(-1);
-  if (live.starts.length !== liveEncodeProgress.starts) liveEncodeProgress = { starts: live.starts.length, at: Date.now() };
-  const next = made.findIndex((count) => count < live.attempts);
-  const values = { attempts: live.attempts };
-  let text;
-  if (pending) {
-    Object.assign(values, { camera: name(pending.camera), attempt: pending.variant + 1 });
-    text = liveEncodeText(pending.state === 'ended' ? 'diagnosticsEncodeAsk' : 'diagnosticsEncodeWatching', values);
-  } else if (latest && latest.camera === undefined && latest.state !== 'ended') {
-    text = liveEncodeText('diagnosticsEncodeWrongCamera', { camera: name(Math.max(next, 0)) });
-  } else if (next < 0) {
-    diagnosticsReproduction.hidden = false;
-    text = messages[live.previews.some(Boolean) ? 'diagnosticsEncodeDone' : 'diagnosticsEncodeNoVideo'] ?? '';
-  } else {
-    text = liveEncodeText('diagnosticsEncodeOpen', { ...values, camera: name(next), attempt: made[next] + 1 });
-    if (Date.now() - liveEncodeProgress.at > 180000) text += ` ${messages.diagnosticsEncodeReminder ?? ''}`;
-  }
-  if (diagnosticsEncodeStep.textContent !== text) diagnosticsEncodeStep.textContent = text;
-  diagnosticsEncodeAnswer.hidden = pending?.state !== 'ended';
+const GUIDE_STEPS = {
+  eufy: { phase: 1, text: 'guideEufy', choices: [['guideYes', 'eufy-picture-seen'], ['guideNo', 'eufy-picture-not-seen']] },
+  'repair-restart': {
+    phase: 1,
+    text: 'guideRepairRestart',
+    choices: [['guideRestart', () => guideRestart(() => guideRecord('repair-restart'))]],
+  },
+  'repair-access': { phase: 1, text: 'guideRepairAccess', choices: [['guideDone', 'repair-access']] },
+  'camera-advice': { phase: 1, text: 'guideCameraAdvice', choices: [['guideDone', 'repair-camera']] },
+  'eufy-support': { phase: 3, text: 'guideEufySupport', choices: GUIDE_CLOSE },
+  home: { phase: 2, text: 'guideHome', wait: 'guideWaitHome', choices: [['guideHomeSilentLink', 'home-silent', true]] },
+  'home-silent': {
+    phase: 2,
+    text: 'guideHomeSilent',
+    wait: 'guideWaitHome',
+    choices: [['guideHomeSilentAgain', 'home-silent', true]],
+  },
+  'home-answer': { phase: 2, text: 'guideHomeAnswer', symptoms: true },
+  'repair-setting': { phase: 2, text: 'guideRepairSetting' },
+  'repair-wait': { phase: 2, text: 'guideHome', wait: 'guideWaitHome' },
+  'repair-answer': { phase: 2, text: 'guideRepairAnswer' },
+  cellular: { phase: 2, text: 'guideCellular', choices: GUIDE_CELLULAR },
+  'cellular-answer': { phase: 2, text: 'guideCellular', choices: GUIDE_CELLULAR },
+  success: { phase: 3, text: 'guideSuccess', choices: GUIDE_CLOSE },
+  kept: { phase: 3, text: 'guideKept', choices: GUIDE_CLOSE },
+  slow: { phase: 3, text: 'guideSlow', choices: GUIDE_CLOSE },
+  network: { phase: 3, text: 'guideNetwork', choices: GUIDE_CLOSE },
+  report: { phase: 3, text: 'guideReport', choices: [['guideReportAction', () => finishDiagnosticsCapture()]] },
+};
+
+/** A message with each `{name}` filled from `values`. */
+function guideFill(key, values) {
+  return Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, value), messages[key] ?? '');
 }
 
-/** The camera whose own video the page shows before its attempts, so the reporter can say whether it plays at all. */
-let liveEncodePreviewSerial;
-/** Why that camera's video never showed, once its stream ended without a picture. */
-let liveEncodePreviewEnd = '';
-
-/** Shows `serial`'s own video in the guided capture, stopping any other camera's first; nothing stops it. */
-function previewLiveEncode(serial) {
-  if (serial === liveEncodePreviewSerial) return;
-  if (liveEncodePreviewSerial) void requestWithinDeadline('/device/live/stop', {}, 12000).catch(() => undefined);
-  liveEncodePreviewSerial = serial;
-  liveEncodePreviewEnd = '';
-  diagnosticsEncodePreview.src = '';
-  diagnosticsEncodePreview.hidden = !serial;
-  if (!serial) return;
+/** The live video settings a camera streams with now, from the saved configuration. */
+function liveAdaptation(serial) {
   const config = configuredBlock() ?? {};
   const own = config.entityPreferences?.[serial] ?? {};
-  const adaptation = {
-    ask: 'wifi',
+  return {
     smallVideoPackets: config.smallVideoPackets === true,
     liveVideoPassthrough: (own.liveVideoPassthrough ?? config.liveVideoPassthrough) === true,
     hardwareVideoEncoder: config.hardwareVideoEncoder !== false,
     ignoreHomeBitRate: (own.ignoreHomeBitRate ?? config.ignoreHomeBitRate) === true,
   };
+}
+
+/** Saves one live video setting, on the camera itself for the per-camera ones, so the next start uses it. */
+async function writeLiveSetting(serial, setting, value) {
+  const block = { ...(configuredBlock() ?? {}) };
+  if (CAMERA_LIVE_SETTINGS.includes(setting)) {
+    block.entityPreferences = {
+      ...block.entityPreferences,
+      [serial]: { ...block.entityPreferences?.[serial], [setting]: value },
+    };
+  } else block[setting] = value;
+  await updateConfig(block);
+  await homebridge.savePluginConfig();
+  savedConfigSignature = configSignature(pluginConfig);
+  homebridge.disableSaveButton();
+}
+
+function guideRecord(event) {
+  return requestWithinDeadline('/diagnostics/ui-event', { event }, 12000);
+}
+
+function refreshDiagnostics() {
+  return requestWithinDeadline('/diagnostics/status', undefined, 12000).then(renderDiagnostics, () =>
+    renderGuide(diagnosticsState),
+  );
+}
+
+/** Records one answer once, then draws the step it leads to. */
+async function guideAnswer(event) {
+  if (guideSending) return;
+  guideSending = true;
+  try {
+    await guideRecord(event);
+  } catch {
+    diagnosticsStatus.textContent = messages.diagnosticsFailed ?? '';
+  }
+  guideSending = false;
+  await refreshDiagnostics();
+}
+
+/**
+ * Runs `before`, then restarts the plugin so it applies, and waits for it to come back before the guide goes on. A
+ * plugin that cannot restart itself leaves the reporter the one action that does it.
+ */
+async function guideRestart(before) {
+  guideBusy = { wait: 'guideWaitRestart' };
+  renderGuide(diagnosticsState);
+  let restarted = false;
+  try {
+    await before();
+    restarted = (await requestWithinDeadline('/update/restart', {}, 20000)) !== false;
+    if (restarted) await new Promise((resolve) => setTimeout(resolve, 8000));
+  } catch {
+    diagnosticsStatus.textContent = messages.diagnosticsFailed ?? '';
+  }
+  const resume = () => {
+    guideBusy = undefined;
+    guideStep = undefined;
+    return refreshDiagnostics();
+  };
+  if (restarted) return resume();
+  guideBusy = { text: 'guideRestartManual', choices: [['guideDone', resume]] };
+  renderGuide(diagnosticsState);
+}
+
+/** Shows `serial`'s own video in the guide, stopping any other first; nothing stops it. */
+function guidePreviewStart(serial) {
+  if (guidePreviewSerial) void requestWithinDeadline('/device/live/stop', {}, 12000).catch(() => undefined);
+  guidePreviewSerial = serial;
+  guidePreviewAt = Date.now();
+  guidePictureAt = 0;
+  guidePreview.src = '';
+  guidePreview.hidden = !serial;
+  if (!serial) return;
+  const adaptation = { ask: 'wifi', ...liveAdaptation(serial) };
   void requestWithinDeadline('/device/live/start', { serial, adaptation }, 12000).catch(() => undefined);
 }
 
+/** Why the camera cannot stream before anything is tried, read from the dashboard's own record of it. */
+function guideBlocked(device) {
+  if (device?.enabled === false) return 'guideOff';
+  if (device?.availability === 'unavailable') return 'guideUnreachable';
+  return device?.battery < GUIDE_LOW_BATTERY ? 'guideBattery' : '';
+}
+
+/**
+ * Draws the guided camera repair from the step the plugin derived from what the capture recorded, so a page reloaded
+ * or left for the Home app resumes where the reporter really is. Every waiting step names what it waits for, and the
+ * status is read again every three seconds while the panel shows it.
+ */
+function renderGuide(state) {
+  clearTimeout(guideTimer);
+  const guided = state.status === 'reproducing' && !diagnosticsPanel.hidden ? state.guided : undefined;
+  diagnosticsGuide.hidden = !guided;
+  diagnosticsReproduction.hidden = Boolean(guided);
+  if (!guided) {
+    if (guidePreviewSerial) guidePreviewStart(undefined);
+    guideStep = undefined;
+    return;
+  }
+  const serial = state.affectedDevices[0];
+  const device = dashboardDevices.find((candidate) => candidate.serial === serial);
+  const values = { camera: device?.name ?? '' };
+  const blocked = guided.step === 'preview' && !guideBusy ? guideBlocked(device) : '';
+  guideTimer = setTimeout(() => {
+    if (guideTicks++ % 3) return renderGuide(diagnosticsState);
+    if (blocked) {
+      void requestWithinDeadline('/dashboard', undefined, 12000)
+        .then((snapshot) => (dashboardDevices = snapshot.devices ?? dashboardDevices))
+        .catch(() => undefined);
+    }
+    void refreshDiagnostics();
+  }, 1000);
+  let view = guideBusy ?? GUIDE_STEPS[guided.step] ?? {};
+  if (guided.step === 'preview' && !guideBusy) {
+    if (blocked) view = { phase: 0, text: blocked, wait: 'guideWaitCamera' };
+    else {
+      if (guideStep !== 'preview' || !guidePreviewSerial) guidePreviewStart(serial);
+      const left = GUIDE_COUNTDOWN_MS - (Date.now() - guidePictureAt);
+      if (!guidePictureAt) {
+        view = { phase: 1, text: 'guidePreview', wait: 'guideWaitPreview' };
+        if (Date.now() - guidePreviewAt > GUIDE_PREVIEW_MS) void guideAnswer('live-preview-not-seen');
+      } else if (left <= 0) void guideAnswer('live-preview-seen');
+      else {
+        view = {
+          phase: 1,
+          text: 'guidePreview',
+          countdown: Math.ceil(left / 1000),
+          choices: [['guideContinue', 'live-preview-seen'], ['guidePreviewBad', 'live-preview-not-seen', true]],
+        };
+      }
+    }
+  }
+  if (blocked || guided.step !== 'preview' || guideBusy) {
+    if (guidePreviewSerial) guidePreviewStart(undefined);
+  }
+  guideStep = guideBusy ? 'busy' : guided.step;
+  const measure = guided.measure;
+  if (guided.step === 'repair-setting' && !guideBusy) {
+    const current = liveAdaptation(serial);
+    const setting = (GUIDE_REPAIRS[guided.symptom] ?? []).find(
+      (candidate) => !guided.tried.includes(candidate) && current[candidate] !== repairValue(candidate),
+    );
+    if (!setting) return void guideAnswer('repair-exhausted');
+    values.setting = messages[GUIDE_SETTING_LABELS[setting]] ?? '';
+    const event = `repair-${setting?.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
+    view = {
+      ...view,
+      choices: [['guideTry', () => guideRestart(() => writeLiveSetting(serial, setting, repairValue(setting)).then(() => guideRecord(event)))]],
+    };
+  }
+  if (guided.step === 'repair-answer' && !guideBusy) {
+    const reverted = () =>
+      writeLiveSetting(serial, guided.applied, !repairValue(guided.applied)).then(() => guideRecord('repair-not-better'));
+    view = {
+      ...view,
+      choices: [['guideBetter', 'repair-better'], ['guideNotBetter', () => guideRestart(reverted), true]],
+    };
+  }
+  if (view.symptoms) {
+    view = {
+      ...view,
+      choices: GUIDE_SYMPTOMS.map((symptom) => [
+        `guideSymptom${symptom[0].toUpperCase()}${symptom.slice(1)}`,
+        `home-picture-${symptom}`,
+        false,
+        `guide-symptom guide-symptom-${symptom}`,
+      ]),
+    };
+  }
+  guidePhases.dataset.phase = String(view.phase ?? 1);
+  guideWait.hidden = !view.wait;
+  guideWait.textContent = view.wait ? guideFill(view.wait, values) : '';
+  guideStepText.textContent = view.text ? guideFill(view.text, values) : '';
+  guideCountdown.hidden = !view.countdown;
+  guideCountdown.textContent = view.countdown ? guideFill('guideCountdown', { seconds: view.countdown }) : '';
+  const measured = measure && ['home-answer', 'repair-answer', 'slow'].includes(guided.step) && !guideBusy;
+  guideMeasure.textContent = measured
+    ? [
+        measure.width ? guideFill('guideMeasure', { width: measure.width, height: measure.height, kbps: measure.maxBitRate }) : '',
+        measure.firstMs === undefined ? '' : guideFill('guideMeasureFirst', { seconds: (measure.firstMs / 1000).toFixed(1) }),
+      ]
+        .filter(Boolean)
+        .join(' ')
+    : '';
+  const choices = view.choices ?? [];
+  const drawn = `${guideStep}:${choices.map(([label]) => label).join()}`;
+  if (drawn === guideDrawn) return;
+  guideDrawn = drawn;
+  guideChoices.replaceChildren(
+    ...choices.map(([label, action, quiet, className]) => {
+      const choice = Object.assign(document.createElement('button'), { type: 'button', textContent: messages[label] ?? '' });
+      choice.className = className ?? (quiet ? 'guide-quiet' : '');
+      choice.addEventListener('click', () => (typeof action === 'string' ? guideAnswer(action) : action()));
+      return choice;
+    }),
+  );
+}
+
 homebridge.addEventListener('device-live', (event) => {
-  if (!event.data?.image || event.data.serial !== liveEncodePreviewSerial || event.data.side === 'homekit') return;
-  diagnosticsEncodePreview.src = `data:image/jpeg;base64,${event.data.image}`;
-  diagnosticsEncodePreview.hidden = false;
+  if (!event.data?.image || event.data.serial !== guidePreviewSerial || event.data.side === 'homekit') return;
+  guidePreview.src = `data:image/jpeg;base64,${event.data.image}`;
+  guidePreview.hidden = false;
+  if (!guidePictureAt) {
+    guidePictureAt = Date.now();
+    renderGuide(diagnosticsState);
+  }
 });
 
-for (const answer of document.querySelectorAll('[data-encode-answer]')) {
-  answer.addEventListener('click', async () => {
-    diagnosticsEncodeAnswer.hidden = true;
-    const event = liveEncodePreviewSerial
-      ? answer.dataset.encodeAnswer.replace('picture', 'preview')
-      : answer.dataset.encodeAnswer;
-    try {
-      await requestWithinDeadline('/diagnostics/ui-event', { event }, 12000);
-      renderDiagnostics(await requestWithinDeadline('/diagnostics/status', undefined, 12000));
-    } catch {
-      diagnosticsStatus.textContent = messages.diagnosticsFailed ?? '';
-    }
-  });
-}
+document.addEventListener?.('visibilitychange', () => {
+  if (!document.hidden && !diagnosticsGuide.hidden) void refreshDiagnostics();
+});
 
 /** Whether a finished capture holds no record of any log it selected, so its file carries nothing to diagnose. */
 function isNothingRecorded(state) {
@@ -616,9 +812,8 @@ async function startDiagnosticsCapture(profile, affectedDevices) {
 }
 
 /**
- * A live-media capture first asks which cameras show no picture, each of which then makes the guided encoder
- * attempts. The last tile, a camera not in the list, excludes the others and captures the area as any other; the
- * capture starts once a tile is picked.
+ * A live-media capture first asks which camera shows no picture, and one tap on it starts the guided repair of that
+ * camera. The last tile, a camera not in the list, captures the area as any other.
  */
 for (const tile of diagnosticsTiles) {
   tile.addEventListener('click', () => {
@@ -626,39 +821,20 @@ for (const tile of diagnosticsTiles) {
     if (tile.dataset.diagnosticsTile !== 'live-media' || cameras.length === 0) {
       return startDiagnosticsCapture(tile.dataset.diagnosticsTile);
     }
-    const choices = [...cameras, { serial: '', name: messages.diagnosticsEncodeNotListed ?? '' }].map((camera) => {
-      const choice = Object.assign(document.createElement('button'), { type: 'button', textContent: camera.name });
-      choice.dataset.serial = camera.serial;
-      choice.setAttribute('aria-pressed', 'false');
+    const choices = [...cameras, { serial: '', name: messages.guideNotListed ?? '' }].map((camera) => {
+      const choice = Object.assign(document.createElement('button'), { type: 'button' });
+      if (camera.artwork) choice.append(Object.assign(document.createElement('img'), { src: camera.artwork, alt: '' }));
+      choice.append(camera.name);
+      choice.addEventListener('click', () =>
+        startDiagnosticsCapture('live-media', camera.serial ? [camera.serial] : undefined),
+      );
       return choice;
     });
-    for (const choice of choices) {
-      choice.addEventListener('click', () => {
-        const pressed = choice.getAttribute('aria-pressed') !== 'true';
-        for (const other of choices) {
-          if (other === choice) other.setAttribute('aria-pressed', String(pressed));
-          else if (pressed && (choice.dataset.serial === '' || other.dataset.serial === '')) {
-            other.setAttribute('aria-pressed', 'false');
-          }
-        }
-        diagnosticsCamerasStart.disabled = !choices.some((each) => each.getAttribute('aria-pressed') === 'true');
-      });
-    }
     diagnosticsCameraList.replaceChildren(...choices);
-    diagnosticsCamerasStart.disabled = true;
     diagnosticsCameras.hidden = false;
     choices[0].focus?.();
   });
 }
-
-diagnosticsCamerasStart.addEventListener('click', () =>
-  startDiagnosticsCapture(
-    'live-media',
-    [...diagnosticsCameraList.querySelectorAll('[aria-pressed="true"]')]
-      .map((tile) => tile.dataset.serial)
-      .filter(Boolean),
-  ),
-);
 
 document.querySelector('[data-diagnostics-cameras-back]').addEventListener('click', () => {
   diagnosticsCameras.hidden = true;
@@ -672,7 +848,8 @@ diagnosticsResult.addEventListener('cancel', (event) => {
   if (diagnosticsArchiveDownloaded) endDiagnosticsCase();
 });
 
-diagnosticsReproduction.addEventListener('click', async () => {
+/** Ends the capture and hands its file over, which is how every capture that fixed nothing finishes. */
+async function finishDiagnosticsCapture() {
   diagnosticsReproduction.disabled = true;
   try {
     let state = await requestWithinDeadline('/diagnostics/reproduction/end', undefined, 12000);
@@ -690,7 +867,9 @@ diagnosticsReproduction.addEventListener('click', async () => {
     diagnosticsResultHeading.focus?.();
     await downloadDiagnosticsArchive();
   }
-});
+}
+
+diagnosticsReproduction.addEventListener('click', finishDiagnosticsCapture);
 
 /** Cancelling a capture deletes its session without a file, and puts the areas back on the panel. */
 diagnosticsCancel.addEventListener('click', async () => {
@@ -776,7 +955,7 @@ async function openDiagnostics(preset) {
     return;
   }
   if (diagnosticsScreen(diagnosticsState) !== 'choose') return;
-  if (preset) await startDiagnosticsCapture(preset.profile);
+  if (preset) await startDiagnosticsCapture(preset.profile, preset.affectedDevices);
   else if (signingIn) {
     diagnosticsTiles.find((tile) => tile.dataset.diagnosticsTile === 'startup-authentication')?.focus?.();
   }
@@ -1030,8 +1209,13 @@ dashboardView.bindPreferences(dashboardElements, configuredBlock, updateConfig, 
   const device = dashboardDevices.find((candidate) => candidate.serial === serial);
   if (!device) return;
   dashboardView.renderDeviceSettings(device, configuredBlock() ?? {}, messages, dashboardElements);
+  deviceDiagnose.hidden = device.deviceClass !== 'camera' || Boolean(device.diagnosticOnly);
+  deviceDiagnose.dataset.serial = serial;
   openDashboardPanel(devicePanel, trigger);
 });
+deviceDiagnose.addEventListener('click', () =>
+  openDiagnostics({ profile: 'live-media', affectedDevices: [deviceDiagnose.dataset.serial] }),
+);
 
 /*
  * The setup wizard walks every device once a sign-in has a running plugin to show it: each camera live, the eufy
@@ -1264,12 +1448,15 @@ wizardLiveSave.addEventListener('click', async () => {
     wizardLiveStatus.textContent = messages.preferenceSaveFailed ?? '';
   }
 });
-wizardLiveDiagnoseStart.addEventListener('click', () => openDiagnostics({ profile: 'live-media' }));
+wizardLiveDiagnoseStart.addEventListener('click', () => {
+  const serial = wizardSteps[wizardIndex]?.serial;
+  return openDiagnostics({ profile: 'live-media', ...(serial ? { affectedDevices: [serial] } : {}) });
+});
 homebridge.addEventListener('device-live-end', (event) => {
   endWizardLive(event.data?.serial, event.data?.unplayable);
-  if (event.data?.serial !== liveEncodePreviewSerial || diagnosticsEncodePreview.src) return;
-  liveEncodePreviewEnd = messages.wizardLiveFailed ?? '';
-  renderLiveEncode(diagnosticsState);
+  if (event.data?.serial === guidePreviewSerial && guideStep === 'preview' && !guidePictureAt) {
+    void guideAnswer('live-preview-not-seen');
+  }
 });
 
 /** One control per eufy setting the device states and can change, named and valued the way the camera describes it. */

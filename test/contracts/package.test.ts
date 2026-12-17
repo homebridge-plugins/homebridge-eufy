@@ -203,12 +203,21 @@ async function renderUi(
   const diagnosticsGuidance = { hidden: true };
   const diagnosticsCameras = { hidden: true };
   const diagnosticsCameraList = interactiveElement({ replaceChildren() {}, querySelectorAll: () => [] });
-  const diagnosticsCamerasStart = interactiveElement({});
   const diagnosticsCamerasBack = interactiveElement({});
-  const diagnosticsEncode = { hidden: true };
-  const diagnosticsEncodeStep = { textContent: '' };
-  const diagnosticsEncodeAnswer = { hidden: true };
-  const diagnosticsEncodePreview = { hidden: true, src: '' };
+  const diagnosticsGuide = { hidden: true };
+  const guidePhases = { dataset: {} as Record<string, string> };
+  const guideWait = { hidden: true, textContent: '' };
+  const guideStepText = { textContent: '' };
+  const guidePreview = { hidden: true, src: '' };
+  const guideCountdown = { hidden: true, textContent: '' };
+  const guideMeasure = { textContent: '' };
+  const guideChoices = {
+    children: [] as unknown[],
+    replaceChildren(...children: unknown[]) {
+      this.children = children;
+    },
+  };
+  const deviceDiagnose = interactiveElement({ hidden: true, dataset: {} as Record<string, string> });
   const diagnosticsPhaseTitle = {
     focused: false,
     textContent: '',
@@ -437,12 +446,16 @@ async function renderUi(
           '[data-diagnostics-guidance]': diagnosticsGuidance,
           '[data-diagnostics-cameras]': diagnosticsCameras,
           '[data-diagnostics-camera-list]': diagnosticsCameraList,
-          '[data-diagnostics-cameras-start]': diagnosticsCamerasStart,
           '[data-diagnostics-cameras-back]': diagnosticsCamerasBack,
-          '[data-diagnostics-encode]': diagnosticsEncode,
-          '[data-diagnostics-encode-step]': diagnosticsEncodeStep,
-          '[data-diagnostics-encode-answer]': diagnosticsEncodeAnswer,
-          '[data-diagnostics-encode-preview]': diagnosticsEncodePreview,
+          '[data-diagnostics-guide]': diagnosticsGuide,
+          '[data-guide-phases]': guidePhases,
+          '[data-guide-wait]': guideWait,
+          '[data-guide-text]': guideStepText,
+          '[data-guide-preview]': guidePreview,
+          '[data-guide-countdown]': guideCountdown,
+          '[data-guide-measure]': guideMeasure,
+          '[data-guide-choices]': guideChoices,
+          '[data-device-diagnose]': deviceDiagnose,
           '[data-diagnostics-phase-title]': diagnosticsPhaseTitle,
           '[data-diagnostics-guidance-action]': diagnosticsGuidanceAction,
           '[data-diagnostics-capture-note]': diagnosticsCaptureNote,
@@ -507,7 +520,6 @@ async function renderUi(
       },
       querySelectorAll(selector: string) {
         if (selector === '[data-diagnostics-tile]') return diagnosticsTiles;
-        if (selector === '[data-encode-answer]') return [];
         return selector === '[data-i18n]' ? translatedNodes : translatedLabels;
       },
       createElement() {
@@ -574,7 +586,11 @@ async function renderUi(
         if (path === '/device/live/stop') return { stopped: true };
         if (path === '/diagnostics/authorize') {
           const payload = body as { profile?: unknown };
-          if (Object.keys(payload ?? {}).join(',') !== 'profile' || typeof payload.profile !== 'string') {
+          const keys = Object.keys(payload ?? {}).join(',');
+          if (
+            !['profile', 'profile,reproductionMode,affectedDevices'].includes(keys) ||
+            typeof payload.profile !== 'string'
+          ) {
             throw new Error('Invalid diagnostics request');
           }
           diagnosticsSelectedProfile = payload.profile;
@@ -653,6 +669,7 @@ async function renderUi(
           };
         }
         if (path === '/diagnostics/ui-event') return undefined;
+        if (path === '/update/restart') return false;
         if (path === '/diagnostics/cancel') {
           diagnosticsSnapshot = { status: 'inactive', missingEvidence: [], partialExportAvailable: false };
           return diagnosticsSnapshot;
@@ -763,7 +780,10 @@ async function renderUi(
     diagnosticsCancel,
     diagnosticsReproduction,
     diagnosticsStatus,
-    diagnosticsEncodeStep,
+    guideStepText,
+    guideWait,
+    guideChoices,
+    guideMeasure,
     diagnosticsIssue,
     diagnosticsExistingIssue,
     diagnosticsResult,
@@ -1073,6 +1093,7 @@ describe('packed plugin', () => {
         'footnote',
         'continueAuthentication',
         'countryLabel',
+        'deviceDiagnose',
         'devicesEyebrow',
         'diagnosticsActionLabel',
         'diagnosticsArchiveExport',
@@ -1099,11 +1120,12 @@ describe('packed plugin', () => {
         'diagnosticsRecordingSummary',
         'diagnosticsDashboardSummary',
         'diagnosticsOtherSummary',
-        'diagnosticsEncodeCameras',
-        'diagnosticsEncodeStart',
+        'guideCameras',
         'diagnosticsBack',
-        'diagnosticsEncodeSeen',
-        'diagnosticsEncodeNotSeen',
+        'guidePhaseCheck',
+        'guidePhaseCamera',
+        'guidePhaseHome',
+        'guidePhaseResult',
         'diagnosticsStartAnother',
         'diagnosticsDownloadAgain',
         'diagnosticsTitle',
@@ -1263,16 +1285,6 @@ describe('packed plugin', () => {
       'diagnosticsControlAction',
       'diagnosticsDashboardAction',
       'diagnosticsDevicesAction',
-      'diagnosticsEncodeAsk',
-      'diagnosticsEncodeDone',
-      'diagnosticsEncodeKeepOpen',
-      'diagnosticsEncodeNoVideo',
-      'diagnosticsEncodeNotListed',
-      'diagnosticsEncodePreview',
-      'diagnosticsEncodeOpen',
-      'diagnosticsEncodeReminder',
-      'diagnosticsEncodeWatching',
-      'diagnosticsEncodeWrongCamera',
       'diagnosticsFailed',
       'diagnosticsLiveAction',
       'diagnosticsMissingEvidence',
@@ -1317,6 +1329,56 @@ describe('packed plugin', () => {
       'updatePendingManual',
       'updatePendingSummary',
       'updatePendingVersionLabel',
+      'guideNotListed',
+      'guideOff',
+      'guideUnreachable',
+      'guideBattery',
+      'guideWaitCamera',
+      'guidePreview',
+      'guideWaitPreview',
+      'guideCountdown',
+      'guideContinue',
+      'guidePreviewBad',
+      'guideEufy',
+      'guideYes',
+      'guideNo',
+      'guideRepairRestart',
+      'guideRestart',
+      'guideWaitRestart',
+      'guideRestartManual',
+      'guideRepairAccess',
+      'guideCameraAdvice',
+      'guideDone',
+      'guideEufySupport',
+      'guideClose',
+      'guideHome',
+      'guideWaitHome',
+      'guideHomeSilentLink',
+      'guideHomeSilent',
+      'guideHomeSilentAgain',
+      'guideHomeAnswer',
+      'guideSymptomGood',
+      'guideSymptomBlurry',
+      'guideSymptomBlocks',
+      'guideSymptomStutter',
+      'guideSymptomSlow',
+      'guideSymptomNone',
+      'guideMeasure',
+      'guideMeasureFirst',
+      'guideRepairSetting',
+      'guideTry',
+      'guideRepairAnswer',
+      'guideBetter',
+      'guideNotBetter',
+      'guideCellular',
+      'guideCellularSeen',
+      'guideCellularNotSeen',
+      'guideSuccess',
+      'guideKept',
+      'guideSlow',
+      'guideNetwork',
+      'guideReport',
+      'guideReportAction',
       ...conditionKeys,
     ].sort();
     expect(Object.keys(catalogs['i18n/en.json']).sort()).toEqual(expectedCatalogKeys);
@@ -2628,30 +2690,61 @@ describe('packed plugin', () => {
       diagnosticsStatus: { textContent: '' },
     });
 
-    /** A guided capture whose camera never sends video says so beside the question, rather than staying black. */
-    const previewUi = await renderUi(
-      script,
-      [{ platform: 'HomebridgeEufy', username: 'guest@example.invalid' }],
-      catalogs,
-      'en',
-      [],
-      undefined,
-      undefined,
-      {
-        status: 'reproducing',
-        profile: 'live-media',
-        reproductionMode: 'now',
-        expiresAt: '2026-08-20T10:18:42.832Z',
-        missingEvidence: [],
-        partialExportAvailable: false,
-        affectedDevices: ['synthetic-camera'],
-        liveEncode: { attempts: 6, starts: [], answers: 0, previews: [] },
-      },
-    );
+    /** The guided repair draws the step the plugin derived, and records each answer or repair it leads to. */
+    const guidedUi = (guided: Record<string, unknown>) =>
+      renderUi(
+        script,
+        [{ platform: 'HomebridgeEufy', username: 'guest@example.invalid' }],
+        catalogs,
+        'en',
+        [],
+        undefined,
+        undefined,
+        {
+          status: 'reproducing',
+          profile: 'live-media',
+          reproductionMode: 'now',
+          expiresAt: '2026-08-20T10:18:42.832Z',
+          missingEvidence: [],
+          partialExportAvailable: false,
+          affectedDevices: ['synthetic-camera'],
+          guided: { tried: [], ...guided },
+        },
+      );
+    const en = catalogs['i18n/en.json'];
+    const previewUi = await guidedUi({ step: 'preview' });
     await previewUi.mastheadDiagnostics.dispatch('click');
     expect(previewUi.requests.map(({ path }) => path)).toContain('/device/live/start');
+    expect(previewUi.guideWait.textContent).toBe(en.guideWaitPreview);
     previewUi.pushListeners['device-live-end']?.({ data: { serial: 'synthetic-camera' } });
-    expect(previewUi.diagnosticsEncodeStep.textContent).toContain(catalogs['i18n/en.json'].wizardLiveFailed);
+    expect(previewUi.requests, 'a preview that ended without a picture is the answer').toContainEqual({
+      path: '/diagnostics/ui-event',
+      body: { event: 'live-preview-not-seen' },
+    });
+
+    const answerUi = await guidedUi({
+      step: 'home-answer',
+      measure: { width: 640, height: 360, maxBitRate: 132, firstMs: 1200, state: 'ended' },
+    });
+    await answerUi.mastheadDiagnostics.dispatch('click');
+    expect(answerUi.guideChoices.children, 'one picture per fault to compare against').toHaveLength(6);
+    expect(answerUi.guideMeasure.textContent).toBe(
+      'The Home app asked for 640×360 at 132 kbps. The first picture left after 1.2 s.',
+    );
+
+    const repairUi = await guidedUi({ step: 'repair-setting', symptom: 'blurry' });
+    await repairUi.mastheadDiagnostics.dispatch('click');
+    await (repairUi.guideChoices.children[0] as { dispatch(event: string): Promise<void> }).dispatch('click');
+    expect(repairUi.updatedConfig?.[0]).toMatchObject({
+      entityPreferences: { 'synthetic-camera': { ignoreHomeBitRate: true } },
+    });
+    expect(repairUi.requests.slice(-2)).toEqual([
+      { path: '/diagnostics/ui-event', body: { event: 'repair-ignore-home-bit-rate' } },
+      { path: '/update/restart', body: {} },
+    ]);
+    expect(repairUi.guideStepText.textContent, 'a plugin that cannot restart itself names the action').toBe(
+      en.guideRestartManual,
+    );
 
     /**
      * An authorization that outlives the page's deadline is reported as failed, and its late landing redraws the
@@ -2926,9 +3019,9 @@ describe('setup wizard', () => {
     );
     expect(ui.wizardLiveDiagnose.hidden, 'and offers a capture in place').toBe(false);
     await ui.wizardLiveDiagnoseStart.dispatch('click');
-    expect(ui.requests, 'which starts a live media capture').toContainEqual({
+    expect(ui.requests, 'which starts the guided repair of that camera').toContainEqual({
       path: '/diagnostics/authorize',
-      body: { profile: 'live-media' },
+      body: { profile: 'live-media', reproductionMode: 'now', affectedDevices: [camera.serial] },
     });
 
     const select = (ui.wizardSettings.children[0] as { children: Array<Record<string, unknown>> }).children[1];

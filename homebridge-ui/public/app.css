@@ -368,7 +368,7 @@ button.diagnostics-quiet-action {
 }
 
 .diagnostics-guidance [data-diagnostics-cancel],
-.diagnostics-encode [data-encode-answer='live-picture-not-seen'],
+.guide-choices .guide-quiet,
 .diagnostics-cameras [data-diagnostics-cameras-back] {
   border: 1px solid var(--line-strong);
   background: transparent;
@@ -376,7 +376,7 @@ button.diagnostics-quiet-action {
 }
 
 /* A guided live capture's step is the instruction, so the general one is not repeated beside it. */
-.diagnostics-guidance:has(> [data-diagnostics-encode]:not([hidden])) > div:has(> [data-diagnostics-guidance-action]) {
+.diagnostics-guidance:has(> [data-diagnostics-guide]:not([hidden])) > div:has(> [data-diagnostics-guidance-action]) {
   display: none;
 }
 
@@ -2444,13 +2444,74 @@ p.wizard-map-base {
   line-height: 1.35;
 }
 
-.diagnostics-camera-tiles button[aria-pressed='true'] {
+.diagnostics-camera-tiles img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+}
+
+.diagnostics-camera-tiles button:has(img)::before {
+  display: none;
+}
+
+.diagnostics-guide:not([hidden]) {
+  display: grid;
+  gap: 12px;
+}
+
+.guide-phases {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.guide-phases li {
+  padding-top: 6px;
+  border-top: 4px solid var(--line);
+}
+
+.guide-phases[data-phase='0'] li:nth-child(-n + 1),
+.guide-phases[data-phase='1'] li:nth-child(-n + 2),
+.guide-phases[data-phase='2'] li:nth-child(-n + 3),
+.guide-phases[data-phase='3'] li {
   border-color: var(--accent);
-  background: var(--accent-soft);
   color: var(--accent-ink);
 }
 
-.diagnostics-encode-preview {
+.guide-text {
+  margin: 0;
+  font-size: clamp(16px, 3.6vw, 19px);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.guide-wait:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.guide-wait::before {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border: 3px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: wizard-live-spin 0.9s linear infinite;
+  content: '';
+}
+
+.guide-preview {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
@@ -2459,13 +2520,79 @@ p.wizard-map-base {
   background: #000;
 }
 
-.diagnostics-encode-preview[hidden] {
+.guide-preview[hidden],
+.guide-countdown[hidden] {
   display: none;
 }
 
-.diagnostics-encode [data-diagnostics-encode-step] {
+.guide-countdown {
   margin: 0;
-  font-size: clamp(16px, 3.6vw, 19px);
-  font-weight: 600;
-  line-height: 1.4;
+  font-size: 16px;
+}
+
+.guide-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.guide-choices button {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.guide-choices .guide-symptom {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+}
+
+/* Each picture a reporter compares against: a scene drawn the way that fault shows it. */
+.guide-symptom::before {
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  background: linear-gradient(160deg, #7fb2d9 0 45%, #5b8c4a 45% 100%);
+  content: '';
+}
+
+.guide-symptom-blurry::before {
+  filter: blur(4px);
+}
+
+.guide-symptom-blocks::before {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 12px, rgb(0 0 0 / 25%) 12px 14px),
+    repeating-linear-gradient(0deg, transparent 0 12px, rgb(255 255 255 / 25%) 12px 14px),
+    linear-gradient(160deg, #7fb2d9 0 45%, #5b8c4a 45% 100%);
+}
+
+.guide-symptom-stutter::before {
+  background:
+    linear-gradient(0deg, transparent 0 40%, rgb(0 0 0 / 35%) 40% 48%, transparent 48%),
+    linear-gradient(160deg, #7fb2d9 0 45%, #5b8c4a 45% 100%);
+}
+
+.guide-symptom-slow::before {
+  background: radial-gradient(circle, transparent 0 18%, #333 19% 22%, transparent 23%), #111;
+}
+
+.guide-symptom-none::before {
+  background: #000;
+}
+
+@media (max-width: 520px) {
+  .guide-choices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .guide-choices > button:only-child,
+  .guide-choices > button:not(.guide-symptom) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-wait::before {
+    animation-duration: 2.4s;
+  }
 }

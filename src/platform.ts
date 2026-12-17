@@ -4,7 +4,7 @@ import { ffmpegPathSource, parseConfig, resolveLiveVideoSettings } from './confi
 import {
   createDiagnosticLogger,
   DiagnosticConditions,
-  liveEncodeAttempts,
+  guidedLiveCameras,
   recordFleet,
   recordHostEnvironment,
   reportAdaptationNotice,
@@ -228,7 +228,7 @@ export function createEufyPlatform(
             stationLiveSessions,
             configuredConfig.hdLiveVideo,
             (serial) => resolveLiveVideoSettings(configuredConfig, serial),
-            storageRoot ? liveEncodeAttempts(storageRoot) : undefined,
+            storageRoot ? guidedLiveCameras(storageRoot) : undefined,
           );
           this.reconciler.start();
         }

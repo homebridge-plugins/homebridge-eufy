@@ -46,7 +46,6 @@ type HomeKitEventTrace = { adapter: string; serial?: string } & (
       maxBitRate: number;
       addressVersion: (typeof HOMEKIT_LIVE_ADDRESS_VERSIONS)[number];
       camera?: number;
-      variant?: number;
     }
   | {
       event: 'live-session-failed';
@@ -361,10 +360,29 @@ const DIAGNOSTICS_UI_EVENTS = [
   'authentication-commit-failed',
   'authentication-timed-out',
   'authentication-closed',
-  'live-picture-seen',
-  'live-picture-not-seen',
   'live-preview-seen',
   'live-preview-not-seen',
+  'eufy-picture-seen',
+  'eufy-picture-not-seen',
+  'repair-restart',
+  'repair-access',
+  'repair-camera',
+  'repair-ignore-home-bit-rate',
+  'repair-small-video-packets',
+  'repair-live-video-passthrough',
+  'repair-hardware-video-encoder',
+  'repair-better',
+  'repair-not-better',
+  'repair-exhausted',
+  'home-silent',
+  'home-picture-good',
+  'home-picture-blurry',
+  'home-picture-blocks',
+  'home-picture-stutter',
+  'home-picture-slow',
+  'home-picture-none',
+  'cellular-picture-seen',
+  'cellular-picture-not-seen',
 ] as const;
 
 export type DiagnosticsUiEvent = (typeof DIAGNOSTICS_UI_EVENTS)[number];
@@ -584,12 +602,8 @@ interface GuidedDiagnosticsStatus {
   partialExportAvailable: boolean;
   affectedDevices?: AffectedDevices;
   issueUrl?: string;
-  /**
-   * The guided encoder attempts of a reproducing live-media capture that named cameras: how many each camera
-   * makes, every live start recorded so far in order, how many picture answers were given, and, in camera order,
-   * whether the reporter saw each camera's own video in the page before its attempts.
-   */
-  liveEncode?: { attempts: number; starts: readonly LiveEncodeStart[]; answers: number; previews: readonly boolean[] };
+  /** Where the guided repair of a reproducing live-media capture that named a camera stands. */
+  guided?: GuidedLive;
 }
 
 function diagnosticsSessionPath(storageRoot: string): string {
@@ -635,47 +649,162 @@ function activeDiagnosticsSession(storageRoot: string, now: number): PersistedDi
   return session && Date.parse(session.expiresAt) > now ? session : undefined;
 }
 
-/** How many live starts of each named camera a guided live-media capture codes with an encoder variant. */
-const LIVE_ENCODE_ATTEMPTS = 6;
-
 /**
- * Counts each live start of a camera that a reproducing live-media capture named, and returns where it falls: the
- * camera's position among the named ones, and the start's index while it is below {@link LIVE_ENCODE_ATTEMPTS}.
- * Counting restarts with each reproduction. Outside one, and for a camera it did not name, it counts nothing.
+ * Places a live start of a camera that a reproducing live-media capture named: its position among the named ones.
+ * Outside a reproduction, and for a camera it did not name, it places nothing.
  */
-export function liveEncodeAttempts(
+export function guidedLiveCameras(
   storageRoot: string,
   now: () => number = Date.now,
-): (serial: string) => { camera: number; variant?: number } | undefined {
-  let reproduction: string | undefined;
-  const starts = new Map<string, number>();
+): (serial: string) => { camera: number } | undefined {
   return (serial) => {
     const session = activeDiagnosticsSession(storageRoot, now());
     const named = session?.affectedDevices;
     const camera = named === undefined || named === 'all' ? -1 : named.indexOf(serial);
-    if (
-      session?.profile !== 'live-media' ||
-      !session.reproductionStartedAt ||
-      session.reproductionEndedAt ||
-      camera < 0
-    ) {
-      return undefined;
-    }
-    if (reproduction !== `${session.supportCaseId}@${session.reproductionStartedAt}`) {
-      reproduction = `${session.supportCaseId}@${session.reproductionStartedAt}`;
-      starts.clear();
-    }
-    const started = starts.get(serial) ?? 0;
-    starts.set(serial, started + 1);
-    return { camera, ...(started < LIVE_ENCODE_ATTEMPTS ? { variant: started } : {}) };
+    return session?.profile === 'live-media' &&
+      session.reproductionStartedAt &&
+      !session.reproductionEndedAt &&
+      camera >= 0
+      ? { camera }
+      : undefined;
   };
 }
 
-/** One live start a reproducing live-media capture recorded, as far as its own records have followed it. */
-interface LiveEncodeStart {
-  camera?: number;
-  variant?: number;
+/**
+ * One HomeKit live start of the named camera, as far as its own records have followed it: the picture size and
+ * rate HomeKit asked for, and how long the first adapted output took to leave, which is the wait a viewer had.
+ */
+interface GuidedLiveStart {
+  width?: number;
+  height?: number;
+  maxBitRate?: number;
+  firstMs?: number;
   state: 'started' | 'streaming' | 'ended';
+}
+
+/** A setting the guided repair may switch on for one try, by the UI event that records the try. */
+const REPAIR_SETTINGS = {
+  'repair-ignore-home-bit-rate': 'ignoreHomeBitRate',
+  'repair-small-video-packets': 'smallVideoPackets',
+  'repair-live-video-passthrough': 'liveVideoPassthrough',
+  'repair-hardware-video-encoder': 'hardwareVideoEncoder',
+} as const;
+
+type RepairSetting = (typeof REPAIR_SETTINGS)[keyof typeof REPAIR_SETTINGS];
+
+/** The longest first output a mains camera takes; one slower than this is a camera waking from sleep. */
+const CAMERA_WAKE_MS = 5000;
+
+/** The most settings one guided repair tries before it hands over to the report. */
+const MAX_REPAIR_SETTINGS = 2;
+
+/**
+ * Where the guided repair of one camera stands, read from what the capture recorded and nothing else, so a page
+ * that was reloaded or left for another app resumes on the step the reporter really reached.
+ *
+ * `symptom` is the last picture the reporter chose, `tried` every setting switched on for a try in order,
+ * `applied` the one still on, and `measure` the last HomeKit start of the camera.
+ */
+export interface GuidedLive {
+  step:
+    | 'preview'
+    | 'eufy'
+    | 'repair-restart'
+    | 'repair-access'
+    | 'camera-advice'
+    | 'eufy-support'
+    | 'home'
+    | 'home-silent'
+    | 'home-answer'
+    | 'repair-setting'
+    | 'repair-wait'
+    | 'repair-answer'
+    | 'cellular'
+    | 'cellular-answer'
+    | 'success'
+    | 'kept'
+    | 'slow'
+    | 'network'
+    | 'report';
+  symptom?: string;
+  tried: RepairSetting[];
+  applied?: RepairSetting;
+  measure?: GuidedLiveStart;
+}
+
+/** Folds a capture's UI events and HomeKit starts, in the order they happened, into the step its repair reached. */
+export function guidedLive(entries: readonly (DiagnosticsUiEvent | GuidedLiveStart)[]): GuidedLive {
+  const state: GuidedLive = { step: 'preview', tried: [] };
+  const repairs = new Set<string>();
+  for (const entry of entries) {
+    if (typeof entry !== 'string') {
+      state.measure = entry;
+      const answering = {
+        home: 'home-answer',
+        'home-silent': 'home-answer',
+        'repair-wait': 'repair-answer',
+        cellular: 'cellular-answer',
+      } as const;
+      state.step = answering[state.step as keyof typeof answering] ?? state.step;
+      continue;
+    }
+    if (entry in REPAIR_SETTINGS) {
+      state.applied = REPAIR_SETTINGS[entry as keyof typeof REPAIR_SETTINGS];
+      state.tried.push(state.applied);
+      state.step = 'repair-wait';
+      continue;
+    }
+    if (entry.startsWith('home-picture-') && entry !== 'home-picture-good' && entry !== 'home-picture-none') {
+      state.symptom = entry.slice('home-picture-'.length);
+      state.step =
+        state.symptom === 'slow' && (state.measure?.firstMs ?? 0) >= CAMERA_WAKE_MS ? 'slow' : 'repair-setting';
+      continue;
+    }
+    switch (entry) {
+      case 'live-preview-seen':
+        state.step = 'home';
+        break;
+      case 'live-preview-not-seen':
+        state.step = 'eufy';
+        break;
+      case 'eufy-picture-seen':
+        state.step = !repairs.has('restart') ? 'repair-restart' : !repairs.has('access') ? 'repair-access' : 'report';
+        break;
+      case 'eufy-picture-not-seen':
+        state.step = repairs.has('camera') ? 'eufy-support' : 'camera-advice';
+        break;
+      case 'repair-restart':
+      case 'repair-access':
+      case 'repair-camera':
+        repairs.add(entry.slice('repair-'.length));
+        state.step = 'preview';
+        break;
+      case 'home-silent':
+        state.step = state.step === 'home-silent' ? 'report' : 'home-silent';
+        break;
+      case 'home-picture-good':
+        state.step = 'success';
+        break;
+      case 'home-picture-none':
+        state.step = state.measure?.firstMs === undefined ? 'report' : 'cellular';
+        break;
+      case 'repair-better':
+        state.step = 'kept';
+        break;
+      case 'repair-not-better':
+        state.applied = undefined;
+        state.step = state.tried.length >= MAX_REPAIR_SETTINGS ? 'report' : 'repair-setting';
+        break;
+      case 'cellular-picture-seen':
+        state.step = 'network';
+        break;
+      case 'repair-exhausted':
+      case 'cellular-picture-not-seen':
+        state.step = 'report';
+        break;
+    }
+  }
+  return state;
 }
 
 /**
@@ -1577,30 +1706,30 @@ export class GuidedDiagnostics {
       ...(session.affectedDevices === undefined ? {} : { affectedDevices: session.affectedDevices }),
       issueUrl: bugReportUrl(session, missingEvidence, readHostEnvironment(this.storageRoot)),
       ...(status === 'reproducing' && session.profile === 'live-media' && Array.isArray(session.affectedDevices)
-        ? { liveEncode: await this.liveEncode(session) }
+        ? { guided: await this.guided(session) }
         : {}),
     };
   }
 
-  /** What {@link liveEncodeAttempts} was followed through so far, for one reproduction of one capture. */
-  private liveEncodeScan?: {
+  /** The named camera's HomeKit starts followed so far, with when each happened, for one reproduction of one capture. */
+  private guidedScan?: {
     reproduction: string;
     offset: number;
-    starts: LiveEncodeStart[];
-    byAccessory: Map<unknown, LiveEncodeStart>;
+    starts: { at: number; start: GuidedLiveStart }[];
+    byAccessory: Map<unknown, { at: number; start: GuidedLiveStart }>;
   };
 
   /**
-   * Follows the live starts a reproducing live-media capture recorded, reading only what the current plugin log
-   * gained since the last read. The starts are kept across a rotation; a process that restarts after one follows
-   * only what the new file holds.
+   * Where the guided repair of a reproducing live-media capture stands: its UI events and the named camera's
+   * HomeKit starts, merged in time. The starts are read from what the current plugin log gained since the last
+   * read, and kept across a rotation; a process that restarts after one follows only what the new file holds.
    */
-  private async liveEncode(session: PersistedDiagnosticsSession): Promise<GuidedDiagnosticsStatus['liveEncode']> {
+  private async guided(session: PersistedDiagnosticsSession): Promise<GuidedLive> {
     const reproduction = `${session.supportCaseId}@${session.reproductionStartedAt}`;
-    if (this.liveEncodeScan?.reproduction !== reproduction) {
-      this.liveEncodeScan = { reproduction, offset: 0, starts: [], byAccessory: new Map() };
+    if (this.guidedScan?.reproduction !== reproduction) {
+      this.guidedScan = { reproduction, offset: 0, starts: [], byAccessory: new Map() };
     }
-    const scan = this.liveEncodeScan;
+    const scan = this.guidedScan;
     const startedAt = Date.parse(session.reproductionStartedAt!);
     try {
       const file = await open(join(this.storageRoot, LOG_DIRECTORY, LOG_FILE), 'r');
@@ -1618,20 +1747,30 @@ export class GuidedDiagnostics {
           } catch {
             continue;
           }
-          if (record.adapter !== 'camera.streaming' || !(Date.parse(String(record.timestamp)) >= startedAt)) continue;
+          const at = Date.parse(String(record.timestamp));
+          if (record.adapter !== 'camera.streaming' || !(at >= startedAt)) continue;
           const known = scan.byAccessory.get(record.accessory);
-          if (record.event === 'live-video-selected' && record.operation === 'start') {
-            const start: LiveEncodeStart = {
-              ...(typeof record.camera === 'number' ? { camera: record.camera } : {}),
-              ...(typeof record.variant === 'number' ? { variant: record.variant } : {}),
-              state: 'started',
+          if (
+            record.event === 'live-video-selected' &&
+            record.operation === 'start' &&
+            typeof record.camera === 'number'
+          ) {
+            const followed = {
+              at,
+              start: {
+                ...(typeof record.width === 'number' ? { width: record.width } : {}),
+                ...(typeof record.height === 'number' ? { height: record.height } : {}),
+                ...(typeof record.maxBitRate === 'number' ? { maxBitRate: record.maxBitRate } : {}),
+                state: 'started' as const,
+              },
             };
-            scan.starts.push(start);
-            scan.byAccessory.set(record.accessory, start);
-          } else if (record.event === 'live-session-streaming' && known?.state === 'started') {
-            known.state = 'streaming';
+            scan.starts.push(followed);
+            scan.byAccessory.set(record.accessory, followed);
+          } else if (record.event === 'live-session-streaming' && known?.start.state === 'started') {
+            known.start.state = 'streaming';
+            known.start.firstMs = Math.max(0, at - known.at);
           } else if (record.event === 'live-session-released' && known) {
-            known.state = 'ended';
+            known.start.state = 'ended';
           }
         }
       } finally {
@@ -1640,10 +1779,18 @@ export class GuidedDiagnostics {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
-    const events = (await this.readUiEvents(session)).match(/"event":"live-(?:picture|preview)-[a-z-]+"/g) ?? [];
-    const answers = events.filter((event) => event.includes('picture')).length;
-    const previews = events.filter((event) => event.includes('preview')).map((event) => !event.includes('not-seen'));
-    return { attempts: LIVE_ENCODE_ATTEMPTS, starts: scan.starts, answers, previews };
+    const events = (await this.readUiEvents(session))
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { timestamp: string; event: DiagnosticsUiEvent })
+      .map(({ timestamp, event }) => ({
+        at: Date.parse(timestamp),
+        entry: event as DiagnosticsUiEvent | GuidedLiveStart,
+      }));
+    const timeline = [...events, ...scan.starts.map(({ at, start }) => ({ at, entry: start }))].sort(
+      (a, b) => a.at - b.at,
+    );
+    return guidedLive(timeline.map(({ entry }) => entry));
   }
 
   /**
@@ -3047,8 +3194,6 @@ interface AdaptationTrace {
   cause?: string;
   /** The encoder a live video process codes with. */
   encoder?: string;
-  /** The guided capture attempt whose encoder arguments it codes with. */
-  variant?: number;
   code?: number;
   signal?: string;
   /**
@@ -3167,7 +3312,6 @@ function sanitizeAdaptationNotice(value: Record<string, unknown>, level: string)
   const sourceHeight = nonNegativeInteger(value.sourceHeight);
   const cause = allowlistedLabel(value.cause, ADAPTATION_CAUSES);
   const encoder = allowlistedLabel(value.encoder, LIVE_VIDEO_ENCODERS);
-  const variant = boundedInteger(value.variant, LIVE_ENCODE_ATTEMPTS - 1);
   const source = allowlistedLabel(value.source, LIVE_VIDEO_SOURCES);
   return {
     scope: 'ffmpeg',
@@ -3176,7 +3320,6 @@ function sanitizeAdaptationNotice(value: Record<string, unknown>, level: string)
     event: value.event,
     ...(cause === undefined ? {} : { cause }),
     ...(encoder === undefined ? {} : { encoder }),
-    ...(variant === undefined ? {} : { variant }),
     ...(source === undefined ? {} : { source }),
     ...(sourceWidth === undefined || sourceHeight === undefined ? {} : { sourceWidth, sourceHeight }),
     ...(code === undefined ? {} : { code }),
@@ -3331,7 +3474,6 @@ function sanitizeLiveVideoSelection(value: Record<string, unknown>): Record<stri
   const maxBitRate = boundedInteger(value.maxBitRate, MAX_LIVE_VIDEO_BIT_RATE, 0);
   const addressVersion = allowlistedLabel(value.addressVersion, HOMEKIT_LIVE_ADDRESS_VERSIONS);
   const camera = boundedInteger(value.camera, MAX_ACCESSORY_ALIASES);
-  const variant = boundedInteger(value.variant, LIVE_ENCODE_ATTEMPTS - 1);
   if (
     !operation ||
     !profile ||
@@ -3358,7 +3500,6 @@ function sanitizeLiveVideoSelection(value: Record<string, unknown>): Record<stri
     ...(maxBitRate === undefined ? {} : { maxBitRate }),
     addressVersion,
     ...(camera === undefined ? {} : { camera }),
-    ...(variant === undefined ? {} : { variant }),
     ...(alias === undefined ? {} : { accessory: alias }),
   };
 }
