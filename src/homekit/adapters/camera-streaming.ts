@@ -1488,7 +1488,7 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
       'start',
       video,
       session.addressVersion,
-      guided && { ...guided, local: onHostSubnet(session.targetAddress) },
+      guided && { ...guided, ...onHostSubnet(session.targetAddress) },
     );
     this.watchForOutcome(request.sessionID);
     const source = this.binding.source;
@@ -1563,7 +1563,7 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
     operation: 'start' | 'reconfigure',
     video: NegotiatedLiveVideo,
     addressVersion: 'ipv4' | 'ipv6',
-    guided?: GuidedLiveCamera & { local: boolean },
+    guided?: GuidedLiveCamera & { local?: boolean },
   ): void {
     this.binding.reportSelection?.({
       ...guided,
@@ -1928,13 +1928,21 @@ class RecordingCameraDelegate implements CameraRecordingDelegate {
   }
 }
 
-/** Whether `address` lies inside the subnet of one of this host's network interfaces. */
-function onHostSubnet(address: string): boolean {
+/**
+ * Whether `address` lies inside the subnet of one of this host's network interfaces. An IPv6 address outside them is
+ * only stated as outside when the host has a global or unique local IPv6 address to compare it with.
+ */
+function onHostSubnet(address: string): { local?: boolean } {
   const subnets = new BlockList();
+  let routable = false;
   for (const own of Object.values(networkInterfaces()).flat()) {
     const [network, prefix] = own?.cidr?.split('/') ?? [];
-    if (network) subnets.addSubnet(network, Number(prefix), own!.family === 'IPv6' ? 'ipv6' : 'ipv4');
+    if (!network) continue;
+    subnets.addSubnet(network, Number(prefix), own!.family === 'IPv6' ? 'ipv6' : 'ipv4');
+    routable ||= own!.family === 'IPv6' && !own!.internal && !network.startsWith('fe80');
   }
   const bare = address.split('%')[0];
-  return subnets.check(bare, isIPv6(bare) ? 'ipv6' : 'ipv4');
+  const ipv6 = isIPv6(bare);
+  if (subnets.check(bare, ipv6 ? 'ipv6' : 'ipv4')) return { local: true };
+  return !ipv6 || routable ? { local: false } : {};
 }

@@ -358,9 +358,9 @@
   "guideRepairAnswer": "Open {camera} in the Home app again. Compared to before, the picture is:",
   "guideBetter": "Better",
   "guideNotBetter": "The same or worse",
-  "guideCellular": "Turn Wi-Fi off on your phone, open {camera} in the Home app on mobile data, then turn Wi-Fi back on and come back here: this page does not open without Wi-Fi.",
+  "guideCellular": "The video left for the Home app but did not show. Turn Wi-Fi off on your phone, open {camera} in the Home app on mobile data, then turn Wi-Fi back on and come back here: this page does not open without Wi-Fi.",
   "guideCellularSeen": "I saw it on mobile data",
-  "guideCellularNotSeen": "I tried, nothing showed",
+  "guideCellularNotSeen": "Still no picture",
   "guideSuccess": "{camera} works in the Home app. Nothing to report.",
   "guideKept": "The setting stays: {camera} works better with it.",
   "guideSlow": "{camera} wakes up before it sends video, so a few seconds of wait is normal.",
@@ -368,7 +368,9 @@
   "guideReportAction": "Get the report",
   "deviceDiagnose": "Not working?",
   "guideIntermittent": "It comes back now and then",
-  "guideRemoteOnly": "It fails only away from home",
-  "guideRemote": "Away from home, the Home app plays {camera} through your Home hub (Apple TV or HomePod), so that hub must be on the same network as Homebridge. In the Home app, check Home Settings > Home Hubs & Bridges.",
+  "guideSymptomAway": "It works at home, not away",
+  "guideCellularAway": "To check, turn Wi-Fi off on your phone, open {camera} in the Home app on mobile data, then turn Wi-Fi back on and come back here: this page does not open without Wi-Fi.",
+  "guideTestAgain": "Test again",
+  "guideRemote": "Away from home, the Home app goes through your Apple TV or HomePod. It must be connected to the same internet router as Homebridge. To check: in the Home app, tap ⋯ › Home Settings › Home Hubs & Bridges. If none is listed, video away from home cannot work. Once fixed, come back here and test again.",
   "guideMeasureRemote": "The Home app asked for the video from outside the network of Homebridge."
 }

@@ -436,21 +436,17 @@ const GUIDE_STEPS = {
   'repair-setting': { phase: 2, text: 'guideRepairSetting' },
   'repair-wait': { phase: 2, text: 'guideHome', wait: 'guideWaitHome' },
   'repair-answer': { phase: 2, text: 'guideRepairAnswer' },
-  cellular: { phase: 2, text: 'guideCellular', wait: 'guideWaitHome', choices: [GUIDE_CELLULAR[1]] },
+  cellular: { phase: 2, text: 'guideCellular', wait: 'guideWaitHome', choices: GUIDE_CELLULAR },
   'cellular-answer': { phase: 2, text: 'guideCellular', choices: GUIDE_CELLULAR },
   success: {
     phase: 3,
     text: 'guideSuccess',
-    choices: [
-      ...GUIDE_CLOSE,
-      ['guideIntermittent', () => guideIntermittent(), true],
-      ['guideRemoteOnly', 'remote-only', true],
-    ],
+    choices: [...GUIDE_CLOSE, ['guideIntermittent', () => guideIntermittent(), true]],
   },
   remote: {
-    phase: 3,
+    phase: 2,
     text: 'guideRemote',
-    choices: [...GUIDE_CLOSE, ['guideReportAction', () => finishDiagnosticsCapture(), true]],
+    choices: [['guideTestAgain', 'home-picture-away'], ['guideReportAction', () => finishDiagnosticsCapture(), true]],
   },
   kept: { phase: 3, text: 'guideKept', choices: GUIDE_CLOSE },
   slow: { phase: 3, text: 'guideSlow', choices: GUIDE_CLOSE },
@@ -646,15 +642,19 @@ function renderGuide(state) {
       choices: [['guideBetter', 'repair-better'], ['guideNotBetter', () => guideRestart(reverted), true]],
     };
   }
+  if (guided.symptom === 'away' && view.text === 'guideCellular') view = { ...view, text: 'guideCellularAway' };
   if (view.symptoms) {
     view = {
       ...view,
-      choices: GUIDE_SYMPTOMS.map((symptom) => [
-        `guideSymptom${symptom[0].toUpperCase()}${symptom.slice(1)}`,
-        `home-picture-${symptom}`,
-        false,
-        `guide-symptom guide-symptom-${symptom}`,
-      ]),
+      choices: [
+        ...GUIDE_SYMPTOMS.map((symptom) => [
+          `guideSymptom${symptom[0].toUpperCase()}${symptom.slice(1)}`,
+          `home-picture-${symptom}`,
+          false,
+          `guide-symptom guide-symptom-${symptom}`,
+        ]),
+        ['guideSymptomAway', 'home-picture-away', true],
+      ],
     };
   }
   guidePhases.dataset.phase = String(view.phase ?? 1);

@@ -358,9 +358,9 @@
   "guideRepairAnswer": "Ouvrez à nouveau {camera} dans Maison. Par rapport à avant, l’image est :",
   "guideBetter": "Mieux",
   "guideNotBetter": "Pareil ou moins bien",
-  "guideCellular": "Coupez le Wi-Fi du téléphone, ouvrez {camera} dans Maison en 4G ou 5G, puis remettez le Wi-Fi et revenez ici : cette page ne s’ouvre pas sans Wi-Fi.",
+  "guideCellular": "La vidéo est partie vers Maison mais ne s’est pas affichée. Coupez le Wi-Fi du téléphone, ouvrez {camera} dans Maison en 4G ou 5G, puis remettez le Wi-Fi et revenez ici : cette page ne s’ouvre pas sans Wi-Fi.",
   "guideCellularSeen": "Je l’ai vue en 4G ou 5G",
-  "guideCellularNotSeen": "J’ai essayé, rien ne s’affiche",
+  "guideCellularNotSeen": "Toujours pas d’image",
   "guideSuccess": "{camera} fonctionne dans Maison. Rien à signaler.",
   "guideKept": "Le réglage reste : {camera} fonctionne mieux avec.",
   "guideSlow": "{camera} se réveille avant d’envoyer la vidéo : quelques secondes d’attente sont normales.",
@@ -368,7 +368,9 @@
   "guideReportAction": "Récupérer le rapport",
   "deviceDiagnose": "Ça ne marche pas ?",
   "guideIntermittent": "Ça revient de temps en temps",
-  "guideRemoteOnly": "Ça ne marche pas hors de chez moi",
-  "guideRemote": "Hors de chez vous, Maison lit {camera} par votre concentrateur (Apple TV ou HomePod) : il doit être sur le même réseau que Homebridge. Dans Maison, vérifiez Réglages de la maison > Concentrateurs et ponts.",
+  "guideSymptomAway": "Elle marche chez moi, pas à l’extérieur",
+  "guideCellularAway": "Pour le vérifier, coupez le Wi-Fi du téléphone, ouvrez {camera} dans Maison en 4G ou 5G, puis remettez le Wi-Fi et revenez ici : cette page ne s’ouvre pas sans Wi-Fi.",
+  "guideTestAgain": "Refaire le test",
+  "guideRemote": "Hors de chez vous, Maison passe par votre Apple TV ou HomePod. Il doit être branché sur la même box internet que Homebridge. Pour le voir : dans Maison, touchez ⋯ › Réglages de la maison › Concentrateurs. S’il n’y en a aucun, la vidéo hors de chez vous ne peut pas marcher. Une fois corrigé, revenez ici et refaites le test.",
   "guideMeasureRemote": "Maison a demandé la vidéo depuis un autre réseau que celui de Homebridge."
 }
