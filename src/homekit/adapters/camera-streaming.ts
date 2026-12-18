@@ -445,6 +445,10 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
         prebufferLengthMs,
         enablement: binding.enablement,
         reportRecording: recordingReporter(context),
+        learnVideo: (init) => {
+          const video = initVideo(init);
+          if (video) rememberVideo(context.accessory, video);
+        },
         reportAdmission: cameraCondition(context, CAMERA_RECORDING_REFUSED_CONDITION, 'recordFragments'),
       }
     : undefined;
@@ -625,6 +629,25 @@ function rememberVideo(accessory: PlatformAccessory, { codec, width, height }: L
   if (width > 0 && height > 0) {
     ((accessory.context ??= {}) as LearnedVideoContext).homebridgeEufyVideo = { codec, width, height };
   }
+}
+
+/**
+ * The codec and picture size an fMP4 initialization segment's video sample entry states: its width and height
+ * sit 24 bytes into the entry's payload. Read from `moov` on, since `ftyp` can name a codec as a brand.
+ */
+export function initVideo(init: Buffer): LiveVideoConfig | undefined {
+  const moov = init.indexOf('moov');
+  for (const [type, codec] of [
+    ['hvc1', 'h265'],
+    ['hev1', 'h265'],
+    ['avc1', 'h264'],
+  ] as const) {
+    const at = moov < 0 ? -1 : init.indexOf(type, moov);
+    if (at >= 0 && at + 32 <= init.length) {
+      return { codec, width: init.readUInt16BE(at + 28), height: init.readUInt16BE(at + 30) };
+    }
+  }
+  return undefined;
 }
 
 /** Apple's highest bitrate for a picture height, in kbps. */
@@ -1830,6 +1853,7 @@ interface RecordingCameraBinding {
   readonly prebufferLengthMs: () => number;
   readonly enablement: () => boolean | undefined;
   readonly reportRecording: (outcome: RecordingOutcome) => void;
+  readonly learnVideo: (init: Buffer) => void;
   /** Reports `disabled` when a recording was refused before any transport was opened. */
   readonly reportAdmission: (refusal?: 'disabled') => void;
 }
@@ -1912,6 +1936,7 @@ class RecordingCameraDelegate implements CameraRecordingDelegate {
     }
     const recording = binding.media.record(binding.source, this.negotiated(binding, configuration), {
       onOutcome: (outcome) => binding.reportRecording(outcome),
+      onInit: binding.learnVideo,
     });
     this.streams.set(streamId, recording);
     const abort = (): void => this.closeRecordingStream(streamId);

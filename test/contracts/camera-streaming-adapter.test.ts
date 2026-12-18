@@ -66,7 +66,7 @@ import type {
   RecordingOutcome,
 } from '../../src/media/contracts.js';
 import type { DeviceMemberEvidence } from '../../src/device/member-evidence.js';
-import { CAMERA_STREAMING_ADAPTER, modernCamera } from '../../src/homekit/adapters/camera-streaming.js';
+import { CAMERA_STREAMING_ADAPTER, initVideo, modernCamera } from '../../src/homekit/adapters/camera-streaming.js';
 import { DOORBELL_ADAPTER } from '../../src/homekit/adapters/doorbell.js';
 import { MOTION_ADAPTER } from '../../src/homekit/adapters/motion.js';
 import { SnapshotAcquisition, type LastSuccessfulImages } from '../../src/media/snapshot.js';
@@ -5079,5 +5079,32 @@ describe('HKSV3 camera form', () => {
       }
     };
     expect(build({ hap: { ...MODERN_HAP, CameraController: Refusing } })).toBeUndefined();
+  });
+
+  it('reads the codec and size from the sample entry in moov, never from an ftyp brand', () => {
+    const box = (type: string, payload: Buffer) => {
+      const header = Buffer.alloc(8);
+      header.writeUInt32BE(payload.length + 8);
+      header.write(type, 4, 'ascii');
+      return Buffer.concat([header, payload]);
+    };
+    const entry = (type: string, width: number, height: number) => {
+      const head = Buffer.alloc(78);
+      head.writeUInt16BE(width, 24);
+      head.writeUInt16BE(height, 26);
+      return box('moov', box(type, head));
+    };
+    const ftyp = box('ftyp', Buffer.from('iso5avc1'));
+    expect(initVideo(Buffer.concat([ftyp, entry('hvc1', 2560, 1440)]))).toEqual({
+      codec: 'h265',
+      width: 2560,
+      height: 1440,
+    });
+    expect(initVideo(Buffer.concat([ftyp, entry('avc1', 1920, 1080)]))).toEqual({
+      codec: 'h264',
+      width: 1920,
+      height: 1080,
+    });
+    expect(initVideo(ftyp)).toBeUndefined();
   });
 });
