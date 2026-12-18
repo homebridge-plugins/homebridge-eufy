@@ -31,8 +31,6 @@ describe('the owner account mark on a device snapshot', () => {
     const manifest = (snapshotWith({}) as { devices: never[] }).devices[0];
     const discover = (memberType: number) =>
       discoverCompleteDeviceRegistry({
-        on: () => undefined,
-        off: () => undefined,
         getDevices: async () => [{ sn: 'SYNTHETIC0000MAN1', memberType }],
         getDevice: async () => ({ describe: () => manifest }),
       });

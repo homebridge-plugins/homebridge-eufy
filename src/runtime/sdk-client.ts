@@ -48,6 +48,9 @@ export interface RuntimeClientStores {
 
 export type SdkLogger = Partial<PlatformLogger>;
 
+/** How long discovery waits on realtime startup, which can stall without settling; startup continues in the background. */
+const REALTIME_WAIT_MS = 60_000;
+
 export type SdkClientFactory = (config: EufyConfig, stores?: RuntimeClientStores, logger?: SdkLogger) => SdkClient;
 
 /** Long-lived SDK adapter that can only start from a locally accepted persisted session. */
@@ -285,7 +288,7 @@ export class PersistedSdkClient implements SdkClient {
   }
 
   private async realtimeReady(client: EufyMega): Promise<boolean> {
-    const readiness = await client.waitForRealtime();
+    const readiness = await client.waitForRealtime({ timeoutMs: REALTIME_WAIT_MS });
     reportRealtimeReadiness(this.logger, readiness);
     return realtimeSettled(readiness);
   }

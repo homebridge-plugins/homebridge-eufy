@@ -14,8 +14,6 @@ interface DiscoveryDevice {
 
 /** The observation-only SDK surface a complete inventory pass is permitted to reach. */
 export interface DiscoveryClient<T extends DiscoveryDevice = DiscoveryDevice> {
-  on(event: 'error', listener: (error: Error) => void): unknown;
-  off(event: 'error', listener: (error: Error) => void): unknown;
   getDevices(): Promise<readonly { sn: string; memberType?: number; houseId?: string }[]>;
   getDevice(serial: string): Promise<T>;
 }
@@ -196,32 +194,22 @@ export function parseCompleteDeviceSnapshot(value: unknown): CompleteDeviceSnaps
 export async function discoverCompleteDeviceRegistry<T extends DiscoveryDevice>(
   client: DiscoveryClient<T>,
 ): Promise<CompleteDeviceDiscovery<T>> {
-  const errors: Error[] = [];
-  const onError = (error: Error) => errors.push(error);
-  client.on('error', onError);
-  try {
-    const devices = await client.getDevices();
-    const registry = new Map<string, T>();
-    const manifests: DeviceManifest[] = [];
-    for (const device of devices) {
-      const resolved = await client.getDevice(device.sn);
-      registry.set(device.sn, resolved);
-      manifests.push(resolved.describe());
-    }
-    if (errors.length > 0) {
-      throw new Error('SDK reported an incomplete device discovery');
-    }
-    return {
-      registry,
-      snapshot: createCompleteDeviceSnapshot(
-        manifests,
-        devices.some((device) => device.memberType === 2),
-      ),
-      houseIds: new Map(devices.map((device) => [device.sn, device.houseId])),
-    };
-  } finally {
-    client.off('error', onError);
+  const devices = await client.getDevices();
+  const registry = new Map<string, T>();
+  const manifests: DeviceManifest[] = [];
+  for (const device of devices) {
+    const resolved = await client.getDevice(device.sn);
+    registry.set(device.sn, resolved);
+    manifests.push(resolved.describe());
   }
+  return {
+    registry,
+    snapshot: createCompleteDeviceSnapshot(
+      manifests,
+      devices.some((device) => device.memberType === 2),
+    ),
+    houseIds: new Map(devices.map((device) => [device.sn, device.houseId])),
+  };
 }
 
 /**
