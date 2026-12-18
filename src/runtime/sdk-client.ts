@@ -228,7 +228,8 @@ export class PersistedSdkClient implements SdkClient {
 
   /**
    * Arms the house `serial` is in, and rejects only where that station's own write failed: every other station
-   * of the house reports its mode on its own `armingModeChanged`.
+   * of the house reports its mode on its own `armingModeChanged`. A device the device list places in no house
+   * is written its own guard mode instead, by the integer its `arming.mode` read labels with `mode`.
    */
   async setHouseMode(serial: string, mode: ArmingMode): Promise<void> {
     if (!this.client) {
@@ -238,7 +239,14 @@ export class PersistedSdkClient implements SdkClient {
       ? this.houseIds.get(serial)
       : (await this.client.getDevices()).find((device) => device.sn === serial)?.houseId;
     if (!houseId) {
-      throw new Error('the device list places this device in no house');
+      const device = this.registry.get(serial);
+      const labels = device && indexDeviceEvidence(device.describe()).members.get('arming.mode.read')?.labels;
+      const wire = Object.keys(labels ?? {}).find((value) => labels?.[value] === mode);
+      const arming = device?.arming?.();
+      if (!arming || wire === undefined) {
+        throw new Error('this device is in no house and reports no guard mode to write');
+      }
+      return arming.setMode(Number(wire));
     }
     const own = (await this.client.setHouseMode(houseId, mode)).find((result) => result.sn === serial);
     if (own?.result === 'failed') {

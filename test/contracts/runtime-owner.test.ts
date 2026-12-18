@@ -762,6 +762,55 @@ describe('persisted runtime owner', () => {
     expect(getDevices).toHaveBeenCalledOnce();
   });
 
+  /** A device the device list places in no house is armed on its own guard mode, by the integer it reads. */
+  it('writes the station its own mode where it is in no house', async () => {
+    const { persistence } = await activeRuntime();
+    const active = await persistence.active();
+    const setMode = vi.fn(async () => undefined);
+    const setHouseMode = vi.fn();
+    const arming = {
+      capability: 'arming',
+      accessor: 'arming',
+      reads: [
+        {
+          accessor: 'mode',
+          property: 'armingMode',
+          type: 'enum',
+          writable: true,
+          labels: { '0': 'away', '1': 'home', '63': 'disarmed' },
+        },
+      ],
+      actions: [],
+      undescribedActions: [],
+      events: [],
+    };
+    const device = {
+      describe: () => ({ ...manifest('synthetic-shared'), details: [arming] }),
+      arming: () => ({ setMode }),
+    } as unknown as Device;
+    const client = {
+      loggedIn: true,
+      login: vi.fn(async () => ({ status: 'ok' as const, raw: { restored: true } })),
+      waitForRealtime: vi.fn(async () => realtimeReady()),
+      on: vi.fn(),
+      off: vi.fn(),
+      getDevices: vi.fn(async () => [{ sn: 'synthetic-shared' }]),
+      getDevice: vi.fn(async () => device),
+      setHouseMode,
+      disconnect: vi.fn(async () => undefined),
+    } as unknown as EufyMega;
+    const runtime = new PersistedSdkClient(
+      parseConfig({ platform: 'HomebridgeEufy', username: 'runtime@example.invalid', password: 'persisted-password' }),
+      active!,
+      client,
+    );
+    await runtime.start();
+
+    await runtime.setHouseMode('synthetic-shared', ArmingMode.disarmed);
+    expect(setMode).toHaveBeenCalledExactlyOnceWith(63);
+    expect(setHouseMode).not.toHaveBeenCalled();
+  });
+
   it('degrades when every wired station fails to start', async () => {
     const { persistence } = await activeRuntime();
     const active = await persistence.active();
