@@ -2213,8 +2213,9 @@ describe('guided diagnostics issue handoff', () => {
    * Neither the reporter nor a reader can tell them apart without the fleet: an investigation was spent twice
    * over on a device the plugin does not fully support, which its reporter found by chance in the interface.
    * Each entry carries the alias every other record about that accessory carries, so a failing session is
-   * attributable to what the device actually is — and `attached` is what decides what a media failure means,
-   * because a camera behind a HomeBase reaches its media over that base and a standalone one does not.
+   * attributable to what the device actually is — and `station`, the base's alias, is what decides what a media
+   * failure means, because a camera behind a HomeBase reaches its media over that base and a standalone one does
+   * not. The plugin and SDK that wrote the fleet, and when, travel with it, so a fleet left by an older build reads as one.
    *
    * The entries are narrowed one by one: an entry that does not carry a support-case alias names a device
    * rather than standing for one, so it is dropped while its siblings are kept.
@@ -2223,19 +2224,25 @@ describe('guided diagnostics issue handoff', () => {
     const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-fleet-'));
     const diagnostics = new GuidedDiagnostics(root, () => Date.parse('2026-09-13T08:00:00.000Z'));
     const alias = 'accessory-1a3abd19-1355-416e-a698-ed95767be1cb';
+    const base = 'accessory-2b4bce2a-2466-427f-b7a9-fe06878cf2dc';
 
     try {
-      recordFleet(root, [
-        {
-          accessory: alias,
-          model: 'T8410',
-          firmware: '1.2.3.4',
-          represented: true,
-          attached: false,
-          services: ['camera.streaming'],
-        },
-        { accessory: 'T8410P0000000000', model: 'T8410', represented: true, attached: true, services: [] },
-      ]);
+      recordFleet(
+        root,
+        [
+          {
+            accessory: alias,
+            model: 'T8410',
+            firmware: '1.2.3.4',
+            represented: true,
+            station: base,
+            services: ['camera.streaming'],
+          },
+          { accessory: 'T8410P0000000000', model: 'T8410', represented: true, services: [] },
+          { accessory: base, model: 'T8410', represented: true, station: 'T8010P0000000000', services: [] },
+        ],
+        Date.parse('2026-09-13T07:59:00.000Z'),
+      );
       await diagnostics.authorize('live-media', 'now');
       await diagnostics.startReproduction();
       await diagnostics.endReproduction();
@@ -2248,23 +2255,33 @@ describe('guided diagnostics issue handoff', () => {
         status: 'included',
         fields: [
           { field: 'version', privacyClass: 'operational' },
+          { field: 'plugin', privacyClass: 'operational' },
+          { field: 'sdk', privacyClass: 'operational' },
+          { field: 'recordedAt', privacyClass: 'operational' },
           { field: 'devices', privacyClass: 'pseudonymous' },
         ],
       });
+      const written = JSON.parse(readFileSync(join(root, 'diagnostics', 'fleet.json'), 'utf8')) as Record<
+        string,
+        unknown
+      >;
       expect(
         record?.bytes,
-        'an entry naming a device rather than standing for one is dropped, and its siblings are kept',
+        'an entry naming a device, as itself or as its station, is dropped, and its siblings are kept',
       ).toBe(
         Buffer.byteLength(
           `${JSON.stringify({
-            version: 1,
+            version: 2,
+            plugin: written.plugin,
+            sdk: written.sdk,
+            recordedAt: '2026-09-13T07:59:00.000Z',
             devices: [
               {
                 accessory: alias,
                 model: 'T8410',
                 firmware: '1.2.3.4',
                 represented: true,
-                attached: false,
+                station: base,
                 services: ['camera.streaming'],
               },
             ],
@@ -2276,12 +2293,20 @@ describe('guided diagnostics issue handoff', () => {
     }
   });
 
-  /** An archive from a host that published no inventory declares no fleet, rather than an empty one. */
-  it('declares no fleet where none was recorded', async () => {
+  /**
+   * An archive from a host that published no inventory declares no fleet, rather than an empty one; so does one
+   * holding a fleet that names no build, as an older plugin left it, since it cannot say it is current.
+   */
+  it('declares no fleet where none was recorded, or none this build can date', async () => {
     const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-fleetless-'));
     const diagnostics = new GuidedDiagnostics(root, () => Date.parse('2026-09-13T08:00:00.000Z'));
 
     try {
+      mkdirSync(join(root, 'diagnostics'), { recursive: true });
+      writeFileSync(
+        join(root, 'diagnostics', 'fleet.json'),
+        `${JSON.stringify({ version: 1, devices: [{ accessory: 'accessory-1a3abd19-1355-416e-a698-ed95767be1cb', represented: true, attached: false, services: [] }] })}\n`,
+      );
       await diagnostics.authorize('live-media', 'now');
       await diagnostics.startReproduction();
       await diagnostics.endReproduction();
