@@ -135,6 +135,7 @@ export class HomeKitReconciler {
     private readonly hdLiveVideo = false,
     private readonly liveVideoSettings?: (serial: string) => LiveVideoSettings,
     private readonly guidedDevice?: (serial: string) => GuidedDevice | undefined,
+    private readonly hksv3 = false,
   ) {
     for (const accessory of cachedAccessories) {
       this.accessories.set(accessory.UUID, accessory);
@@ -231,6 +232,7 @@ export class HomeKitReconciler {
           ...(this.mediaBudget ? { mediaBudget: this.mediaBudget } : {}),
           ...(this.stationLiveSessions ? { stationLiveSessions: this.stationLiveSessions } : {}),
           ...(this.hdLiveVideo ? { hdLiveVideo: true } : {}),
+          ...(this.hksv3 ? { hksv3: true } : {}),
           ...(this.liveVideoSettings ? { liveVideoSettings: this.liveVideoSettings(serial) } : {}),
           ...(this.guidedDevice ? { guidedDevice: () => this.guidedDevice!(serial) } : {}),
           audioEnabled: this.entityPreferences[serial]?.audio !== false,

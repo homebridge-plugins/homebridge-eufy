@@ -7,6 +7,8 @@ import type {
   VideoCodec,
 } from '@mega-yfue/eufy-sdk';
 
+import type { TierStream } from '@homebridge/hap-nodejs';
+
 import type { LiveVideoSettings, SnapshotMode } from '../configuration.js';
 
 export type { LiveVideoSettings, SnapshotMode } from '../configuration.js';
@@ -426,6 +428,7 @@ export interface RecordingMediaAdapter {
     negotiated: NegotiatedRecording,
     lifecycle?: RecordingLifecycle,
   ): AdaptedRecording;
+  feed?(source: Required<RecordingMediaSource>, stream: TierStream, signal: AbortSignal): void;
 }
 
 export interface SnapshotMediaSource {
