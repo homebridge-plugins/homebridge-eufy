@@ -906,7 +906,7 @@ interface PersistedFfmpegEnvironment {
  *
  * `station` is what decides what a media failure means, because a camera behind a HomeBase reaches its media
  * over that base and a standalone one does not; it is the base's own alias, so devices sharing a base read as
- * such. The file states the plugin and SDK that wrote it, because it is rewritten only on a complete discovery
+ * such. The file states the plugin and SDK that wrote it, and when, because it is rewritten only on a complete discovery
  * and an archive taken while discovery hangs would otherwise pass an older build's fleet off as the current one. `services` is empty for a device nothing represents, and names
  * what a partially represented one does become — which is the difference between unsupported and incomplete.
  * `firmware` is the version the device reports, a HomeBase's included, because a protocol a station speaks
@@ -924,6 +924,7 @@ interface PersistedFleetEntry {
 interface PersistedFleet {
   readonly plugin: string;
   readonly sdk: string;
+  readonly recordedAt: string;
   readonly devices: readonly PersistedFleetEntry[];
 }
 
@@ -939,13 +940,13 @@ function fleetPath(storageRoot: string): string {
  * cannot be reported as still present. A write that fails is dropped: an archive then declares no fleet, which
  * is honest, whereas failing over a diagnostic file would cost the user their cameras.
  */
-export function recordFleet(storageRoot: string, fleet: readonly PersistedFleetEntry[]): void {
+export function recordFleet(storageRoot: string, fleet: readonly PersistedFleetEntry[], now = Date.now()): void {
   try {
     const path = fleetPath(storageRoot);
     mkdirSync(dirname(path), { mode: 0o700, recursive: true });
     writeFileSync(
       path,
-      `${JSON.stringify({ version: 2, plugin: PLUGIN_VERSION, sdk: SDK_VERSION, devices: fleet })}\n`,
+      `${JSON.stringify({ version: 2, plugin: PLUGIN_VERSION, sdk: SDK_VERSION, recordedAt: new Date(now).toISOString(), devices: fleet })}\n`,
       { mode: 0o600 },
     );
   } catch {}
@@ -961,7 +962,11 @@ function readFleet(storageRoot: string): PersistedFleet | undefined {
     const plugin =
       typeof candidate.plugin === 'string' ? boundedText(candidate.plugin, MAX_HOST_VERSION_LENGTH) : undefined;
     const sdk = typeof candidate.sdk === 'string' ? boundedText(candidate.sdk, MAX_HOST_VERSION_LENGTH) : undefined;
-    if (plugin === undefined || sdk === undefined) {
+    const recordedAt =
+      typeof candidate.recordedAt === 'string' && Number.isFinite(Date.parse(candidate.recordedAt))
+        ? new Date(candidate.recordedAt).toISOString()
+        : undefined;
+    if (plugin === undefined || sdk === undefined || recordedAt === undefined) {
       return undefined;
     }
     const devices = candidate.devices.flatMap((row: unknown) => {
@@ -996,7 +1001,9 @@ function readFleet(storageRoot: string): PersistedFleet | undefined {
         } satisfies PersistedFleetEntry,
       ];
     });
-    return devices.length === 0 ? undefined : { plugin, sdk, devices: devices.slice(0, MAX_ACCESSORY_ALIASES) };
+    return devices.length === 0
+      ? undefined
+      : { plugin, sdk, recordedAt, devices: devices.slice(0, MAX_ACCESSORY_ALIASES) };
   } catch {
     return undefined;
   }
@@ -1492,6 +1499,7 @@ export class GuidedDiagnostics {
                 { field: 'version', privacyClass: 'operational' as const },
                 { field: 'plugin', privacyClass: 'operational' as const },
                 { field: 'sdk', privacyClass: 'operational' as const },
+                { field: 'recordedAt', privacyClass: 'operational' as const },
                 { field: 'devices', privacyClass: 'pseudonymous' as const },
               ],
             },
