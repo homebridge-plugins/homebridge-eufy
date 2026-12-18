@@ -24,6 +24,7 @@ import type {
   PreparedLiveMedia,
   TalkbackFailure,
 } from './contracts.js';
+import { LivePlayout } from './playout.js';
 
 /** How long a deliberately stopped adaptation process is given to exit before it is killed. */
 const PROCESS_STOP_GRACE_MS = 2_000;
@@ -693,6 +694,7 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
     private readonly maxVideoPacketSize = Number.POSITIVE_INFINITY,
     private readonly copyVideo = false,
     private readonly constantQuality = false,
+    private readonly playoutDelayMs = 0,
   ) {}
 
   /**
@@ -817,6 +819,7 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
     let adaptationConfig: LiveVideoConfig | undefined;
     /** How many adaptation replacements the source's own changes have asked this session for. */
     let sourceInputReplacements = 0;
+    const playout = new LivePlayout(this.playoutDelayMs);
     let audioInputCodec: LiveAudioFrame['codec'] | undefined;
     /** An audio adaptation that exited before any output cannot code this source, so none is started again. */
     let audioFailed = false;
@@ -923,6 +926,7 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
       clearTimeout(rtcpDeadline);
       clearTimeout(initialRtcpGrace);
       clearTimeout(videoStartBackstop);
+      playout.stop();
       stopTalkback();
       stopAdaptation(videoProcess);
       stopAdaptation(audioProcess);
@@ -1425,9 +1429,20 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
         }
         videoStartBackstop = setTimeout(() => failVideo('no-video-within-backstop'), SOURCE_START_BACKSTOP_MS);
         videoStartBackstop.unref?.();
-        source.on('video-config', observeVideoConfig);
-        source.on('video', writeVideo);
-        source.on('audio', writeAudio);
+        /** The latest video configuration, held until the next frame so both are applied at the same time. */
+        let announced: LiveVideoConfig | undefined;
+        source.on('video-config', (config) => (announced = config));
+        source.on('video', (frame) => {
+          const config = announced;
+          announced = undefined;
+          playout.pushVideo(frame, () => {
+            if (config) {
+              observeVideoConfig(config);
+            }
+            writeVideo(frame);
+          });
+        });
+        source.on('audio', (frame) => playout.pushAudio(frame, () => writeAudio(frame)));
         source.on('budget', (notice) => {
           if (!stopped) {
             notice.extend();
