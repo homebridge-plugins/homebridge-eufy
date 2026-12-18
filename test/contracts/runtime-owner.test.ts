@@ -694,9 +694,66 @@ describe('persisted runtime owner', () => {
     ]);
     expect(calls.indexOf('login')).toBeLessThan(calls.indexOf('getDevices'));
     expect(calls.indexOf('waitForRealtime')).toBeLessThan(calls.indexOf('getDevices'));
-    expect(waitForRealtime).toHaveBeenCalledWith();
     expect(getDevices).toHaveBeenCalledOnce();
     expect(getDevice).toHaveBeenCalledExactlyOnceWith('synthetic-current');
+  });
+
+  /** A fault the SDK reports while listing devices is not a lost registry: discovery still completes. */
+  it('publishes the registry when the SDK reports a fault during discovery', async () => {
+    const { persistence } = await activeRuntime();
+    const active = await persistence.active();
+    const errorListeners: ((error: Error) => void)[] = [];
+    const client = {
+      loggedIn: true,
+      login: vi.fn(async () => ({ status: 'ok' as const, raw: { restored: true } })),
+      waitForRealtime: vi.fn(async () => realtimeReady()),
+      on: vi.fn((event: string, listener: (error: Error) => void) => {
+        if (event === 'error') errorListeners.push(listener);
+      }),
+      off: vi.fn(),
+      getDevices: vi.fn(async () => {
+        errorListeners.forEach((listener) => listener(new Error('synthetic P2P connect timeout')));
+        return [{ sn: 'synthetic-current' }];
+      }),
+      getDevice: vi.fn(async () => sdkDevice('synthetic-current')),
+    } as unknown as EufyMega;
+    const runtime = new PersistedSdkClient(
+      parseConfig({ platform: 'HomebridgeEufy', username: 'runtime@example.invalid', password: 'persisted-password' }),
+      active!,
+      client,
+    );
+
+    await expect(runtime.start()).resolves.toMatchObject({ state: 'ready', snapshot: snapshot('synthetic-current') });
+  });
+
+  /** A realtime startup that never settles bounds the wait, and discovery proceeds on a degraded runtime. */
+  it('discovers devices when realtime startup never settles', async () => {
+    const { persistence } = await activeRuntime();
+    const active = await persistence.active();
+    const client = {
+      loggedIn: true,
+      login: vi.fn(async () => ({ status: 'ok' as const, raw: { restored: true } })),
+      waitForRealtime: vi.fn(async (options?: { timeoutMs?: number }) =>
+        options?.timeoutMs === undefined
+          ? new Promise<never>(() => undefined)
+          : { ...realtimeReady(), state: 'timed-out' as const },
+      ),
+      on: vi.fn(),
+      off: vi.fn(),
+      getDevices: vi.fn(async () => [{ sn: 'synthetic-current' }]),
+      getDevice: vi.fn(async () => sdkDevice('synthetic-current')),
+    } as unknown as EufyMega;
+    const runtime = new PersistedSdkClient(
+      parseConfig({ platform: 'HomebridgeEufy', username: 'runtime@example.invalid', password: 'persisted-password' }),
+      active!,
+      client,
+    );
+
+    await expect(runtime.start()).resolves.toMatchObject({
+      state: 'degraded',
+      complete: true,
+      snapshot: snapshot('synthetic-current'),
+    });
   });
 
   it('stays ready when one wired station of several fails to start', async () => {
@@ -730,7 +787,6 @@ describe('persisted runtime owner', () => {
     );
 
     await expect(runtime.start()).resolves.toMatchObject({ state: 'ready', snapshot: current });
-    expect(client.waitForRealtime).toHaveBeenCalledWith();
     expect(getDevices).toHaveBeenCalledOnce();
   });
 
@@ -842,7 +898,6 @@ describe('persisted runtime owner', () => {
     );
 
     await expect(runtime.start()).resolves.toMatchObject({ state: 'degraded', snapshot: current });
-    expect(client.waitForRealtime).toHaveBeenCalledWith();
     expect(getDevices).toHaveBeenCalledOnce();
   });
 

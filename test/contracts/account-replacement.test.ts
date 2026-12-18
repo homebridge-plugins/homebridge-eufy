@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseConfig } from '../../src/configuration.js';
 import { AccountSessionPersistence, type AccountPersistenceBoundary } from '../../src/account/persistence.js';
 import { TemporaryAuthentication } from '../../src/account/temporary-authentication.js';
-import { discoverCompleteDeviceRegistry, type CompleteDeviceSnapshot } from '../../src/device/snapshot.js';
+import { type CompleteDeviceSnapshot } from '../../src/device/snapshot.js';
 
 const roots: string[] = [];
 
@@ -282,26 +282,6 @@ describe('atomic account replacement', () => {
         'retained-device': { represented: false, snapshotMode: 'Cloud' },
       },
     });
-  });
-
-  it('rejects a tolerated SDK inventory error instead of publishing a partial snapshot', async () => {
-    let errorListener: ((error: Error) => void) | undefined;
-    const manifest = snapshot('listed-device').devices[0];
-    const client = {
-      on: vi.fn((_event: 'error', listener: (error: Error) => void) => {
-        errorListener = listener;
-      }),
-      off: vi.fn(),
-      getDevices: vi.fn(async () => {
-        errorListener?.(new Error('synthetic house query failure'));
-        return [{ sn: 'listed-device' }];
-      }),
-      getDevice: vi.fn(async () => ({ describe: () => manifest })),
-    };
-
-    await expect(discoverCompleteDeviceRegistry(client)).rejects.toThrow('incomplete device discovery');
-    expect(client.getDevice).toHaveBeenCalledWith('listed-device');
-    expect(client.off).toHaveBeenCalledWith('error', errorListener);
   });
 
   it('rejects malformed nested members when reopening a persisted snapshot', async () => {
