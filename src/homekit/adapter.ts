@@ -36,7 +36,8 @@ export type HomeKitDefinitions = Pick<
   | 'EventTriggerOption'
   | 'HDSProtocolError'
   | 'HDSProtocolSpecificErrorReason'
->;
+> &
+  Partial<Pick<HAP, 'CameraVideoQuality' | 'CameraSensorIntent' | 'uuid'>>;
 
 /** An allowlisted capability condition emitted without physical-device identity. */
 export interface AdapterDiagnostic {
@@ -143,6 +144,8 @@ export interface AdapterAttachmentContext {
   readonly stationLiveSessions?: StationLiveSessionRegistry;
   /** Whether a camera offers a controller only its HD live resolutions, so no live view is sent below 720p. */
   readonly hdLiveVideo?: boolean;
+  /** Whether a camera last seen streaming H.265 is built in the iOS 27 camera form. */
+  readonly hksv3?: boolean;
   /** The live video settings this camera is coded with, its own override of each else the global one. */
   readonly liveVideoSettings?: LiveVideoSettings;
   /** The position of this device in a guided capture that named it, or nothing outside one. */

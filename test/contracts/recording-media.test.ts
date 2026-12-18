@@ -12,7 +12,7 @@ import type {
   RecordedFragment,
   RecordingOutcome,
 } from '../../src/media/contracts.js';
-import { FfmpegRecordingMedia } from '../../src/media/recording.js';
+import { FfmpegRecordingMedia, tierArguments } from '../../src/media/recording.js';
 import { StallingAdaptationInput } from './stalling-adaptation-input.js';
 
 const NEGOTIATED: NegotiatedRecording = {
@@ -176,6 +176,7 @@ function recordingSession(negotiated: NegotiatedRecording = NEGOTIATED, { stalli
   const inputs: StallingAdaptationInput[] = [];
   const spawned: string[][] = [];
   const outcomes: RecordingOutcome[] = [];
+  const inits: Buffer[] = [];
   const notices: AdaptationNotice[] = [];
   const media = new FfmpegRecordingMedia(
     '/synthetic/ffmpeg',
@@ -200,9 +201,20 @@ function recordingSession(negotiated: NegotiatedRecording = NEGOTIATED, { stalli
       },
     },
     negotiated,
-    { onOutcome: (outcome) => outcomes.push(outcome) },
+    { onOutcome: (outcome) => outcomes.push(outcome), onInit: (init) => inits.push(init) },
   );
-  return { source, children, inputs, spawned, outcomes, notices, recording, requested, consumed: consume(recording) };
+  return {
+    source,
+    children,
+    inputs,
+    spawned,
+    outcomes,
+    inits,
+    notices,
+    recording,
+    requested,
+    consumed: consume(recording),
+  };
 }
 
 /** The arguments an adaptation received before its input, where FFmpeg accepts the same flag twice. */
@@ -738,5 +750,51 @@ describe('recording media adaptation', () => {
     await consumed.iteration;
     expect(outcomes).toEqual([{ outcome: 'failed', reason: 'source-unavailable' }]);
     expect(consumed.failed()).toBe(true);
+  });
+
+  it('copies HEVC and codes Opus into one-frame default_base_moof fragments for an HKSV3 tier', () => {
+    const withSound = tierArguments({ frameRate: 15, sound: true });
+    expect(withSound.join(' ')).toContain('-map 0:v:0 -c:v copy -map 0:a:0? -c:a libopus');
+    expect(withSound.join(' ')).toContain(
+      '-movflags empty_moov+default_base_moof -frag_duration 66667 -write_prft wallclock',
+    );
+    expect(tierArguments({ frameRate: 30, sound: false })).toContain('-an');
+  });
+
+  it('feeds an HKSV3 tier until it is released, failing it only for an exit it did not cause', async () => {
+    const process = adaptationProcess();
+    const source = new SyntheticFragmentRecording();
+    const media = new FfmpegRecordingMedia('/synthetic/ffmpeg', undefined, () => process as never);
+    const released: (() => void)[] = [];
+    const stream = {
+      tier: { frameRate: 15, sound: true },
+      write: vi.fn(),
+      fail: vi.fn(),
+      defer: (release: () => void) => released.push(release),
+    };
+    media.feed({ recordFragments: () => source }, stream as never, new AbortController().signal);
+
+    source.deliver({ init: INIT_SEGMENT, data: mediaFragment(1), keyframe: true });
+    await vi.waitFor(() => expect(process.written.length).toBe(2));
+    process.stdout.write(mediaFragment(2));
+    expect(stream.write).toHaveBeenCalledWith(mediaFragment(2));
+
+    process.emit('exit', 1, null);
+    expect(stream.fail).toHaveBeenCalledOnce();
+    for (const release of released) release();
+    process.emit('exit', null, 'SIGTERM');
+    expect(stream.fail).toHaveBeenCalledOnce();
+    expect(source.stop).toHaveBeenCalled();
+    expect(process.kill).toHaveBeenCalledWith('SIGTERM');
+  });
+
+  it('hands the source initialization segment to its lifecycle once, ahead of the media', async () => {
+    const session = recordingSession();
+    session.source.deliver({ init: INIT_SEGMENT, data: mediaFragment(1), keyframe: true });
+    session.source.deliver({ data: mediaFragment(2), keyframe: true });
+    await vi.waitFor(() => expect(session.children[0]!.written.length).toBe(3));
+    expect(session.inits).toEqual([INIT_SEGMENT]);
+    session.recording.stop();
+    await session.consumed.iteration;
   });
 });

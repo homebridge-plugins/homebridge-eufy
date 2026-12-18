@@ -231,6 +231,7 @@ export function createEufyPlatform(
             configuredConfig.hdLiveVideo,
             (serial) => resolveLiveVideoSettings(configuredConfig, serial),
             storageRoot ? guidedDevices(storageRoot) : undefined,
+            configuredConfig.hksv3,
           );
           this.reconciler.start();
         }

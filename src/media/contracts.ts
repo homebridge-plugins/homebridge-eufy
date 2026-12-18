@@ -7,6 +7,8 @@ import type {
   VideoCodec,
 } from '@mega-yfue/eufy-sdk';
 
+import type { TierStream } from '@homebridge/hap-nodejs';
+
 import type { LiveVideoSettings, SnapshotMode } from '../configuration.js';
 
 export type { LiveVideoSettings, SnapshotMode } from '../configuration.js';
@@ -417,6 +419,8 @@ export interface AdaptedRecording extends AsyncIterable<RecordedFragment> {
 
 export interface RecordingLifecycle {
   onOutcome?(outcome: RecordingOutcome): void;
+  /** The source's initialization segment, which states the codec and size the camera records in. */
+  onInit?(init: Buffer): void;
 }
 
 /** Camera-owned recording adaptation requested without exposing its concrete FFmpeg implementation. */
@@ -426,6 +430,7 @@ export interface RecordingMediaAdapter {
     negotiated: NegotiatedRecording,
     lifecycle?: RecordingLifecycle,
   ): AdaptedRecording;
+  feed?(source: Required<RecordingMediaSource>, stream: TierStream, signal: AbortSignal): void;
 }
 
 export interface SnapshotMediaSource {
