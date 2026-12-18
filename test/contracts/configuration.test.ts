@@ -223,6 +223,7 @@ describe('V5 configuration', () => {
       liveVideoPassthrough: true,
       hardwareVideoEncoder: false,
       hdLiveVideo: true,
+      hksv3: false,
       ignoreHomeBitRate: true,
       maxConcurrentMediaSessions: 4,
       entityPreferences: {

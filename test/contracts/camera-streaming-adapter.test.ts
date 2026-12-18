@@ -18,6 +18,8 @@ import {
   AudioStreamingCodecType,
   AudioStreamingSamplerate,
   CameraController,
+  CameraSensorIntent,
+  CameraVideoQuality,
   Characteristic,
   decode as decodeTlv,
   decodeWithLists as decodeTlvWithLists,
@@ -64,7 +66,7 @@ import type {
   RecordingOutcome,
 } from '../../src/media/contracts.js';
 import type { DeviceMemberEvidence } from '../../src/device/member-evidence.js';
-import { CAMERA_STREAMING_ADAPTER } from '../../src/homekit/adapters/camera-streaming.js';
+import { CAMERA_STREAMING_ADAPTER, modernCamera } from '../../src/homekit/adapters/camera-streaming.js';
 import { DOORBELL_ADAPTER } from '../../src/homekit/adapters/doorbell.js';
 import { MOTION_ADAPTER } from '../../src/homekit/adapters/motion.js';
 import { SnapshotAcquisition, type LastSuccessfulImages } from '../../src/media/snapshot.js';
@@ -5034,5 +5036,48 @@ describe('camera recording bundle adapter', () => {
     await stream.iteration;
     expect(stream.failed()).toBe(true);
     expect(media.negotiations).toEqual([]);
+  });
+});
+
+describe('HKSV3 camera form', () => {
+  const MODERN_HAP = { ...HAP, CameraSensorIntent, CameraVideoQuality, uuid };
+  const H265 = { homebridgeEufyVideo: { codec: 'h265', width: 1920, height: 1080 } };
+  const delegate = { handleSnapshotRequest: vi.fn() };
+  const source = { recordFragments: vi.fn() };
+  const build = (overrides: Record<string, unknown> = {}) =>
+    modernCamera(
+      {
+        hap: MODERN_HAP,
+        accessory: { context: H265 },
+        device: { sn: 'T0000P0000000000' },
+        evidence: new Map(),
+        recordingMedia: { record: vi.fn(), feed: vi.fn() },
+        hksv3: true,
+        ...overrides,
+      } as never,
+      delegate,
+      source,
+      false,
+    );
+
+  it('builds the iOS 27 form only for an opted-in camera last seen streaming H.265 on a library that carries it', () => {
+    const modern = build();
+    expect(modern).toBeInstanceOf(CameraController);
+    expect((modern as unknown as { legacy?: unknown }).legacy).toBeUndefined();
+    expect(build({ hksv3: false })).toBeUndefined();
+    expect(
+      build({ accessory: { context: { homebridgeEufyVideo: { codec: 'h264', width: 1920, height: 1080 } } } }),
+    ).toBeUndefined();
+    expect(build({ accessory: { context: {} } })).toBeUndefined();
+    expect(build({ hap: HAP })).toBeUndefined();
+  });
+
+  it('falls back to the legacy form when the library refuses the camera', () => {
+    const Refusing = class {
+      constructor() {
+        throw new TypeError('refused');
+      }
+    };
+    expect(build({ hap: { ...MODERN_HAP, CameraController: Refusing } })).toBeUndefined();
   });
 });

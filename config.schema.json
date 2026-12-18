@@ -83,6 +83,12 @@
         "default": false,
         "type": "boolean"
       },
+      "hksv3": {
+        "title": "iOS 27 cameras (HomeKit Secure Video 3)",
+        "description": "Needs a home on iOS 27 and Homebridge with HAP-NodeJS 2.4. A camera seen streaming H.265 is set up in the iOS 27 form at the next restart, which records and serves views from away through HomeKit itself. HomeKit may ask you to set its recording options again. H.264 cameras stay as they are. Off by default.",
+        "default": false,
+        "type": "boolean"
+      },
       "ignoreHomeBitRate": {
         "title": "Ignore the Home app's bit rate limit",
         "description": "Turn this on if live video looks sharp for a few seconds, then blurry or blocky. Video is then converted at a constant quality close to the camera's own, instead of the low bit rate the Home app asks for, which uses more network bandwidth. Off by default.",

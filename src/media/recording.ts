@@ -3,6 +3,8 @@ import { spawn } from 'node:child_process';
 import { EventEmitter, on } from 'node:events';
 import type { Readable, Writable } from 'node:stream';
 
+import type { TierStream } from '@homebridge/hap-nodejs';
+
 import type {
   AdaptationDiagnostics,
   AdaptationEvent,
@@ -73,6 +75,36 @@ export class FfmpegRecordingMedia implements RecordingMediaAdapter {
     private readonly adaptationDiagnostics?: AdaptationDiagnostics,
     private readonly createProcess: RecordingMediaProcessFactory = spawnRecordingMediaProcess,
   ) {}
+
+  /**
+   * Feeds one HKSV3 tier from the camera's fragment recording until HAP-NodeJS releases it. The tier runs
+   * only while something consumes it, so a battery budget notice is always extended: the release is the stop.
+   */
+  feed(source: Required<RecordingMediaSource>, stream: TierStream, signal: AbortSignal): void {
+    const handle = source.recordFragments({ fragmentSeconds: 1, signal });
+    handle.on('budget', (notice) => notice.extend());
+    const child = this.createProcess(this.executable, tierArguments(stream.tier));
+    let stopping = false;
+    stream.defer(() => {
+      stopping = true;
+      handle.stop();
+      stopProcess(child);
+    });
+    const fail = (reason: string): void => {
+      if (!stopping) stream.fail(reason);
+    };
+    child.on('error', (error) => fail(error.message));
+    child.on('exit', (code, exitSignal) => fail(`FFmpeg ended with ${exitSignal ?? `code ${code}`}.`));
+    child.stdin.on('error', () => undefined);
+    child.stderr.resume();
+    child.stdout.on('data', (chunk: Buffer) => stream.write(chunk));
+    void (async () => {
+      for await (const fragment of handle) {
+        await writeSourceFragment(child, fragment);
+      }
+      child.stdin.end();
+    })().catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
+  }
 
   /**
    * Starts one recording and returns it before any output exists, because a HomeKit controller consumes
@@ -458,6 +490,42 @@ class Fmp4OutputReader {
  * A recorded audio track is decoded by `libfdk_aac`: the source's fragments carry AAC-LC or AAC-ELD, and FFmpeg's
  * built-in AAC decoder fails on AAC-ELD in the config the SDK declares, which `libfdk_aac` decodes.
  */
+/**
+ * The FFmpeg arguments that turn the SDK's fragmented MP4 into one tier's stream: the camera's HEVC copied,
+ * its AAC recoded to the Opus the tier reads, refragmented one frame at a time in the `default_base_moof`
+ * layout and dated by the wall clock. AAC-ELD is decoded by `libfdk_aac`, which FFmpeg's own decoder fails on.
+ */
+export function tierArguments(tier: Pick<TierStream['tier'], 'frameRate' | 'sound'>): string[] {
+  return [
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-nostats',
+    '-f',
+    'mp4',
+    ...(tier.sound ? ['-c:a', 'libfdk_aac'] : []),
+    '-i',
+    'pipe:0',
+    '-map',
+    '0:v:0',
+    '-c:v',
+    'copy',
+    ...(tier.sound
+      ? ['-map', '0:a:0?', '-c:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20']
+      : ['-an']),
+    ...(tier.sound ? ['-ar', '48000', '-ac', '1', '-b:a', '24000'] : []),
+    '-f',
+    'mp4',
+    '-movflags',
+    'empty_moov+default_base_moof',
+    '-frag_duration',
+    String(Math.round(1_000_000 / tier.frameRate)),
+    '-write_prft',
+    'wallclock',
+    'pipe:1',
+  ];
+}
+
 function recordingArguments(negotiated: NegotiatedRecording): string[] {
   const frameInterval = 1 / Math.max(negotiated.fps, 1);
   const boundSeconds = Math.min(negotiated.iFrameIntervalMs, negotiated.fragmentLengthMs) / 1_000;
