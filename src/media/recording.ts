@@ -294,6 +294,7 @@ export class FfmpegRecordingMedia implements RecordingMediaAdapter {
           if (stopped) {
             return;
           }
+          if (fragment.init) lifecycle?.onInit?.(fragment.init);
           await writeSourceFragment(adaptation, fragment);
           sourceFragments++;
           if (stopped) {

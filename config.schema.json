@@ -85,7 +85,7 @@
       },
       "hksv3": {
         "title": "iOS 27 cameras (HomeKit Secure Video 3)",
-        "description": "Needs a home on iOS 27 and Homebridge with HAP-NodeJS 2.4. A camera seen streaming H.265 is set up in the iOS 27 form at the next restart, which records and serves views from away through HomeKit itself. HomeKit may ask you to set its recording options again. H.264 cameras stay as they are. Off by default.",
+        "description": "Needs a home on iOS 27 and Homebridge with HAP-NodeJS 2.4. A camera seen streaming or recording in H.265 is set up in the iOS 27 form at the next restart, which records and serves views from away through HomeKit itself. HomeKit may ask you to set its recording options again. H.264 cameras stay as they are. Off by default.",
         "default": false,
         "type": "boolean"
       },

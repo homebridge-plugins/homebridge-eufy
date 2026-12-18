@@ -176,6 +176,7 @@ function recordingSession(negotiated: NegotiatedRecording = NEGOTIATED, { stalli
   const inputs: StallingAdaptationInput[] = [];
   const spawned: string[][] = [];
   const outcomes: RecordingOutcome[] = [];
+  const inits: Buffer[] = [];
   const notices: AdaptationNotice[] = [];
   const media = new FfmpegRecordingMedia(
     '/synthetic/ffmpeg',
@@ -200,9 +201,20 @@ function recordingSession(negotiated: NegotiatedRecording = NEGOTIATED, { stalli
       },
     },
     negotiated,
-    { onOutcome: (outcome) => outcomes.push(outcome) },
+    { onOutcome: (outcome) => outcomes.push(outcome), onInit: (init) => inits.push(init) },
   );
-  return { source, children, inputs, spawned, outcomes, notices, recording, requested, consumed: consume(recording) };
+  return {
+    source,
+    children,
+    inputs,
+    spawned,
+    outcomes,
+    inits,
+    notices,
+    recording,
+    requested,
+    consumed: consume(recording),
+  };
 }
 
 /** The arguments an adaptation received before its input, where FFmpeg accepts the same flag twice. */
@@ -774,5 +786,15 @@ describe('recording media adaptation', () => {
     expect(stream.fail).toHaveBeenCalledOnce();
     expect(source.stop).toHaveBeenCalled();
     expect(process.kill).toHaveBeenCalledWith('SIGTERM');
+  });
+
+  it('hands the source initialization segment to its lifecycle once, ahead of the media', async () => {
+    const session = recordingSession();
+    session.source.deliver({ init: INIT_SEGMENT, data: mediaFragment(1), keyframe: true });
+    session.source.deliver({ data: mediaFragment(2), keyframe: true });
+    await vi.waitFor(() => expect(session.children[0]!.written.length).toBe(3));
+    expect(session.inits).toEqual([INIT_SEGMENT]);
+    session.recording.stop();
+    await session.consumed.iteration;
   });
 });

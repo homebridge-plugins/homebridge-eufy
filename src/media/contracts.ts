@@ -419,6 +419,8 @@ export interface AdaptedRecording extends AsyncIterable<RecordedFragment> {
 
 export interface RecordingLifecycle {
   onOutcome?(outcome: RecordingOutcome): void;
+  /** The source's initialization segment, which states the codec and size the camera records in. */
+  onInit?(init: Buffer): void;
 }
 
 /** Camera-owned recording adaptation requested without exposing its concrete FFmpeg implementation. */
