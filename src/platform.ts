@@ -166,7 +166,9 @@ export function createEufyPlatform(
                 ...(manifest.model === undefined ? {} : { model: manifest.model }),
                 ...(firmware === undefined ? {} : { firmware }),
                 represented: admission.represented,
-                attached: station !== undefined && station !== manifest.sn,
+                ...(station === undefined || station === manifest.sn
+                  ? {}
+                  : { station: diagnostics.aliasFor(station) ?? 'accessory-unaliased' }),
                 services: admission.services,
               };
             }),

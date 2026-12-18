@@ -904,8 +904,10 @@ interface PersistedFfmpegEnvironment {
  * carries the support-case alias every other record about that accessory carries, so a failing session is
  * attributable to what the device actually is.
  *
- * `attached` is what decides what a media failure means, because a camera behind a HomeBase reaches its media
- * over that base and a standalone one does not. `services` is empty for a device nothing represents, and names
+ * `station` is what decides what a media failure means, because a camera behind a HomeBase reaches its media
+ * over that base and a standalone one does not; it is the base's own alias, so devices sharing a base read as
+ * such. The file states the plugin and SDK that wrote it, because it is rewritten only on a complete discovery
+ * and an archive taken while discovery hangs would otherwise pass an older build's fleet off as the current one. `services` is empty for a device nothing represents, and names
  * what a partially represented one does become — which is the difference between unsupported and incomplete.
  * `firmware` is the version the device reports, a HomeBase's included, because a protocol a station speaks
  * depends on it.
@@ -915,8 +917,14 @@ interface PersistedFleetEntry {
   readonly model?: string;
   readonly firmware?: string;
   readonly represented: boolean;
-  readonly attached: boolean;
+  readonly station?: string;
   readonly services: readonly string[];
+}
+
+interface PersistedFleet {
+  readonly plugin: string;
+  readonly sdk: string;
+  readonly devices: readonly PersistedFleetEntry[];
 }
 
 function fleetPath(storageRoot: string): string {
@@ -935,21 +943,36 @@ export function recordFleet(storageRoot: string, fleet: readonly PersistedFleetE
   try {
     const path = fleetPath(storageRoot);
     mkdirSync(dirname(path), { mode: 0o700, recursive: true });
-    writeFileSync(path, `${JSON.stringify({ version: 1, devices: fleet })}\n`, { mode: 0o600 });
+    writeFileSync(
+      path,
+      `${JSON.stringify({ version: 2, plugin: PLUGIN_VERSION, sdk: SDK_VERSION, devices: fleet })}\n`,
+      { mode: 0o600 },
+    );
   } catch {}
 }
 
 /** Reads the recorded fleet, keeping each entry whose own fields narrow and dropping each that does not. */
-function readFleet(storageRoot: string): PersistedFleetEntry[] | undefined {
+function readFleet(storageRoot: string): PersistedFleet | undefined {
   try {
     const candidate = JSON.parse(readFileSync(fleetPath(storageRoot), 'utf8')) as Record<string, unknown>;
-    if (candidate.version !== 1 || !Array.isArray(candidate.devices)) {
+    if (candidate.version !== 2 || !Array.isArray(candidate.devices)) {
+      return undefined;
+    }
+    const plugin =
+      typeof candidate.plugin === 'string' ? boundedText(candidate.plugin, MAX_HOST_VERSION_LENGTH) : undefined;
+    const sdk = typeof candidate.sdk === 'string' ? boundedText(candidate.sdk, MAX_HOST_VERSION_LENGTH) : undefined;
+    if (plugin === undefined || sdk === undefined) {
       return undefined;
     }
     const devices = candidate.devices.flatMap((row: unknown) => {
       if (!isRecord(row)) return [];
       const accessory = opaqueAccessoryAlias(row.accessory);
-      if (accessory === undefined || typeof row.represented !== 'boolean' || typeof row.attached !== 'boolean') {
+      const station = row.station === undefined ? undefined : opaqueAccessoryAlias(row.station);
+      if (
+        accessory === undefined ||
+        typeof row.represented !== 'boolean' ||
+        (row.station !== undefined && station === undefined)
+      ) {
         return [];
       }
       const model = typeof row.model === 'string' ? boundedText(row.model, MAX_DEVICE_MODEL_LENGTH) : undefined;
@@ -968,12 +991,12 @@ function readFleet(storageRoot: string): PersistedFleetEntry[] | undefined {
           ...(model === undefined ? {} : { model }),
           ...(firmware === undefined ? {} : { firmware }),
           represented: row.represented,
-          attached: row.attached,
+          ...(station === undefined ? {} : { station }),
           services,
         } satisfies PersistedFleetEntry,
       ];
     });
-    return devices.length === 0 ? undefined : devices.slice(0, MAX_ACCESSORY_ALIASES);
+    return devices.length === 0 ? undefined : { plugin, sdk, devices: devices.slice(0, MAX_ACCESSORY_ALIASES) };
   } catch {
     return undefined;
   }
@@ -1459,7 +1482,7 @@ export class GuidedDiagnostics {
               evidence: 'fleet' as const,
               privacyClass: 'operational' as const,
               contentType: 'application/json' as const,
-              content: `${JSON.stringify({ version: 1, devices: fleet })}\n`,
+              content: `${JSON.stringify({ version: 2, ...fleet })}\n`,
               /**
                * What each device is and becomes, against the alias every other record about it carries. A model
                * and an admission outcome are product facts rather than device identity; the alias is what makes
@@ -1467,6 +1490,8 @@ export class GuidedDiagnostics {
                */
               fields: [
                 { field: 'version', privacyClass: 'operational' as const },
+                { field: 'plugin', privacyClass: 'operational' as const },
+                { field: 'sdk', privacyClass: 'operational' as const },
                 { field: 'devices', privacyClass: 'pseudonymous' as const },
               ],
             },
