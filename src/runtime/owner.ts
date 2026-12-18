@@ -508,6 +508,7 @@ export class RuntimeOwner {
     if (result.state === 'degraded') {
       let latestSnapshot = previousSnapshot;
       const completeTopology = result.complete === true;
+      if (!completeTopology) reportRuntimeNotice(this.log, 'discovery-incomplete');
       if (completeTopology) {
         this.acceptCompleteRegistry(active, result.registry, result.snapshot);
         latestSnapshot = result.snapshot;

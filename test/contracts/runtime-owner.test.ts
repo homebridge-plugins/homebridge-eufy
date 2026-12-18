@@ -476,7 +476,7 @@ describe('persisted runtime owner', () => {
     }
   });
 
-  it('preserves the latest complete snapshot when current inventory is partial', async () => {
+  it('preserves the latest complete snapshot when current inventory is partial, and says so', async () => {
     const { directory, persistence } = await activeRuntime();
     const client: SdkClient = {
       start: vi.fn(async () => ({ state: 'degraded' as const })),
@@ -484,12 +484,9 @@ describe('persisted runtime owner', () => {
     };
     const events = lifecycle();
     const Platform = createEufyPlatform(() => client);
+    const warn = vi.fn();
 
-    new Platform(
-      { error: vi.fn(), info: vi.fn(), warn: vi.fn() },
-      { platform: 'HomebridgeEufy' },
-      events.api(directory),
-    );
+    new Platform({ error: vi.fn(), info: vi.fn(), warn }, { platform: 'HomebridgeEufy' }, events.api(directory));
     events.listeners.didFinishLaunching?.();
 
     const tracker = new RuntimeTracker(join(directory, 'homebridge-eufy', 'tracker.json'));
@@ -502,6 +499,9 @@ describe('persisted runtime owner', () => {
         }),
     );
     expect((await persistence.active())?.snapshot.load()).toEqual(snapshot('synthetic-old'));
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(/^\[discovery-incomplete\] Eufy device discovery did not complete/),
+    );
   });
 
   it('retains a newly published complete snapshot when a later refresh is partial', async () => {
@@ -1252,8 +1252,9 @@ describe('persisted runtime owner', () => {
     expect(release).toHaveBeenCalledOnce();
     expect(runtime.currentState()).toBe('failed');
     expect(statusPublisher.update).toHaveBeenLastCalledWith('failed');
-    expect(warn).toHaveBeenCalledOnce();
-    expect(warn.mock.calls[0]![0]).toContain(
+    const shutdownWarnings = warn.mock.calls.filter(([line]) => !String(line).startsWith('[discovery-incomplete]'));
+    expect(shutdownWarnings).toHaveLength(1);
+    expect(shutdownWarnings[0]![0]).toContain(
       '[shutdown-timeout] The Eufy runtime exceeded its shutdown deadline; Homebridge shutdown will continue. (1000 ms)',
     );
     await runtime.stop();
@@ -1607,7 +1608,7 @@ describe('a runtime standing down on request and taking the session back', () =>
     expect(runtime.standDown()).toBe(true);
     await vi.waitFor(() => expect(client.start).toHaveBeenCalledTimes(2));
 
-    expect(warn).not.toHaveBeenCalled();
+    expect(warn.mock.calls.every(([line]) => String(line).startsWith('[discovery-incomplete]'))).toBe(true);
     await runtime.stop();
   });
 

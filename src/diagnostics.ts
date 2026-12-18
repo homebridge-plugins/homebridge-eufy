@@ -2765,6 +2765,7 @@ const RUNTIME_NOTICES = {
   'discarded-v4-settings-unacknowledged': ['warn', 'log.discardedSettings'],
   'owner-account': ['warn', 'log.notice.ownerAccount'],
   'camera-asleep': ['info', 'log.notice.cameraAsleep'],
+  'discovery-incomplete': ['warn', 'log.notice.discoveryIncomplete'],
 } as const satisfies Record<string, NoticeRow>;
 
 type NoticeRow = readonly ['info' | 'warn' | 'error', string, string?];
