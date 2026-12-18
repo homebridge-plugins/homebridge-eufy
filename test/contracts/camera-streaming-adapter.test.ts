@@ -112,6 +112,12 @@ function callStream(delegate: CameraStreamingDelegate, request: StreamingRequest
   });
 }
 
+/** The legacy streaming delegate HAP-NodeJS 2.4 keeps under `legacy`, where 2.3 kept it on the controller. */
+function streamingDelegate(controller: object): CameraStreamingDelegate {
+  const held = controller as { legacy?: { delegate: CameraStreamingDelegate }; delegate?: CameraStreamingDelegate };
+  return (held.legacy?.delegate ?? held.delegate)!;
+}
+
 function callSnapshot(delegate: CameraStreamingDelegate): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     delegate.handleSnapshotRequest({} as never, (error, buffer) => {
@@ -198,10 +204,15 @@ const STREAMING_IN_USE = 1;
  * controller connection is only an address plus a `closed` event, which is the whole reason a prepared
  * session's lifetime can be scoped to it.
  */
-function hapConnection(): EventEmitter & { localAddress: string; getLocalAddress(): string } {
-  const connection = new EventEmitter() as EventEmitter & { localAddress: string; getLocalAddress(): string };
+function hapConnection(): EventEmitter & { localAddress: string; getLocalAddress(): string; isAlive(): boolean } {
+  const connection = new EventEmitter() as EventEmitter & {
+    localAddress: string;
+    getLocalAddress(): string;
+    isAlive(): boolean;
+  };
   connection.localAddress = '192.0.2.20';
   connection.getLocalAddress = () => '192.0.2.20';
+  connection.isAlive = () => true;
   return connection;
 }
 
@@ -511,7 +522,7 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(PACKAGED_DISABLED_IMAGE);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(PACKAGED_DISABLED_IMAGE);
     expect(snapshotStored).not.toHaveBeenCalled();
     expect(camera.snapshotLive).not.toHaveBeenCalled();
     expect(images.write).not.toHaveBeenCalled();
@@ -520,7 +531,7 @@ describe('camera streaming bundle adapter', () => {
     ).toEqual([]);
 
     state.value = true;
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(retained);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(retained);
   });
 
   it('fails closed without acquisition or retained disclosure when the disabled image is unusable', async () => {
@@ -550,7 +561,9 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await expect(callSnapshot(controller.delegate)).rejects.toThrow('disabled camera presentation is unavailable');
+    await expect(callSnapshot(streamingDelegate(controller))).rejects.toThrow(
+      'disabled camera presentation is unavailable',
+    );
     expect(snapshotStored).not.toHaveBeenCalled();
     expect(camera.snapshotLive).not.toHaveBeenCalled();
     expect(images.write).not.toHaveBeenCalled();
@@ -586,7 +599,7 @@ describe('camera streaming bundle adapter', () => {
         delegate: CameraStreamingDelegate;
       };
 
-      await expect(callSnapshot(controller.delegate), label).resolves.toEqual(retained);
+      await expect(callSnapshot(streamingDelegate(controller)), label).resolves.toEqual(retained);
     }
   });
 
@@ -622,7 +635,7 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(PACKAGED_PLACEHOLDER);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(PACKAGED_PLACEHOLDER);
 
     availability = {
       entity: { kind: 'device', sn: SNAPSHOT_SERIAL },
@@ -631,12 +644,12 @@ describe('camera streaming bundle adapter', () => {
       scope: 'device',
       receivedAt: 1,
     };
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(PACKAGED_OFFLINE_IMAGE);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(PACKAGED_OFFLINE_IMAGE);
     expect(observed).toHaveBeenCalledWith('camera-snapshot-unavailable');
 
     const retained = jpeg('synthetic retained offline fallback');
     images.write(SNAPSHOT_SERIAL, retained, 'live');
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(retained);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(retained);
   });
 
   it('does not schedule a Refresh live acquisition while explicitly unavailable', async () => {
@@ -670,7 +683,7 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(PACKAGED_OFFLINE_IMAGE);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(PACKAGED_OFFLINE_IMAGE);
     expect(snapshotLive).not.toHaveBeenCalled();
   });
 
@@ -703,7 +716,7 @@ describe('camera streaming bundle adapter', () => {
         delegate: CameraStreamingDelegate;
       };
 
-      await expect(callSnapshot(controller.delegate)).resolves.toEqual(PACKAGED_PLACEHOLDER);
+      await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(PACKAGED_PLACEHOLDER);
     }
   });
 
@@ -737,19 +750,19 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(retained);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(retained);
     expect(snapshotLive).toHaveBeenCalledOnce();
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(retained);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(retained);
     expect(snapshotLive).toHaveBeenCalledOnce();
 
     complete(refreshed);
     await vi.waitFor(() => expect(images.write).toHaveBeenCalledWith(SNAPSHOT_SERIAL, refreshed, 'live'));
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(refreshed);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(refreshed);
     expect(snapshotLive).toHaveBeenCalledOnce();
 
     vi.setSystemTime(Date.now() + 600_000);
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(refreshed);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(refreshed);
     expect(snapshotLive).toHaveBeenCalledTimes(2);
 
     vi.setSystemTime(Date.now() + 600_000);
@@ -785,10 +798,10 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(stored);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(stored);
     expect(images.write).toHaveBeenCalledWith(SNAPSHOT_SERIAL, stored, 'stored-only');
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(stored);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(stored);
   });
 
   it('presents unavailable when Refresh acquisitions return invalid image bytes', async () => {
@@ -825,7 +838,7 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(PACKAGED_PLACEHOLDER);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(PACKAGED_PLACEHOLDER);
     await vi.waitFor(() => expect(diagnose).toHaveBeenCalledWith(expect.objectContaining({ active: true })));
     expect(images.write).not.toHaveBeenCalled();
   });
@@ -857,7 +870,7 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(PACKAGED_PLACEHOLDER);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(PACKAGED_PLACEHOLDER);
     expect(snapshotLive).toHaveBeenCalledOnce();
     expect(images.write).not.toHaveBeenCalled();
     expect(diagnose).toHaveBeenCalledWith({
@@ -905,7 +918,9 @@ describe('camera streaming bundle adapter', () => {
         delegate: CameraStreamingDelegate;
       };
 
-      await expect(callSnapshot(controller.delegate), label).rejects.toThrow('no camera snapshot image is available');
+      await expect(callSnapshot(streamingDelegate(controller)), label).rejects.toThrow(
+        'no camera snapshot image is available',
+      );
       expect(
         diagnose.mock.calls
           .map(([condition]) => condition)
@@ -987,7 +1002,7 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(live);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(live);
     expect(images.write).toHaveBeenCalledWith(SNAPSHOT_SERIAL, live, 'live');
   });
 
@@ -1035,7 +1050,7 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await expect(callSnapshot(controller.delegate)).resolves.toBe(stored);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toBe(stored);
     expect(snapshotStored).toHaveBeenCalledOnce();
     expect(snapshotLive).not.toHaveBeenCalled();
     expect(live).not.toHaveBeenCalled();
@@ -1082,14 +1097,14 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    const firstRequest = callSnapshot(controller.delegate);
+    const firstRequest = callSnapshot(streamingDelegate(controller));
     await vi.waitFor(() => expect(snapshotLive).toHaveBeenCalledOnce());
     CAMERA_STREAMING_ADAPTER.attach(context);
-    const secondRequest = callSnapshot(controller.delegate);
+    const secondRequest = callSnapshot(streamingDelegate(controller));
     expect(snapshotLive).toHaveBeenCalledOnce();
     resolveFirst({ jpeg: first, width: 1280, height: 720 });
     await expect(Promise.all([firstRequest, secondRequest])).resolves.toEqual([first, first]);
-    await expect(callSnapshot(controller.delegate)).resolves.toBe(second);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toBe(second);
 
     expect(snapshotLive).toHaveBeenCalledTimes(2);
     expect(snapshotStored).not.toHaveBeenCalled();
@@ -1121,7 +1136,7 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(PACKAGED_PLACEHOLDER);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(PACKAGED_PLACEHOLDER);
     expect(snapshotStored).not.toHaveBeenCalled();
     expect(diagnose).toHaveBeenCalledWith({
       code: 'camera-snapshot-capability-unavailable',
@@ -1201,7 +1216,7 @@ describe('camera streaming bundle adapter', () => {
     const controller = configureController.mock.calls[0][0] as CameraController & {
       delegate: CameraStreamingDelegate;
     };
-    const admittedRequest = callSnapshot(controller.delegate);
+    const admittedRequest = callSnapshot(streamingDelegate(controller));
     await vi.waitFor(() => expect(snapshotLive).toHaveBeenCalledOnce());
 
     CAMERA_STREAMING_ADAPTER.attach({
@@ -1210,7 +1225,7 @@ describe('camera streaming bundle adapter', () => {
       evidence: snapshotEvidence(),
     } satisfies AdapterAttachmentContext);
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(PACKAGED_PLACEHOLDER);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(PACKAGED_PLACEHOLDER);
     expect(snapshotLive).toHaveBeenCalledOnce();
     resolveSnapshot({ jpeg: admitted, width: 1280, height: 720 });
     await expect(admittedRequest).resolves.toEqual(admitted);
@@ -1248,7 +1263,7 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(PACKAGED_PLACEHOLDER);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(PACKAGED_PLACEHOLDER);
     expect(snapshotLive).toHaveBeenCalledOnce();
     expect(snapshotStored).not.toHaveBeenCalled();
     expect(diagnose).toHaveBeenCalledWith({
@@ -1260,7 +1275,7 @@ describe('camera streaming bundle adapter', () => {
     });
     expect(observed).not.toHaveBeenCalledWith('camera-snapshot-unavailable');
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(acquired);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(acquired);
     expect(observed).toHaveBeenCalledWith('camera-snapshot-unavailable');
     expect(snapshotStored).not.toHaveBeenCalled();
   });
@@ -1294,7 +1309,7 @@ describe('camera streaming bundle adapter', () => {
         delegate: CameraStreamingDelegate;
       };
 
-      await expect(callSnapshot(controller.delegate), mode).resolves.toEqual(PACKAGED_PLACEHOLDER);
+      await expect(callSnapshot(streamingDelegate(controller)), mode).resolves.toEqual(PACKAGED_PLACEHOLDER);
       expect(
         diagnose.mock.calls
           .map(([condition]) => condition)
@@ -1333,7 +1348,9 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await expect(callSnapshot(controller.delegate)).rejects.toThrow('camera snapshot adaptation is unavailable');
+    await expect(callSnapshot(streamingDelegate(controller))).rejects.toThrow(
+      'camera snapshot adaptation is unavailable',
+    );
     expect(
       diagnose.mock.calls.map(([condition]) => condition).filter(({ code }) => code === 'camera-snapshot-unavailable'),
     ).toEqual([
@@ -1375,7 +1392,7 @@ describe('camera streaming bundle adapter', () => {
         delegate: CameraStreamingDelegate;
       };
 
-      await expect(callSnapshot(controller.delegate)).resolves.toEqual(PACKAGED_PLACEHOLDER);
+      await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(PACKAGED_PLACEHOLDER);
       expect(acquisition).toHaveBeenCalledOnce();
       expect(
         diagnose.mock.calls
@@ -1420,7 +1437,7 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(PACKAGED_PLACEHOLDER);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(PACKAGED_PLACEHOLDER);
     expect(snapshotStored).toHaveBeenCalledOnce();
     expect(images.write).not.toHaveBeenCalled();
     expect(
@@ -1470,12 +1487,12 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(PACKAGED_PLACEHOLDER);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(PACKAGED_PLACEHOLDER);
     expect(snapshotLive).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(reported()).toContain('live-failed'));
     expect(reported().at(-1)).toBe('live-failed');
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(PACKAGED_PLACEHOLDER);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(PACKAGED_PLACEHOLDER);
     expect(snapshotLive).toHaveBeenCalledOnce();
     expect(reported().at(-1)).toBe('live-failed');
     expect(images.write).not.toHaveBeenCalled();
@@ -1512,7 +1529,7 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(retained);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(retained);
     await vi.waitFor(() => expect(snapshotLive).toHaveBeenCalledOnce());
     expect(observed).toHaveBeenCalledWith('camera-snapshot-unavailable');
     expect(
@@ -1631,7 +1648,7 @@ describe('camera streaming bundle adapter', () => {
     expect(target.services.filter((service) => service.UUID === Service.Microphone.UUID)).toHaveLength(0);
     expect(target.services.filter((service) => service.UUID === Service.Speaker.UUID)).toHaveLength(0);
     const request = prepareRequest();
-    const response = await callPrepare(controller.delegate, request);
+    const response = await callPrepare(streamingDelegate(controller), request);
 
     expect(response.video.port).toBe(41000);
     expect(response.audio?.port).toBe(41001);
@@ -1644,7 +1661,7 @@ describe('camera streaming bundle adapter', () => {
       }),
     );
 
-    await callStream(controller.delegate, {
+    await callStream(streamingDelegate(controller), {
       sessionID: request.sessionID,
       type: StreamRequestTypes.START,
       video: {
@@ -1696,7 +1713,7 @@ describe('camera streaming bundle adapter', () => {
       addressVersion: 'ipv4',
     });
 
-    await callStream(controller.delegate, {
+    await callStream(streamingDelegate(controller), {
       sessionID: request.sessionID,
       type: StreamRequestTypes.RECONFIGURE,
       video: { width: 640, height: 360, fps: 15, max_bit_rate: 150, rtcp_interval: 0.5 },
@@ -1715,7 +1732,7 @@ describe('camera streaming bundle adapter', () => {
       addressVersion: 'ipv4',
     });
 
-    await callStream(controller.delegate, { sessionID: request.sessionID, type: StreamRequestTypes.STOP });
+    await callStream(streamingDelegate(controller), { sessionID: request.sessionID, type: StreamRequestTypes.STOP });
     expect(stop).toHaveBeenCalledOnce();
   });
 
@@ -1745,9 +1762,7 @@ describe('camera streaming bundle adapter', () => {
       persist: vi.fn(),
       guidedDevice: () => ({ device: 0 }),
     } satisfies AdapterAttachmentContext);
-    const { delegate } = configureController.mock.calls[0][0] as CameraController & {
-      delegate: CameraStreamingDelegate;
-    };
+    const delegate = streamingDelegate(configureController.mock.calls[0][0] as CameraController);
 
     for (const [targetAddress, local] of [
       ['127.0.0.1', true],
@@ -1802,7 +1817,7 @@ describe('camera streaming bundle adapter', () => {
       status: SETUP_ENDPOINTS_SUCCESS,
       videoPort: 41000,
     });
-    await callStream(controller.delegate, {
+    await callStream(streamingDelegate(controller), {
       sessionID,
       type: StreamRequestTypes.START,
       video: {
@@ -1821,7 +1836,7 @@ describe('camera streaming bundle adapter', () => {
       },
     } as StreamingRequest);
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(still);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(still);
 
     expect(snapshotLive).toHaveBeenCalledOnce();
     expect(prepare).toHaveBeenCalledOnce();
@@ -1830,11 +1845,11 @@ describe('camera streaming bundle adapter', () => {
     expect(live).not.toHaveBeenCalled();
     expect(streamingStatus(management)).toBe(STREAMING_IN_USE);
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(still);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(still);
     expect(stop).not.toHaveBeenCalled();
     expect(streamingStatus(management)).toBe(STREAMING_IN_USE);
 
-    await callStream(controller.delegate, { sessionID, type: StreamRequestTypes.STOP });
+    await callStream(streamingDelegate(controller), { sessionID, type: StreamRequestTypes.STOP });
     expect(stop).toHaveBeenCalledOnce();
   });
 
@@ -1873,9 +1888,9 @@ describe('camera streaming bundle adapter', () => {
       status: SETUP_ENDPOINTS_SUCCESS,
       videoPort: 41000,
     });
-    await callStream(controller.delegate, startRequest(sessionID, 1));
+    await callStream(streamingDelegate(controller), startRequest(sessionID, 1));
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(retained);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(retained);
 
     expect(snapshotLive).toHaveBeenCalledOnce();
     expect(prepare).toHaveBeenCalledOnce();
@@ -1912,13 +1927,13 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    const first = await callPrepare(controller.delegate, prepareRequest('first-session'));
-    const second = await callPrepare(controller.delegate, prepareRequest('second-session'));
+    const first = await callPrepare(streamingDelegate(controller), prepareRequest('first-session'));
+    const second = await callPrepare(streamingDelegate(controller), prepareRequest('second-session'));
     expect([first.video.port, second.video.port]).toEqual([41000, 41002]);
     expect(first.video.ssrc).not.toBe(second.video.ssrc);
 
     for (const sessionID of ['first-session', 'second-session']) {
-      await callStream(controller.delegate, {
+      await callStream(streamingDelegate(controller), {
         sessionID,
         type: StreamRequestTypes.START,
         video: {
@@ -1941,11 +1956,11 @@ describe('camera streaming bundle adapter', () => {
     expect(sessions[1].start).toHaveBeenCalledOnce();
     expect(live).not.toHaveBeenCalled();
 
-    await callStream(controller.delegate, { sessionID: 'first-session', type: StreamRequestTypes.STOP });
+    await callStream(streamingDelegate(controller), { sessionID: 'first-session', type: StreamRequestTypes.STOP });
     expect(sessions[0].stop).toHaveBeenCalledOnce();
     expect(sessions[1].stop).not.toHaveBeenCalled();
 
-    await callStream(controller.delegate, {
+    await callStream(streamingDelegate(controller), {
       sessionID: 'second-session',
       type: StreamRequestTypes.RECONFIGURE,
       video: { width: 640, height: 360, fps: 15, max_bit_rate: 150, rtcp_interval: 0.5 },
@@ -1995,7 +2010,7 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    const pending = callPrepare(controller.delegate, prepareRequest('pending-session'));
+    const pending = callPrepare(streamingDelegate(controller), prepareRequest('pending-session'));
     attachment?.detach?.();
     resolvePrepare(prepared);
 
@@ -2129,7 +2144,7 @@ describe('camera streaming bundle adapter', () => {
     expect(streamingStatus(management)).toBe(STREAMING_AVAILABLE);
 
     await expect(
-      callStream(controller.delegate, {
+      callStream(streamingDelegate(controller), {
         sessionID,
         type: StreamRequestTypes.START,
         video: {
@@ -2152,7 +2167,7 @@ describe('camera streaming bundle adapter', () => {
     expect(stop).toHaveBeenCalledOnce();
 
     await expect(
-      callStream(controller.delegate, { sessionID, type: StreamRequestTypes.STOP }),
+      callStream(streamingDelegate(controller), { sessionID, type: StreamRequestTypes.STOP }),
     ).resolves.toBeUndefined();
     expect(stop).toHaveBeenCalledOnce();
 
@@ -2190,7 +2205,7 @@ describe('camera streaming bundle adapter', () => {
     await setupEndpoints(streamManagements(target)[0]!, hapConnection(), sessionID);
 
     await expect(
-      callStream(controller.delegate, {
+      callStream(streamingDelegate(controller), {
         sessionID,
         type: StreamRequestTypes.START,
         video: {
@@ -2249,7 +2264,7 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await callPrepare(controller.delegate, prepareRequest('failed-session'));
+    await callPrepare(streamingDelegate(controller), prepareRequest('failed-session'));
     reporters[0]!({
       outcome: 'failed',
       reason: 'no-video-within-backstop',
@@ -2277,7 +2292,7 @@ describe('camera streaming bundle adapter', () => {
     releases[0]!();
     expect(trace).toHaveBeenCalledWith({ event: 'live-session-released' });
 
-    await callPrepare(controller.delegate, prepareRequest('streaming-session'));
+    await callPrepare(streamingDelegate(controller), prepareRequest('streaming-session'));
     reporters[1]!({ outcome: 'streaming' });
 
     expect(observed).toHaveBeenCalledExactlyOnceWith('camera-live-session-failed');
@@ -2316,11 +2331,7 @@ describe('camera streaming bundle adapter', () => {
       observed: vi.fn(),
       persist: vi.fn(),
     } satisfies AdapterAttachmentContext);
-    const delegate = (
-      configureController.mock.calls[0][0] as CameraController & {
-        delegate: CameraStreamingDelegate;
-      }
-    ).delegate;
+    const delegate = streamingDelegate(configureController.mock.calls[0][0] as CameraController);
     const request = prepareRequest('warm-capture-session');
 
     await callPrepare(delegate, request);
@@ -2369,10 +2380,10 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    const established = await callPrepare(controller.delegate, prepareRequest('admitted-session'));
+    const established = await callPrepare(streamingDelegate(controller), prepareRequest('admitted-session'));
     expect(established.video.port).toBe(41000);
 
-    await expect(callPrepare(controller.delegate, prepareRequest('refused-session'))).rejects.toThrow(
+    await expect(callPrepare(streamingDelegate(controller), prepareRequest('refused-session'))).rejects.toThrow(
       'the declared concurrent media limit is reached',
     );
     expect(prepare, 'a refused session opens no port, handle, or process at all').toHaveBeenCalledOnce();
@@ -2392,10 +2403,10 @@ describe('camera streaming bundle adapter', () => {
       ]),
     );
 
-    await callStream(controller.delegate, { sessionID: 'admitted-session', type: StreamRequestTypes.STOP });
+    await callStream(streamingDelegate(controller), { sessionID: 'admitted-session', type: StreamRequestTypes.STOP });
     expect(sessions[0]!.stop).toHaveBeenCalledOnce();
 
-    const readmitted = await callPrepare(controller.delegate, prepareRequest('readmitted-session'));
+    const readmitted = await callPrepare(streamingDelegate(controller), prepareRequest('readmitted-session'));
     expect(readmitted.video.port, 'capacity has to come back as load falls, with no restart').toBe(41002);
     expect(observed).toHaveBeenCalledWith('camera-media-at-capacity');
     expect(JSON.stringify(diagnose.mock.calls)).not.toContain(SNAPSHOT_SERIAL);
@@ -2430,9 +2441,9 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await callPrepare(controller.delegate, prepareRequest('repeated-session'));
+    await callPrepare(streamingDelegate(controller), prepareRequest('repeated-session'));
     await expect(
-      callPrepare(controller.delegate, prepareRequest('repeated-session')),
+      callPrepare(streamingDelegate(controller), prepareRequest('repeated-session')),
       'one HomeKit session is one share of the host however often its endpoints are negotiated',
     ).resolves.toMatchObject({ video: { port: 41002 } });
     expect(sessions[0]!.stop, 'the superseded preparation is still torn down').toHaveBeenCalledOnce();
@@ -2495,7 +2506,7 @@ describe('camera streaming bundle adapter', () => {
     );
     expect(observed).not.toHaveBeenCalledWith('camera-live-session-refused');
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(PACKAGED_DISABLED_IMAGE);
+    await expect(callSnapshot(streamingDelegate(controller))).resolves.toEqual(PACKAGED_DISABLED_IMAGE);
 
     state.value = true;
     await expect(setupEndpoints(management, connection, '4faf7f01-2ff6-4dea-9c1a-4d0b1e1a0007')).resolves.toEqual({
@@ -3226,7 +3237,7 @@ describe('camera streaming bundle adapter', () => {
       status: SETUP_ENDPOINTS_SUCCESS,
       videoPort: 41000,
     });
-    await callStream(controller.delegate, startRequest(sessionID, 1));
+    await callStream(streamingDelegate(controller), startRequest(sessionID, 1));
     expect(streamingStatus(management)).toBe(STREAMING_IN_USE);
 
     vi.useFakeTimers();
@@ -3290,7 +3301,7 @@ describe('camera streaming bundle adapter', () => {
       status: SETUP_ENDPOINTS_SUCCESS,
       videoPort: 41000,
     });
-    await callStream(controller.delegate, startRequest(sessionID, 1));
+    await callStream(streamingDelegate(controller), startRequest(sessionID, 1));
 
     state.value = false;
     await vi.advanceTimersByTimeAsync(5_000);
@@ -3471,7 +3482,7 @@ describe('camera streaming bundle adapter', () => {
         delegate: CameraStreamingDelegate;
       };
 
-      await callPrepare(controller.delegate, prepareRequest(`silent-${label}-session`));
+      await callPrepare(streamingDelegate(controller), prepareRequest(`silent-${label}-session`));
       state.value = enabled;
       reporters[0]!({ outcome: 'failed', reason: 'source-audio-only', stage: 'first-source-keyframe' });
 
@@ -3578,7 +3589,7 @@ describe('camera streaming bundle adapter', () => {
     });
 
     state.value = false;
-    await expect(callStream(controller.delegate, startRequest(sessionID, 1))).rejects.toThrow('disabled');
+    await expect(callStream(streamingDelegate(controller), startRequest(sessionID, 1))).rejects.toThrow('disabled');
     expect(start).not.toHaveBeenCalled();
     expect(stop).toHaveBeenCalledOnce();
   });
@@ -3623,7 +3634,7 @@ describe('camera streaming bundle adapter', () => {
       status: SETUP_ENDPOINTS_SUCCESS,
       videoPort: 41000,
     });
-    await callStream(controller.delegate, startRequest(sessionID, 1));
+    await callStream(streamingDelegate(controller), startRequest(sessionID, 1));
     expect(streamingStatus(management)).toBe(STREAMING_IN_USE);
 
     await vi.advanceTimersByTimeAsync(60_000);
@@ -4009,7 +4020,7 @@ describe('camera recording bundle adapter', () => {
       liveMedia: streaming.adapter,
     });
 
-    await startAudioLiveSession((controller as { delegate: CameraStreamingDelegate }).delegate);
+    await startAudioLiveSession(streamingDelegate(controller));
     expect(streaming.started[0].talkback).toEqual(expect.any(Function));
     await streaming.started[0].talkback!();
     expect(talkback).toHaveBeenCalledExactlyOnceWith({ preBufferSeconds: 4 });
@@ -4035,7 +4046,7 @@ describe('camera recording bundle adapter', () => {
       liveMedia: streaming.adapter,
     });
 
-    await startAudioLiveSession((controller as { delegate: CameraStreamingDelegate }).delegate);
+    await startAudioLiveSession(streamingDelegate(controller));
     expect(streaming.started[0].talkback).toBeUndefined();
     expect(talkback).not.toHaveBeenCalled();
     expect(diagnose).toHaveBeenCalledWith({
@@ -4071,7 +4082,7 @@ describe('camera recording bundle adapter', () => {
       audioEnabled: false,
     });
 
-    await startLiveSession((controller as { delegate: CameraStreamingDelegate }).delegate, 'synthetic-muted-talkback');
+    await startLiveSession(streamingDelegate(controller), 'synthetic-muted-talkback');
     expect(streaming.started[0].talkback).toBeUndefined();
   });
 
@@ -4093,7 +4104,7 @@ describe('camera recording bundle adapter', () => {
       liveMedia: streaming.adapter,
     });
 
-    await startAudioLiveSession((controller as { delegate: CameraStreamingDelegate }).delegate);
+    await startAudioLiveSession(streamingDelegate(controller));
     await streaming.started[0].talkback!();
     expect(talkback).toHaveBeenCalledExactlyOnceWith(undefined);
   });
@@ -4115,7 +4126,7 @@ describe('camera recording bundle adapter', () => {
         }),
       },
     });
-    await callPrepare((controller as { delegate: CameraStreamingDelegate }).delegate, prepareRequest());
+    await callPrepare(streamingDelegate(controller), prepareRequest());
 
     transport!.onTalkbackOutcome?.({ outcome: 'failed', reason: 'device-audio-failed' });
     expect(diagnose).toHaveBeenCalledWith({
@@ -4616,7 +4627,7 @@ describe('camera recording bundle adapter', () => {
     await new Promise((resolve) => setImmediate(resolve));
     expect(media.negotiations[0]).toMatchObject({ prebufferLengthMs: 4_000 });
 
-    await startLiveSession((controller as { delegate: CameraStreamingDelegate }).delegate);
+    await startLiveSession(streamingDelegate(controller));
     await streaming.started[0].live();
     expect(live).toHaveBeenCalledWith(expect.objectContaining({ preBufferSeconds: 4 }));
 
@@ -4638,7 +4649,7 @@ describe('camera recording bundle adapter', () => {
       evidence: recordingEvidence(snapshotEvidence('snapshotLive')),
     });
 
-    await callSnapshot((controller as { delegate: CameraStreamingDelegate }).delegate);
+    await callSnapshot(streamingDelegate(controller));
 
     expect(snapshotLive).toHaveBeenCalledWith(expect.objectContaining({ preBufferSeconds: 4 }));
   });
@@ -4667,7 +4678,7 @@ describe('camera recording bundle adapter', () => {
     await new Promise((resolve) => setImmediate(resolve));
     expect(media.negotiations[0]).toMatchObject({ prebufferLengthMs: 0 });
 
-    await startLiveSession((controller as { delegate: CameraStreamingDelegate }).delegate);
+    await startLiveSession(streamingDelegate(controller));
     await streaming.started[0].live();
     expect(live).toHaveBeenCalledWith(expect.not.objectContaining({ preBufferSeconds: expect.anything() }));
 
@@ -4707,7 +4718,7 @@ describe('camera recording bundle adapter', () => {
       } as never,
     });
 
-    await startLiveSession((controller as { delegate: CameraStreamingDelegate }).delegate);
+    await startLiveSession(streamingDelegate(controller));
 
     expect(holds).toEqual([{ stationSn: 'SYNTHETIC0000000009', camera: SNAPSHOT_SERIAL, claim: 'live' }]);
   });
@@ -4725,7 +4736,7 @@ describe('camera recording bundle adapter', () => {
       } as never,
     });
 
-    await startLiveSession((controller as { delegate: CameraStreamingDelegate }).delegate);
+    await startLiveSession(streamingDelegate(controller));
     await streaming.started[0].live();
 
     expect(live).toHaveBeenCalledWith(expect.objectContaining({ lingerMs: 30_000 }));
@@ -4751,7 +4762,7 @@ describe('camera recording bundle adapter', () => {
       } as never,
       evidence: recordingEvidence(snapshotEvidence('snapshotLive')),
     });
-    const delegate = (controller as { delegate: CameraStreamingDelegate }).delegate;
+    const delegate = streamingDelegate(controller);
     const abandonment = new AbortController();
 
     await callSnapshot(delegate);
@@ -4780,7 +4791,7 @@ describe('camera recording bundle adapter', () => {
       ),
     });
 
-    await callSnapshot((controller as { delegate: CameraStreamingDelegate }).delegate);
+    await callSnapshot(streamingDelegate(controller));
 
     expect(snapshotLive).toHaveBeenCalledWith(expect.not.objectContaining({ preBufferSeconds: expect.anything() }));
   });
@@ -4812,10 +4823,10 @@ describe('camera recording bundle adapter', () => {
     };
 
     expect(controller.recordingManagement).toBeUndefined();
-    await startLiveSession(controller.delegate, 'synthetic-unrecorded-prebuffer-session');
+    await startLiveSession(streamingDelegate(controller), 'synthetic-unrecorded-prebuffer-session');
     await streaming.started[0].live();
     expect(live).toHaveBeenCalledWith(expect.not.objectContaining({ preBufferSeconds: expect.anything() }));
-    await callSnapshot(controller.delegate);
+    await callSnapshot(streamingDelegate(controller));
     expect(snapshotLive).toHaveBeenCalledWith(expect.not.objectContaining({ preBufferSeconds: expect.anything() }));
   });
 
