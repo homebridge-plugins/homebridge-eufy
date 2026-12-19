@@ -909,22 +909,19 @@ function homeKitActiveOperation(
     if (!operable || connection === undefined || enablement() === enable) {
       return;
     }
-    try {
-      await issue(
-        'camera',
-        'enabled',
-        () => camera.setEnabled!(enable),
-        () => undefined,
-      );
-    } catch (error) {
-      const enabled = enablement();
-      if (enabled !== undefined) {
-        active.updateValue(
-          enabled ? hap.Characteristic.HomeKitCameraActive.ON : hap.Characteristic.HomeKitCameraActive.OFF,
-        );
-      }
-      throw error;
-    }
+    await issue(
+      'camera',
+      'enabled',
+      () => camera.setEnabled!(enable),
+      (failed) => {
+        const enabled = enablement();
+        if (failed && enabled !== undefined) {
+          active.updateValue(
+            enabled ? hap.Characteristic.HomeKitCameraActive.ON : hap.Characteristic.HomeKitCameraActive.OFF,
+          );
+        }
+      },
+    );
   });
 }
 

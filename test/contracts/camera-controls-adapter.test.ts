@@ -263,12 +263,72 @@ describe('camera controls capability adapter', () => {
     attach(target, device({ enabled: true }, { isOn: false, set }));
     const on = target.getServiceById(Service.Lightbulb, CAMERA_LIGHT_SERVICE_KEY)!.getCharacteristic(Characteristic.On);
 
-    const write = expect(on.handleSetRequest(true)).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    const write = expect(on.handleSetRequest(true)).resolves.toBeUndefined();
     await vi.advanceTimersByTimeAsync(8_000);
 
     await write;
     expect(set).toHaveBeenCalledExactlyOnceWith(true);
     await expect(on.handleGetRequest()).resolves.toBe(false);
+    vi.useRealTimers();
+  });
+
+  /** HomeKit is answered as accepted before HAP's three-second slow-write warning, with nothing reported. */
+  it('answers a camera control the SDK settles after five seconds before three seconds', async () => {
+    vi.useFakeTimers();
+    const target = accessory();
+    const diagnostics: AdapterDiagnostic[] = [];
+    const operation = Promise.withResolvers<void>();
+    attach(target, device({ enabled: true }, { isOn: false, set: vi.fn(() => operation.promise) }), EVIDENCE, (d) =>
+      diagnostics.push(d),
+    );
+    const on = target.getServiceById(Service.Lightbulb, CAMERA_LIGHT_SERVICE_KEY)!.getCharacteristic(Characteristic.On);
+    let answered = false;
+    void on.handleSetRequest(true).then(() => (answered = true));
+
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(answered).toBe(true);
+    await vi.advanceTimersByTimeAsync(2_001);
+    operation.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(diagnostics.filter(({ code, active }) => code === 'camera-control-operation-failed' && active)).toEqual([]);
+    vi.useRealTimers();
+  });
+
+  /** A rejection after HomeKit was answered is diagnosed and the control re-read from the camera. */
+  it('diagnoses a camera control rejected after HomeKit was answered and restores the observation', async () => {
+    vi.useFakeTimers();
+    const target = accessory();
+    const diagnostics: AdapterDiagnostic[] = [];
+    const operation = Promise.withResolvers<void>();
+    attach(target, device({ enabled: true }, { isOn: false, set: vi.fn(() => operation.promise) }), EVIDENCE, (d) =>
+      diagnostics.push(d),
+    );
+    const on = target.getServiceById(Service.Lightbulb, CAMERA_LIGHT_SERVICE_KEY)!.getCharacteristic(Characteristic.On);
+    const write = on.handleSetRequest(true);
+    await vi.advanceTimersByTimeAsync(2_500);
+    await expect(write).resolves.toBeUndefined();
+    expect(on.value).toBe(true);
+
+    operation.reject(new Error('synthetic camera refusal'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(diagnostics).toContainEqual(
+      expect.objectContaining({ code: 'camera-control-operation-failed', active: true, reason: 'operation-failure' }),
+    );
+    expect(on.value).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it('answers a camera control rejected before the answer bound with the error', async () => {
+    vi.useFakeTimers();
+    const target = accessory();
+    const operation = Promise.withResolvers<void>();
+    attach(target, device({ enabled: true }, { isOn: false, set: vi.fn(() => operation.promise) }));
+    const on = target.getServiceById(Service.Lightbulb, CAMERA_LIGHT_SERVICE_KEY)!.getCharacteristic(Characteristic.On);
+    const write = expect(on.handleSetRequest(true)).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    await vi.advanceTimersByTimeAsync(1_000);
+    operation.reject(new Error('synthetic camera refusal'));
+    await vi.advanceTimersByTimeAsync(0);
+    await write;
     vi.useRealTimers();
   });
 
