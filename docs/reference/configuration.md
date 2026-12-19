@@ -40,3 +40,18 @@ When the custom UI finds effectful V4-only values, it stores only their setting 
 `discardedV4Settings`. It never copies or executes their values. `discardedV4Acknowledged` records the
 user's acknowledgement and suppresses the migration summary and startup warning. These two internal
 notice fields are managed by the custom UI rather than exposed as device preferences.
+
+## Lock state updates
+
+With polling enabled, the SDK schedules a cloud check about eight seconds after Home sends a
+lock or unlock command. Home updates when the lock reports its position or the cloud shows the
+change. A successful send alone does not confirm that the bolt moved. Setting
+`pollingIntervalMinutes` to 0 disables both scheduled polling and this check.
+
+The default for `pollingIntervalMinutes` is 10. If Apple Home is slow to show manual, keypad or
+Eufy app changes on a lock that misses events while its P2P session is closed, try 1 minute in
+Advanced settings. This setting applies to all devices visible to the Eufy account on this bridge.
+
+At 1 minute, the bridge checks the cloud inventory about ten times as often. Scheduled polls skip
+direct P2P reads of lock parameters. The cloud can take time to reflect a change, and polling can
+miss a change that reverses between checks.
