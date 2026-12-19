@@ -287,14 +287,14 @@ async function renderUi(
   });
   const wizardStage = { hidden: false };
   const wizardHomeKit = { hidden: false };
-  const wizardEufy = { hidden: true };
-  const wizardSettingsStatus = { textContent: '' };
-  const wizardSettings = interactiveElement({
+  const deviceEufy = { hidden: true };
+  const deviceEufyStatus = { textContent: '' };
+  const deviceEufySettings = interactiveElement({
     children: [] as unknown[],
     replaceChildren(...children: unknown[]) {
       this.children = children;
     },
-    querySelector: () => wizardSettingsStatus,
+    querySelector: () => deviceEufyStatus,
   });
   const wizardControls = interactiveElement({
     innerHTML: '',
@@ -516,8 +516,8 @@ async function renderUi(
           '[data-wizard-map]': wizardMap,
           '[data-wizard-stage]': wizardStage,
           '[data-wizard-homekit]': wizardHomeKit,
-          '[data-wizard-eufy]': wizardEufy,
-          '[data-wizard-settings]': wizardSettings,
+          '[data-device-eufy]': deviceEufy,
+          '[data-device-eufy-settings]': deviceEufySettings,
           '[data-wizard-controls]': wizardControls,
         }[selector];
       },
@@ -738,9 +738,9 @@ async function renderUi(
     wizardLiveDiagnoseStart,
     wizardFinish,
     wizardMap,
-    wizardEufy,
-    wizardSettings,
-    wizardSettingsStatus,
+    deviceEufy,
+    deviceEufySettings,
+    deviceEufyStatus,
     wizardControls,
     pushListeners,
     storage,
@@ -1103,6 +1103,8 @@ describe('packed plugin', () => {
         'countryLabel',
         'deviceDiagnose',
         'deviceDiagnoseMotion',
+        'deviceEufyHelp',
+        'deviceEufySettings',
         'devicesEyebrow',
         'diagnosticsActionLabel',
         'diagnosticsArchiveExport',
@@ -1163,8 +1165,6 @@ describe('packed plugin', () => {
         'trustedDeviceLabel',
         'updatePendingAction',
         'updatePendingTitle',
-        'wizardEufyHelp',
-        'wizardEufySettings',
         'wizardHomeKitHelp',
         'wizardHomeKitTitle',
         'wizardLiveAsk',
@@ -1249,15 +1249,9 @@ describe('packed plugin', () => {
       'wizardLiveHomeKit',
       'wizardLiveUnplayable',
       'wizardLiveStarting',
-      'wizardMotionDetection',
       'wizardMapBase',
       'wizardMapStandalone',
-      'wizardNightVision',
-      'wizardNotificationStyle',
       'wizardProgress',
-      'wizardSettingFailed',
-      'wizardSettingSending',
-      'wizardSettingSent',
       'wizardTitle',
       'cameraOwnArming',
       'categoryClean',
@@ -1304,6 +1298,12 @@ describe('packed plugin', () => {
       'diagnosticsRecordingAction',
       'diagnosticsStartupAction',
       'deviceBattery',
+      'deviceMotionDetection',
+      'deviceNightVision',
+      'deviceNotificationStyle',
+      'deviceSettingFailed',
+      'deviceSettingSending',
+      'deviceSettingSent',
       'deviceStatusHidden',
       'deviceStatusOnline',
       'deviceStatusSwitchedOff',
@@ -2319,6 +2319,18 @@ describe('packed plugin', () => {
             : undefined,
       },
     });
+    await vi.waitFor(() =>
+      expect(dashboardUi.deviceEufy.hidden, 'a camera that states writable settings shows them').toBe(false),
+    );
+    const select = (dashboardUi.deviceEufySettings.children[0] as { children: Array<Record<string, unknown>> })
+      .children[1];
+    select.value = '0';
+    await dashboardUi.deviceEufySettings.dispatch('change', { target: select } as never);
+    expect(dashboardUi.requests).toContainEqual({
+      path: '/device/settings/write',
+      body: { serial: 'synthetic-working-camera', setting: 'nightVision', value: 0 },
+    });
+    expect(dashboardUi.deviceEufyStatus.textContent).toBe(catalogs['i18n/en.json']!.deviceSettingSent);
     expect(
       dashboardUi.deviceSettingsControls.innerHTML,
       'the guard-mode map is withheld while the security system it maps is turned off',
@@ -3035,7 +3047,6 @@ describe('setup wizard', () => {
       'nothing streams until play is pressed',
     ).not.toContain('/device/live/start');
     expect(ui.wizardControls.innerHTML).toContain('data-preference="represented"');
-    await vi.waitFor(() => expect(ui.wizardEufy.hidden).toBe(false));
 
     await ui.wizardLivePlay.dispatch('click');
     const adaptation = {
@@ -3099,15 +3110,6 @@ describe('setup wizard', () => {
       path: '/diagnostics/authorize',
       body: { profile: 'live-media', reproductionMode: 'now', affectedDevices: [camera.serial] },
     });
-
-    const select = (ui.wizardSettings.children[0] as { children: Array<Record<string, unknown>> }).children[1];
-    select.value = '0';
-    await ui.wizardSettings.dispatch('change', { target: select } as never);
-    expect(ui.requests).toContainEqual({
-      path: '/device/settings/write',
-      body: { serial: camera.serial, setting: 'nightVision', value: 0 },
-    });
-    expect(ui.wizardSettingsStatus.textContent).toBe(en.wizardSettingSent);
 
     const ticks = ui.wizardLiveControls.elements;
     expect(ticks.smallVideoPackets!.checked, 'a general setting shows the advanced form').toBe(true);
