@@ -757,8 +757,7 @@ export class RuntimeOwner {
    */
   private observedBattery(device: Device | undefined, manifest: DeviceManifest): number | undefined {
     try {
-      const battery = device?.battery?.();
-      return battery ? batteryLevel(battery, indexDeviceEvidence(manifest).members) : undefined;
+      return device ? batteryLevel(device, indexDeviceEvidence(manifest).members) : undefined;
     } catch {
       return undefined;
     }

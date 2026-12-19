@@ -1,6 +1,11 @@
 import type { AnyDeviceEvent, BatteryActions } from '@mega-yfue/eufy-sdk';
 
-import { BATTERY_LEVEL_READ, isBatteryLevel } from '../../device/member-trust.js';
+import {
+  BATTERY_LEVEL_READ,
+  LOCK_BATTERY_READ,
+  batteryLevelSource,
+  isBatteryLevel,
+} from '../../device/member-trust.js';
 import {
   ownService,
   type AdapterAttachmentContext,
@@ -55,10 +60,11 @@ export const BATTERY_ADAPTER = {
   key: BATTERY_ADAPTER_KEY,
   role: 'supplemental',
   requires: [],
-  requiresAny: [BATTERY_LEVEL_REQUIREMENT, BATTERY_LOW_REQUIREMENT],
+  requiresAny: [BATTERY_LEVEL_REQUIREMENT, BATTERY_LOW_REQUIREMENT, LOCK_BATTERY_READ],
   coverage: [
     BATTERY_LEVEL_REQUIREMENT.id,
     BATTERY_LOW_REQUIREMENT.id,
+    LOCK_BATTERY_READ.id,
     BATTERY_CHARGING_EVIDENCE,
     BATTERY_ALERT_EVENT_EVIDENCE,
   ],
@@ -69,9 +75,14 @@ export const BATTERY_ADAPTER = {
 function attachBattery(context: AdapterAttachmentContext): AttachedAdapter | undefined {
   const { accessory, hap } = context;
   const device = context.device as BatterySdkDevice;
+  const hasLevel = context.evidence.has(BATTERY_LEVEL_REQUIREMENT.id) || context.evidence.has(LOCK_BATTERY_READ.id);
+  let source: ReturnType<typeof batteryLevelSource>;
   let battery: BatteryActions | undefined;
   try {
-    battery = device.battery?.();
+    source = batteryLevelSource(context.device, context.evidence);
+    if (!hasLevel || context.evidence.has(BATTERY_CHARGING_EVIDENCE)) {
+      battery = source?.battery ?? device.battery?.();
+    }
   } catch {
     context.diagnose({
       code: 'battery-capability-unavailable',
@@ -82,7 +93,7 @@ function attachBattery(context: AdapterAttachmentContext): AttachedAdapter | und
     });
     return undefined;
   }
-  if (!battery) {
+  if (hasLevel ? !source : !battery) {
     context.diagnose({
       code: 'battery-capability-unavailable',
       capability: 'battery',
@@ -114,8 +125,7 @@ function attachBattery(context: AdapterAttachmentContext): AttachedAdapter | und
    * because an accessor that happened to equal some other capability's property name would apply a
    * foreign value to this battery.
    */
-  const announcedLevelProperty = context.evidence.get(BATTERY_LEVEL_REQUIREMENT.id)?.property;
-  const hasLevel = context.evidence.has(BATTERY_LEVEL_REQUIREMENT.id);
+  const announcedLevelProperty = source && context.evidence.get(source.id)?.property;
   const announcedLowProperty = hasLevel ? undefined : context.evidence.get(BATTERY_LOW_REQUIREMENT.id)?.property;
 
   const fail = (member: 'level' | 'charging' | 'batteryLow', reason: BatteryDiagnosticReason): never => {
@@ -150,7 +160,7 @@ function attachBattery(context: AdapterAttachmentContext): AttachedAdapter | und
   const readLevel = (): number => {
     let level: unknown;
     try {
-      level = battery.level;
+      level = source?.read();
     } catch {
       return fail('level', 'sdk-fault');
     }
@@ -171,7 +181,7 @@ function attachBattery(context: AdapterAttachmentContext): AttachedAdapter | und
   const readLow = (): boolean => {
     let low: unknown;
     try {
-      low = battery.batteryLow;
+      low = battery?.batteryLow;
     } catch {
       return fail('batteryLow', 'sdk-fault');
     }
@@ -201,7 +211,7 @@ function attachBattery(context: AdapterAttachmentContext): AttachedAdapter | und
     service.getCharacteristic(hap.Characteristic.ChargingState).onGet(() => {
       let charging: unknown;
       try {
-        charging = battery.charging;
+        charging = battery?.charging;
       } catch {
         return fail('charging', 'sdk-fault');
       }

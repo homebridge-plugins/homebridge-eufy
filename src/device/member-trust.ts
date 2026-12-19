@@ -1,4 +1,4 @@
-import type { BatteryActions, CameraActions } from '@mega-yfue/eufy-sdk';
+import type { CameraActions, Device } from '@mega-yfue/eufy-sdk';
 import { unreflectedMembers } from '@mega-yfue/eufy-sdk';
 
 import { satisfiesMemberRequirements, type DeviceMemberEvidence } from './member-evidence.js';
@@ -82,6 +82,25 @@ export const BATTERY_LEVEL_READ: DeviceMemberEvidence = {
   writable: false,
 };
 
+/** A lock exposes its percentage through the lock capability. */
+export const LOCK_BATTERY_READ: DeviceMemberEvidence = {
+  ...BATTERY_LEVEL_READ,
+  id: 'lock.battery.read',
+};
+
+/** The typed getter and manifest row for the device's reported percentage. */
+export function batteryLevelSource(device: Device, evidence: ReadonlyMap<string, DeviceMemberEvidence>) {
+  if (satisfiesMemberRequirements(evidence, [LOCK_BATTERY_READ])) {
+    const lock = device.lock?.();
+    return lock && { id: LOCK_BATTERY_READ.id, read: () => lock.battery };
+  }
+  if (isBatteryPowered(evidence)) {
+    const battery = device.battery?.();
+    return battery && { id: BATTERY_LEVEL_READ.id, battery, read: () => battery.level };
+  }
+  return undefined;
+}
+
 /** Whether a value is a battery level: a percentage, which is the only shape this reading is accepted in. */
 export function isBatteryLevel(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100;
@@ -105,15 +124,10 @@ export function isBatteryPowered(evidence: ReadonlyMap<string, DeviceMemberEvide
  * three apart because it must answer a characteristic either way; a consumer that may simply say nothing
  * does not.
  */
-export function batteryLevel(
-  battery: BatteryActions,
-  evidence: ReadonlyMap<string, DeviceMemberEvidence>,
-): number | undefined {
-  if (!isBatteryPowered(evidence)) {
-    return undefined;
-  }
+export function batteryLevel(device: Device, evidence: ReadonlyMap<string, DeviceMemberEvidence>): number | undefined {
   try {
-    return isBatteryLevel(battery.level) ? battery.level : undefined;
+    const level = batteryLevelSource(device, evidence)?.read();
+    return isBatteryLevel(level) ? level : undefined;
   } catch {
     return undefined;
   }
