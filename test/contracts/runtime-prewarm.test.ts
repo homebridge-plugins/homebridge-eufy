@@ -30,20 +30,21 @@ vi.mock('@mega-yfue/eufy-sdk', async (importOriginal) => {
  * the option costs is a standalone battery camera held awake for its whole idle window, so the set has to stay
  * deliberate rather than drift with the dependency.
  */
-describe('runtime pre-warm policy', () => {
+describe('runtime pre-warm and polling policy', () => {
   const stores = () => ({
     account: 'runtime@example.invalid',
     session: { load: () => ({ authToken: 'synthetic' }) as never, save: vi.fn(), clear: vi.fn() },
     push: { load: () => null, save: vi.fn(), clear: vi.fn() } as never,
   });
 
-  const warmedBy = async (warmUpEvents?: string[]): Promise<unknown> => {
+  const warmedBy = async (warmUpEvents?: string[], pollingIntervalMinutes?: number): Promise<unknown> => {
     constructed.length = 0;
     const client = new PersistedSdkClient(
       parseConfig({
         platform: 'HomebridgeEufy',
         username: 'runtime@example.invalid',
         password: 'synthetic',
+        pollingIntervalMinutes,
         ...(warmUpEvents === undefined ? {} : { warmUpEvents }),
       }),
       stores(),
@@ -52,6 +53,15 @@ describe('runtime pre-warm policy', () => {
     expect(constructed, 'the constructor has to have run for this to mean anything').toHaveLength(1);
     return constructed[0]!.prewarmEvents;
   };
+
+  it.each([
+    [undefined, 600_000, true],
+    [1, 60_000, true],
+    [0, 0, false],
+  ] as const)('respects a polling interval of %s minutes for lock confirmation', async (minutes, pollMs, enabled) => {
+    await warmedBy(undefined, minutes);
+    expect(constructed[0]).toMatchObject({ refreshAfterLockCommand: enabled, pollMs });
+  });
 
   it('warms a doorbell press and nothing else by default', async () => {
     expect(

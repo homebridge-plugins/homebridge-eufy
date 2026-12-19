@@ -140,6 +140,10 @@ export class PersistedSdkClient implements SdkClient {
     }
     const sdk = await import('@mega-yfue/eufy-sdk');
     this.isSessionExpired = (error) => error instanceof sdk.SessionExpiredError;
+    const polling = {
+      pollMs: this.config.pollingIntervalMinutes * 60_000,
+      refreshAfterLockCommand: this.config.pollingIntervalMinutes > 0,
+    };
     const client =
       this.restoredClient ??
       new sdk.EufyMega({
@@ -148,7 +152,7 @@ export class PersistedSdkClient implements SdkClient {
         countryCode: this.config.country,
         prewarmEvents: [...this.config.warmUpEvents] as never,
         phoneModel: this.config.trustedDeviceName,
-        pollMs: this.config.pollingIntervalMinutes * 60_000,
+        ...polling,
         ffmpegPath: this.config.ffmpegPath,
         store: this.stores.session,
         pushStore: this.stores.push,
