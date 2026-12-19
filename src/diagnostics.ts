@@ -24,6 +24,8 @@ interface HomeKitCondition {
   member?: string;
   active: boolean;
   reason: string;
+  failure?: string;
+  resultCode?: number;
 }
 
 /**
@@ -2517,6 +2519,16 @@ const MEMBERS = new Set([
   'test',
   'volume',
 ]);
+/** The names `operationFailure` in the HomeKit device control gives an SDK failure, which is all a record carries of one. */
+const OPERATION_FAILURES = new Set([
+  'channel-unresolved',
+  'cloud-refused',
+  'device-refused',
+  'device-unanswered',
+  'session-expired',
+  'station-unreachable',
+  'unclassified',
+]);
 const REASONS = new Set([
   'adaptation-exited-before-output',
   'adaptation-exited-while-streaming',
@@ -3069,6 +3081,8 @@ function sanitizeStructuredEvent(message: string): Record<string, unknown> | und
         ? { capability: value.capability }
         : {}),
       ...(typeof value.member === 'string' && MEMBERS.has(value.member) ? { member: value.member } : {}),
+      ...(typeof value.failure === 'string' && OPERATION_FAILURES.has(value.failure) ? { failure: value.failure } : {}),
+      ...(Number.isInteger(value.resultCode) ? { resultCode: value.resultCode } : {}),
       ...(affectedAccessoryCount === undefined ? {} : { affectedAccessoryCount }),
       ...(accessoryAliases.length ? { accessoryAliases } : {}),
       ...(value.aliasesTruncated === true ? { aliasesTruncated: true } : {}),
@@ -3671,6 +3685,10 @@ export class DiagnosticConditions {
       {
         ...(condition.capability === undefined ? {} : { capability: condition.capability }),
         ...(condition.member === undefined ? {} : { member: condition.member }),
+        ...(condition.failure !== undefined && OPERATION_FAILURES.has(condition.failure)
+          ? { failure: condition.failure }
+          : {}),
+        ...(Number.isInteger(condition.resultCode) ? { resultCode: condition.resultCode } : {}),
         affectedAccessoryCount: uniqueDeviceIds.length,
         ...(accessoryAliases.length === 0 ? {} : { accessoryAliases }),
         ...(accessoryAliases.length === uniqueDeviceIds.length ? {} : { aliasesTruncated: true }),

@@ -253,7 +253,7 @@ export class PersistedSdkClient implements SdkClient {
     }
     const own = (await this.client.setHouseMode(houseId, mode)).find((result) => result.sn === serial);
     if (own?.result === 'failed') {
-      throw own.error;
+      throw own.error ?? new Error('the station did not confirm the mode');
     }
   }
 

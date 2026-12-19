@@ -1,4 +1,10 @@
-import { ArmingMode, CapabilityNotSupportedError, type AnyDeviceEvent, type ArmingActions } from '@mega-yfue/eufy-sdk';
+import {
+  ArmingMode,
+  CapabilityNotSupportedError,
+  CommandResultError,
+  type AnyDeviceEvent,
+  type ArmingActions,
+} from '@mega-yfue/eufy-sdk';
 import { Accessory, Characteristic, HAPStatus, HapStatusError, Service, uuid } from '@homebridge/hap-nodejs';
 import type { PlatformAccessory } from 'homebridge';
 import { describe, expect, it, vi } from 'vitest';
@@ -628,5 +634,26 @@ describe('security-system capability adapter', () => {
     expect(diagnose).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'arming-operation-failed', capability: 'arming', active: true }),
     );
+  });
+
+  it('says why an arming write failed by the SDK error type and result code alone', async () => {
+    const target = accessory();
+    const diagnose = vi.fn();
+    const setHouseMode = vi.fn(async () => {
+      throw new CommandResultError('T8000P0000000000', 1234, -104, 5000);
+    });
+    attach(armingDevice({ mode: 1, setHouseMode }), target, diagnose);
+    const desired = target
+      .getService(Service.SecuritySystem)!
+      .getCharacteristic(Characteristic.SecuritySystemTargetState);
+
+    await expect(desired.handleSetRequest(Characteristic.SecuritySystemTargetState.AWAY_ARM)).rejects.toBe(
+      HAPStatus.SERVICE_COMMUNICATION_FAILURE,
+    );
+
+    expect(diagnose).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'arming-operation-failed', failure: 'device-refused', resultCode: -104 }),
+    );
+    expect(JSON.stringify(diagnose.mock.calls)).not.toContain('T8000P0000000000');
   });
 });

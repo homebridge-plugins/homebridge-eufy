@@ -8,7 +8,7 @@ import {
   type AttachedAdapter,
   type HomeKitAdapter,
 } from '../adapter.js';
-import { PersistentMemberWrites } from '../device-control.js';
+import { PersistentMemberWrites, type OperationFailure } from '../device-control.js';
 
 export const LOCK_ADAPTER_KEY = 'lock.mechanism';
 
@@ -115,6 +115,7 @@ interface LockState {
     code: 'lock-operation-failed' | 'lock-reconciliation-expired',
     active: boolean,
     reason: LockDiagnostic['reason'],
+    detail?: OperationFailure,
   ) => void;
   writes?: PersistentMemberWrites<number>;
   /** The last state an announcement established, retained across the reconciliation that replaces a handle. */
@@ -278,8 +279,9 @@ function attachLock(context: AdapterAttachmentContext): AttachedAdapter | undefi
     code: 'lock-operation-failed' | 'lock-reconciliation-expired',
     active: boolean,
     reason: LockDiagnostic['reason'],
+    detail?: OperationFailure,
   ): void => {
-    context.diagnose({ code, capability: 'lock', member: 'target', active, reason });
+    context.diagnose({ code, capability: 'lock', member: 'target', active, reason, ...detail });
     if (!active) {
       context.observed(code);
     }
@@ -289,11 +291,12 @@ function attachLock(context: AdapterAttachmentContext): AttachedAdapter | undefi
   state.writes ??= new PersistentMemberWrites<number>(
     hap,
     (value) => (value === hap.Characteristic.LockTargetState.SECURED ? state.actions.lock() : state.actions.unlock()),
-    (condition, active, reason) =>
+    (condition, active, reason, detail) =>
       state.diagnose(
         condition === 'operation' ? 'lock-operation-failed' : 'lock-reconciliation-expired',
         active,
         reason,
+        detail,
       ),
     (cause) => cause === 'late-completed' && target.updateValue(state.writes!.read()!),
     { holdAbandoned: true, supersedeOnly: true },

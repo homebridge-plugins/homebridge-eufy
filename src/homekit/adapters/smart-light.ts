@@ -484,7 +484,7 @@ function attachSmartLight(context: AdapterAttachmentContext): AttachedAdapter | 
     new PersistentMemberWrites(
       hap,
       issue,
-      (condition, active, reason) => {
+      (condition, active, reason, detail) => {
         const code =
           condition === 'reconciliation' ? 'smart-light-reconciliation-expired' : 'smart-light-operation-failed';
         if (condition === 'operation') {
@@ -495,7 +495,7 @@ function attachSmartLight(context: AdapterAttachmentContext): AttachedAdapter | 
             state[blocked] = false;
           }
         }
-        context.diagnose({ code, capability: 'smart_light', member, active, reason });
+        context.diagnose({ code, capability: 'smart_light', member, active, reason, ...detail });
         if (!active) {
           context.observed(code);
         }
