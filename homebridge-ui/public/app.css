@@ -1912,11 +1912,11 @@ button {
     transform 100ms var(--ease-out);
 }
 
-button:hover:not(:disabled, .wizard-live-play) {
+button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 88%, var(--on-accent));
 }
 
-button:active:not(:disabled, .device-open-control, .wizard-live-play) {
+button:active:not(:disabled, .device-open-control) {
   transform: scale(0.97);
 }
 
@@ -1946,21 +1946,6 @@ button.diagnostics-quiet-action:hover:not(:disabled) {
 
 .device-open-control:hover {
   background: transparent;
-}
-
-.wizard-map-device:hover:not(:disabled, [aria-current='step']) {
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
-}
-
-.wizard-map-device[aria-current='step']:hover {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-}
-
-/* The frame is black in both themes, so the icon's fill is a fixed deep teal the white glyph reads against; the
-   button itself covers the whole frame and stays transparent. */
-.wizard-live-play:hover:not(:disabled) img,
-.wizard-live-play:focus-visible img {
-  background: color-mix(in srgb, var(--accent) 55%, #000000);
 }
 
 /*
@@ -2193,197 +2178,6 @@ input:focus-visible {
   display: block;
 }
 
-/* Sized by its container alone, never by a picture, and never selected or dragged by a click on it. One 16:9 frame
-   split down the middle: the camera's left half beside the right half of the same view as HomeKit receives it. */
-.wizard-live {
-  position: relative;
-  aspect-ratio: 16 / 9;
-  min-width: 0;
-  overflow: hidden;
-  border-radius: var(--radius-card);
-  background: #000000;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-}
-
-.wizard-live figure {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  clip-path: inset(0 50% 0 0);
-}
-
-.wizard-live figure + figure {
-  clip-path: inset(0 0 0 50%);
-}
-
-/* Until the HomeKit side has a picture, the camera's picture shows whole, with no split and no labels. */
-.wizard-live:has(figure + figure > img[hidden]) figure {
-  clip-path: none;
-}
-
-.wizard-live:has(figure + figure > img[hidden]) :is(.wizard-live-label, figure + figure),
-.wizard-live:has(figure + figure > img[hidden])::after {
-  display: none;
-}
-
-.wizard-live::after {
-  position: absolute;
-  inset: 0 auto 0 50%;
-  width: 2px;
-  margin-left: -1px;
-  background: rgb(255 255 255 / 80%);
-  content: '';
-  pointer-events: none;
-}
-
-.wizard-live figure > img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  pointer-events: none;
-}
-
-/* The whole box plays and stops; the pill is the icon. */
-.wizard-live-play {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-
-.wizard-live-play img {
-  box-sizing: border-box;
-  width: 72px;
-  height: 52px;
-  padding: 8px 18px;
-  border-radius: var(--radius-card);
-  background: rgb(0 0 0 / 70%);
-}
-
-/* Stop stays out of the picture until the pointer or the keyboard is on the video. */
-.wizard-live-stop {
-  opacity: 0;
-  transition: opacity 150ms var(--ease-out);
-}
-
-.wizard-live:hover .wizard-live-stop,
-.wizard-live-stop:focus-visible {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .wizard-live-stop {
-    opacity: 1;
-  }
-}
-
-/* The reason the box has no picture, centred and large; below the spinner or the play button when either shows. */
-.wizard-live-status {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  margin: 0;
-  pointer-events: none;
-  padding: 24px;
-  color: var(--tile-scene-ink);
-  font-size: 1.5rem;
-  font-weight: 600;
-  text-align: center;
-  background: rgb(0 0 0 / 45%);
-}
-
-.wizard-live:has(.wizard-live-spinner:not([hidden]), [data-wizard-live-play]:not([hidden])) .wizard-live-status {
-  padding-top: 120px;
-}
-
-.wizard-live-status:empty {
-  display: none;
-}
-
-/* Over the picture, so showing it does not move the play and stop buttons under the pointer. */
-.wizard-live-label {
-  position: absolute;
-  inset: 0 50% auto 0;
-  margin: 0;
-  padding: 8px 12px;
-  color: var(--tile-scene-ink);
-  background: linear-gradient(rgb(0 0 0 / 70%), transparent);
-}
-
-.wizard-live figure + figure .wizard-live-label {
-  inset: 0 0 auto 50%;
-  text-align: right;
-}
-
-.wizard-nav {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.wizard-map {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--panel);
-}
-
-.wizard-map-group {
-  flex: 1 1 180px;
-}
-
-.wizard-map-base {
-  margin: 0 0 4px;
-  font-weight: 600;
-}
-
-.wizard-map-members {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-left: 12px;
-  border-left: 2px solid var(--line-strong);
-}
-
-.wizard-map-device {
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-/* A HomeBase heading is a button and a standalone heading is not: the plain one takes the button's size. */
-p.wizard-map-base {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 4px 8px;
-}
-
-.wizard-map-device[aria-current='step'] {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-
-.wizard-live figure + figure .wizard-live-spinner {
-  left: 75%;
-}
-
 .device-card {
   padding-top: 16px;
   border-top: 1px solid var(--line);
@@ -2394,27 +2188,9 @@ p.wizard-map-base {
   font-size: inherit;
 }
 
-.wizard-live-spinner {
-  position: absolute;
-  inset: 50% auto auto 50%;
-  width: 48px;
-  height: 48px;
-  margin: -24px 0 0 -24px;
-  border: 4px solid rgb(255 255 255 / 30%);
-  border-top-color: var(--tile-scene-ink);
-  border-radius: var(--radius-pill);
-  animation: wizard-live-spin 0.9s linear infinite;
-}
-
-@keyframes wizard-live-spin {
+@keyframes spin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .wizard-live-spinner {
-    animation-duration: 2.4s;
   }
 }
 
@@ -2510,7 +2286,7 @@ p.wizard-map-base {
   border: 3px solid var(--line);
   border-top-color: var(--accent);
   border-radius: 50%;
-  animation: wizard-live-spin 0.9s linear infinite;
+  animation: spin 0.9s linear infinite;
   content: '';
 }
 

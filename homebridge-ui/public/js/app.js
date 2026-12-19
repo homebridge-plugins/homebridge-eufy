@@ -100,32 +100,6 @@ const warmUpAddAll = document.querySelector('[data-warm-up-add-all]');
 const warmUpRemove = document.querySelector('[data-warm-up-remove]');
 const warmUpRemoveAll = document.querySelector('[data-warm-up-remove-all]');
 const advancedStatus = document.querySelector('[data-advanced-status]');
-const menuWizard = document.querySelector('[data-menu-wizard]');
-const wizardPanel = document.querySelector('[data-setup-wizard]');
-const wizardClose = document.querySelector('[data-wizard-close]');
-const wizardProgress = document.querySelector('[data-wizard-progress]');
-const wizardTitle = document.querySelector('[data-wizard-title]');
-const wizardEyebrow = document.querySelector('[data-wizard-eyebrow]');
-const wizardRestart = document.querySelector('[data-wizard-restart]');
-const wizardLive = document.querySelector('[data-wizard-live]');
-const wizardLiveImage = document.querySelector('[data-wizard-live-image]');
-const wizardLiveHomeKit = document.querySelector('[data-wizard-live-homekit]');
-const wizardLiveCamera = document.querySelector('[data-wizard-live-camera]');
-const wizardLiveStatus = document.querySelector('[data-wizard-live-status]');
-const wizardLivePlay = document.querySelector('[data-wizard-live-play]');
-const wizardLiveStop = document.querySelector('[data-wizard-live-stop]');
-const wizardLiveSpinner = document.querySelector('[data-wizard-live-spinner]');
-const wizardLiveHomeKitSpinner = document.querySelector('[data-wizard-live-homekit-spinner]');
-const wizardLiveControls = document.querySelector('[data-wizard-live-controls]');
-const wizardLiveSave = document.querySelector('[data-wizard-live-save]');
-const wizardLiveEncoder = document.querySelector('[data-wizard-live-encoder]');
-const wizardLiveDiagnose = document.querySelector('[data-wizard-live-diagnose]');
-const wizardLiveDiagnoseStart = document.querySelector('[data-wizard-live-diagnose-start]');
-const wizardControls = document.querySelector('[data-wizard-controls]');
-const wizardFinish = document.querySelector('[data-wizard-finish]');
-const wizardMap = document.querySelector('[data-wizard-map]');
-const wizardStage = document.querySelector('[data-wizard-stage]');
-const wizardHomeKit = document.querySelector('[data-wizard-homekit]');
 const deviceEufy = document.querySelector('[data-device-eufy]');
 const deviceEufySettings = document.querySelector('[data-device-eufy-settings]');
 
@@ -158,7 +132,7 @@ const dashboardElements = {
   deviceSettingsTitle,
   deviceSettingsEyebrow,
   deviceSettingsControls,
-  preferenceContainers: [deviceSettingsControls, wizardControls],
+  preferenceContainers: [deviceSettingsControls],
   updatePending,
   updatePendingSummary,
   updatePendingVersion,
@@ -972,7 +946,7 @@ function openDashboardPanel(panel, trigger) {
   dashboardState.hidden = insideDashboard;
   dashboardSummary.hidden = insideDashboard;
   deviceGroups.hidden = insideDashboard;
-  for (const other of [diagnosticsPanel, advancedPanel, devicePanel, wizardPanel]) {
+  for (const other of [diagnosticsPanel, advancedPanel, devicePanel]) {
     other.hidden = other !== panel;
   }
   panel.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
@@ -984,8 +958,6 @@ function closeDashboardPanel() {
   diagnosticsPanel.hidden = true;
   advancedPanel.hidden = true;
   devicePanel.hidden = true;
-  wizardPanel.hidden = true;
-  stopWizardLive();
   dashboardState.hidden = false;
   dashboardSummary.hidden = false;
   deviceGroups.hidden = false;
@@ -1361,337 +1333,16 @@ for (const [button, guide] of DEVICE_GUIDES) {
   );
 }
 
-/*
- * The setup wizard walks every device once a sign-in has a running plugin to show it: each camera live, the eufy
- * settings the plugin can change, and the HomeKit choices. A sign-in always leaves Homebridge to restart, so it
- * marks the wizard pending in this browser and the next page opened on a ready plugin starts it.
- */
-let dashboardPluginState;
-let wizardSteps = [];
-let wizardIndex = 0;
-let wizardLiveSerial;
-let wizardLivePictures = 0;
-const wizardElements = {
-  deviceSettingsTitle: wizardTitle,
-  deviceSettingsEyebrow: wizardEyebrow,
-  deviceSettingsControls: wizardControls,
-};
-
-/** Whether a plugin is running to stream and change settings: a degraded one still holds its devices. */
-function wizardPluginUp() {
-  return dashboardPluginState === 'ready' || dashboardPluginState === 'degraded';
-}
-
-/** The browser key marking a sign-in whose devices have not been walked through yet. */
-const WIZARD_PENDING_KEY = 'homebridge-eufy.setup-wizard-pending';
-
-function wizardPending(pending) {
-  try {
-    if (pending === undefined) return localStorage.getItem(WIZARD_PENDING_KEY) === 'pending';
-    if (pending) localStorage.setItem(WIZARD_PENDING_KEY, 'pending');
-    else localStorage.removeItem(WIZARD_PENDING_KEY);
-  } catch {
-    return false;
-  }
-  return pending;
-}
-
-/**
- * The devices the wizard walks through, in the map's order so the arrows follow it: each HomeBase then what hangs
- * off it, then the devices that stand alone. Every camera is one, and every other device with a HomeKit choice to
- * make; a device the plugin only diagnoses has nothing to set.
- */
-function setupWizardSteps(devices) {
-  const walkable = (devices ?? []).filter(
-    (device) => !device.diagnosticOnly && (device.deviceClass === 'camera' || device.preferences?.length > 0),
-  );
-  const { bases, standalone } = setupWizardTopology(walkable, devices);
-  return [
-    ...bases.flatMap(({ base, members }) => [...(base && walkable.includes(base) ? [base] : []), ...members]),
-    ...standalone,
-  ];
-}
-
-/**
- * The household as the map draws it: each HomeBase with the devices that hang off it, then the devices that are
- * their own station. A base is named by its own entry where the dashboard lists one; a device whose base it does
- * not list stays with that base all the same, under no name.
- */
-function setupWizardTopology(steps, devices) {
-  const bases = new Map();
-  const standalone = [];
-  for (const device of devices ?? []) {
-    if (device.deviceClass === 'homebase') bases.set(device.serial, { base: device, members: [] });
-  }
-  for (const device of steps) {
-    if (device.deviceClass === 'homebase') continue;
-    if (!device.station) {
-      standalone.push(device);
-      continue;
-    }
-    if (!bases.has(device.station)) bases.set(device.station, { base: undefined, members: [] });
-    bases.get(device.station).members.push(device);
-  }
-  return { bases: [...bases.values()], standalone };
-}
-
-async function openSetupWizard(trigger) {
-  wizardSteps = setupWizardSteps(dashboardDevices);
-  wizardIndex = 0;
-  openDashboardPanel(wizardPanel, trigger);
-  await renderWizardStep();
-}
-
-/**
- * The advanced form's live video settings by name. A camera may keep its own value of those in
- * {@link WIZARD_LIVE_CAMERA}; the others are general, so the card's toggle for one is the advanced form's own.
- */
-const wizardLiveSettings = {
-  liveVideoPassthrough: advancedLiveVideoPassthrough,
-  ignoreHomeBitRate: advancedIgnoreHomeBitRate,
-  hardwareVideoEncoder: advancedHardwareVideoEncoder,
-  smallVideoPackets: advancedSmallVideoPackets,
-};
-const WIZARD_LIVE_CAMERA = ['liveVideoPassthrough', 'ignoreHomeBitRate'];
-
-/** The ask and settings the preview's HomeKit side is coded with, as its controls stand. Never saved. */
-function wizardLiveAdaptation() {
-  const fields = wizardLiveControls.elements;
-  const settings = Object.keys(wizardLiveSettings).map((name) => [name, fields[name].checked]);
-  return { ask: fields.ask.value, ...Object.fromEntries(settings) };
-}
-
-function stopWizardLive() {
-  wizardLiveHomeKitSpinner.hidden = true;
-  wizardLiveEncoder.textContent = messages.wizardLiveHomeKit ?? '';
-  wizardLiveDiagnose.hidden = true;
-  if (!wizardLiveSerial) return;
-  wizardLiveSerial = undefined;
-  wizardLivePictures = 0;
-  wizardLivePlay.hidden = false;
-  wizardLiveStop.hidden = true;
-  wizardLiveSpinner.hidden = true;
-  wizardLiveStatus.textContent = '';
-  void requestWithinDeadline('/device/live/stop', {}, 12000).catch(() => undefined);
-}
-
-/**
- * Shows a camera's box with its last picture behind the play button, so the step costs nothing until asked.
- * A camera with no picture yet shows the empty box.
- */
-async function showWizardCamera(serial, enabled) {
-  wizardLive.hidden = false;
-  wizardLiveImage.hidden = true;
-  const own = configuredBlock()?.entityPreferences?.[serial] ?? {};
-  for (const [name, input] of Object.entries(wizardLiveSettings)) {
-    wizardLiveControls.elements[name].checked = own[name] ?? input.checked;
-  }
-  // A camera switched off in the eufy app has nothing to stream, so it offers no play, only the reason.
-  wizardLivePlay.hidden = enabled === false;
-  wizardLiveStatus.textContent = enabled === false ? (messages.deviceStatusSwitchedOff ?? '') : '';
-  let answer;
-  try {
-    answer = await requestWithinDeadline('/device/image', { serial }, 12000);
-  } catch {
-    answer = undefined;
-  }
-  if (!answer?.image || wizardSteps[wizardIndex]?.serial !== serial || wizardLiveSerial) return;
-  wizardLiveImage.src = `data:image/jpeg;base64,${answer.image}`;
-  wizardLiveImage.hidden = false;
-}
-
-function startWizardLive(serial) {
-  stopWizardLive();
-  wizardLiveSerial = serial;
-  wizardLivePlay.hidden = true;
-  wizardLiveSpinner.hidden = false;
-  wizardLiveStatus.textContent = messages.wizardLiveStarting ?? '';
-  const body = { serial, adaptation: wizardLiveAdaptation() };
-  void requestWithinDeadline('/device/live/start', body, 12000).catch(() => endWizardLive(serial));
-}
-
-/** Ends the stream on screen, saying why HomeKit got no picture: coded video that decoded to nothing, or no video. */
-function endWizardLive(serial, unplayable) {
-  if (serial !== wizardLiveSerial) return;
-  const failure = unplayable ? messages.wizardLiveUnplayable : wizardLivePictures ? '' : messages.wizardLiveFailed;
-  wizardLiveSerial = undefined;
-  wizardLivePictures = 0;
-  wizardLiveStatus.textContent = failure ?? '';
-  wizardLiveDiagnose.hidden = !failure;
-  wizardLivePlay.hidden = false;
-  wizardLiveStop.hidden = true;
-  wizardLiveSpinner.hidden = true;
-  wizardLiveHomeKitSpinner.hidden = true;
-}
-
-homebridge.addEventListener('device-live', (event) => {
-  if (!event.data || event.data.serial !== wizardLiveSerial) return;
-  wizardLivePictures += 1;
-  // The stop is offered once there is video to stop; until then the spinner says it is on its way.
-  wizardLiveSpinner.hidden = true;
-  wizardLiveStop.hidden = false;
-  const homekit = event.data.side === 'homekit';
-  // The first picture clears the connecting text; after that only the HomeKit side changes what the status says.
-  if (homekit || wizardLivePictures === 1) wizardLiveStatus.textContent = '';
-  if (homekit) wizardLiveHomeKitSpinner.hidden = true;
-  // An empty HomeKit picture is a run that coded nothing watchable while the camera plays on.
-  if (homekit && !event.data.image) {
-    wizardLiveHomeKit.hidden = true;
-    wizardLiveStatus.textContent = messages.wizardLiveUnplayable ?? '';
-    wizardLiveDiagnose.hidden = false;
-    return;
-  }
-  const image = homekit ? wizardLiveHomeKit : wizardLiveImage;
-  image.src = `data:image/jpeg;base64,${event.data.image}`;
-  image.hidden = false;
-  if (!homekit || typeof event.data.kbps !== 'number') return;
-  // The rate is the encoder's own output, the video HomeKit would be sent, not these pictures.
-  const encoder = event.data.encoder === 'copy' ? messages.wizardLiveCamera : event.data.encoder;
-  wizardLiveEncoder.textContent = (messages.wizardLiveEncoder ?? '')
-    .replace('{encoder}', encoder ?? '')
-    .replace('{kbps}', String(event.data.kbps));
-});
-// Only the HomeKit side restarts: its half waits under a spinner while the camera plays on.
-wizardLiveControls.addEventListener('change', (event) => {
-  const name = event.target?.name;
-  if (wizardLiveSettings[name] && !WIZARD_LIVE_CAMERA.includes(name)) {
-    wizardLiveSettings[name].checked = event.target.checked;
-    void updateAdvancedSettings();
-  }
-  if (!wizardLiveSerial) return;
-  wizardLiveHomeKit.hidden = false;
-  wizardLiveHomeKitSpinner.hidden = false;
-  wizardLiveStatus.textContent = '';
-  wizardLiveDiagnose.hidden = true;
-  const body = { serial: wizardLiveSerial, adaptation: wizardLiveAdaptation() };
-  void requestWithinDeadline('/device/live/adapt', body, 12000).catch(() => undefined);
-});
-// Keeps this camera's own ticks, as its preference wherever they differ from the general setting.
-wizardLiveSave.addEventListener('click', async () => {
-  const serial = wizardSteps[wizardIndex]?.serial;
-  const existing = configuredBlock();
-  if (!serial || !existing) return;
-  const entityPreferences = { ...(existing.entityPreferences ?? {}) };
-  const preference = { ...(entityPreferences[serial] ?? {}) };
-  for (const name of WIZARD_LIVE_CAMERA) {
-    const checked = wizardLiveControls.elements[name].checked;
-    if (checked === wizardLiveSettings[name].checked) delete preference[name];
-    else preference[name] = checked;
-  }
-  if (Object.keys(preference).length === 0) delete entityPreferences[serial];
-  else entityPreferences[serial] = preference;
-  try {
-    await updateConfig({ ...existing, entityPreferences });
-  } catch {
-    wizardLiveStatus.textContent = messages.preferenceSaveFailed ?? '';
-  }
-});
-wizardLiveDiagnoseStart.addEventListener('click', () => {
-  const serial = wizardSteps[wizardIndex]?.serial;
-  return openDiagnostics({ profile: 'live-media', ...(serial ? { affectedDevices: [serial] } : {}) });
-});
 homebridge.addEventListener('device-live-end', (event) => {
-  endWizardLive(event.data?.serial, event.data?.unplayable);
   if (event.data?.serial === guidePreviewSerial && guideStep === 'preview' && !guidePictureAt) {
     void guideAnswer('live-preview-not-seen');
   }
 });
 
-/** One device on the map: a button that opens its step, marked as the current one where it is. */
-function wizardMapEntry(device, current) {
-  const entry = document.createElement('button');
-  entry.type = 'button';
-  entry.className = 'wizard-map-device';
-  entry.textContent = device.name;
-  entry.dataset.serial = device.serial;
-  if (device.serial === current) entry.setAttribute('aria-current', 'step');
-  return entry;
-}
-
-/**
- * Draws the household: each HomeBase with the devices that hang off it, then the cameras that stand alone. A base
- * is a step too where it has HomeKit choices, so its name opens it like any other device.
- */
-function renderWizardMap(current) {
-  const { bases, standalone } = setupWizardTopology(wizardSteps, dashboardDevices);
-  const group = (title, members, base) => {
-    const section = document.createElement('div');
-    section.className = 'wizard-map-group';
-    const heading = base && wizardSteps.includes(base) ? wizardMapEntry(base, current) : document.createElement('p');
-    heading.classList?.add('wizard-map-base');
-    heading.textContent = title;
-    const list = document.createElement('div');
-    list.className = 'wizard-map-members';
-    list.append(...members.map((device) => wizardMapEntry(device, current)));
-    section.append(heading, list);
-    return section;
-  };
-  wizardMap.replaceChildren(
-    ...bases.map(({ base, members }) => group(base?.name ?? messages.wizardMapBase ?? '', members, base)),
-    ...(standalone.length > 0 ? [group(messages.wizardMapStandalone ?? '', standalone)] : []),
-  );
-}
-
-async function renderWizardStep() {
-  stopWizardLive();
-  wizardLiveHomeKit.hidden = true;
-  wizardControls.replaceChildren();
-  const restart = !wizardPluginUp();
-  const empty = restart || wizardSteps.length === 0;
-  wizardRestart.hidden = !restart;
-  wizardMap.hidden = empty;
-  wizardStage.hidden = empty;
-  wizardHomeKit.hidden = empty;
-  wizardFinish.textContent = restart ? (messages.wizardClose ?? '') : (messages.wizardFinish ?? '');
-  if (empty) {
-    wizardProgress.textContent = '';
-    wizardTitle.textContent = messages.wizardTitle ?? '';
-    wizardEyebrow.textContent = '';
-    return;
-  }
-  const device = wizardSteps[wizardIndex];
-  renderWizardMap(device.serial);
-  dashboardView.renderDeviceSettings(device, configuredBlock() ?? {}, messages, wizardElements);
-  wizardHomeKit.hidden = !(device.preferences?.length > 0);
-  wizardProgress.textContent = (messages.wizardProgress ?? '')
-    .replace('{current}', String(wizardIndex + 1))
-    .replace('{total}', String(wizardSteps.length));
-  // Only a camera has a picture to show; any other device's step is its settings alone.
-  wizardLive.hidden = device.deviceClass !== 'camera';
-  wizardLiveControls.hidden = wizardLive.hidden;
-  if (!wizardLive.hidden) void showWizardCamera(device.serial, device.enabled);
-}
-
-function goToWizardStep(index) {
-  if (index < 0 || index >= wizardSteps.length || index === wizardIndex) return;
-  wizardIndex = index;
-  void renderWizardStep();
-}
-
-menuWizard.addEventListener('click', () => openSetupWizard(menuWizard));
-wizardClose.addEventListener('click', () => closeDashboardPanel());
-wizardLiveStop.addEventListener('click', () => stopWizardLive());
-wizardLivePlay.addEventListener('click', () => {
-  const device = wizardSteps[wizardIndex];
-  if (device) startWizardLive(device.serial);
-});
-wizardMap.addEventListener('click', (event) => {
-  const serial = event.target?.closest?.('[data-serial]')?.dataset?.serial;
-  goToWizardStep(wizardSteps.findIndex((device) => device.serial === serial));
-});
-// Closing a wizard that waits for a restart keeps it due; finishing one that walked the devices does not.
-wizardFinish.addEventListener('click', () => {
-  if (wizardPluginUp()) wizardPending(false);
-  closeDashboardPanel();
-});
-window.addEventListener?.('pagehide', () => stopWizardLive());
-
 function openAuthentication() {
   diagnosticsPanel.hidden = true;
   advancedPanel.hidden = true;
   devicePanel.hidden = true;
-  wizardPanel.hidden = true;
-  stopWizardLive();
   dashboard.hidden = true;
   setupContent.hidden = false;
   masthead.hidden = false;
@@ -1760,7 +1411,6 @@ async function showDashboard() {
     warmUpCandidates = Array.isArray(snapshot.warmUpCandidates) ? snapshot.warmUpCandidates : [];
     // Kept beside the render that drew them, so opening a tile finds the device that tile stands for.
     dashboardDevices = snapshot.devices ?? [];
-    dashboardPluginState = snapshot.state;
     dashboardAttention = dashboardView.render(snapshot, configuredBlock() ?? {}, messages, dashboardElements);
     if (snapshot.state === 'authentication-required' && snapshot.devices?.length > 0 && !reauthDialog.open) {
       reauthDialog.showModal?.();
@@ -1816,11 +1466,8 @@ async function handleResult(result) {
     authForm.hidden = true;
     authStatus.textContent = messages.authSuccess ?? '';
     // The devices this sign-in discovered are already recorded, so the flow ends on them rather than on a notice.
-    if (await saveAuthenticatedConfig()) {
-      await showDashboard();
-      wizardPending(true);
-      await openSetupWizard();
-    } else authStatus.textContent = messages.authSaveFailed ?? '';
+    if (await saveAuthenticatedConfig()) await showDashboard();
+    else authStatus.textContent = messages.authSaveFailed ?? '';
   } else {
     authForm.hidden = false;
     authStatus.textContent = messages[AUTH_OUTCOMES[result.status] ?? 'authFailed'] ?? '';
@@ -1973,6 +1620,5 @@ homebridge.addEventListener('ready', async () => {
   trustedDeviceInput.value = configured?.trustedDeviceName ?? 'Homebridge Eufy';
   if (configured) {
     await showDashboard();
-    if (wizardPending() && wizardPluginUp()) await openSetupWizard();
   }
 });
