@@ -273,13 +273,14 @@ function attachCameraControls(context: AdapterAttachmentContext): AttachedAdapte
       'camera',
       'enabled',
       () => camera.setEnabled!(value),
-      () => undefined,
-    ).catch((error: unknown) => {
-      try {
-        enabledPower.updateValue(readEnabled());
-      } catch {}
-      throw error;
-    });
+      (failed) => {
+        try {
+          if (failed) {
+            enabledPower.updateValue(readEnabled());
+          }
+        } catch {}
+      },
+    );
   });
 
   /**
