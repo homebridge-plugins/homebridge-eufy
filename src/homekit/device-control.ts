@@ -1,4 +1,12 @@
-import { CapabilityNotSupportedError, type AnyDeviceEvent } from '@mega-yfue/eufy-sdk';
+import {
+  CapabilityNotSupportedError,
+  CommandResultError,
+  DeviceChannelUnresolvedError,
+  MegaApiError,
+  SessionExpiredError,
+  StationUnreachableError,
+  type AnyDeviceEvent,
+} from '@mega-yfue/eufy-sdk';
 
 import type { AdapterAttachmentContext, AdapterEventTrace } from './adapter.js';
 
@@ -67,6 +75,32 @@ export function enablementAnnouncement(
         ? 'poll'
         : undefined;
   return announcedBy === undefined ? undefined : { event: ENABLEMENT_EVENT_TRACE, observation: observe(), announcedBy };
+}
+
+/** Why an SDK write failed, as a closed name and the device's or cloud's own integer result code, never a message. */
+export interface OperationFailure {
+  failure: string;
+  resultCode?: number;
+}
+
+/** The one table that names an SDK failure; the sanitizer in diagnostics.ts allowlists exactly these names. */
+export function operationFailure(cause: unknown): OperationFailure {
+  const code = cause instanceof CommandResultError || cause instanceof MegaApiError ? cause.code : undefined;
+  const failure =
+    cause instanceof StationUnreachableError
+      ? 'station-unreachable'
+      : cause instanceof CommandResultError
+        ? code === undefined
+          ? 'device-unanswered'
+          : 'device-refused'
+        : cause instanceof MegaApiError
+          ? 'cloud-refused'
+          : cause instanceof SessionExpiredError
+            ? 'session-expired'
+            : cause instanceof DeviceChannelUnresolvedError
+              ? 'channel-unresolved'
+              : 'unclassified';
+  return { failure, ...(Number.isInteger(code) ? { resultCode: code } : {}) };
 }
 
 /** Operation lifetime retained across adapter replacement, so a write in flight survives reconciliation. */
@@ -174,6 +208,7 @@ export function deviceOperationIssuer({
             : error === OPERATION_TIMEOUT
               ? 'timeout'
               : 'operation-failure',
+          ...(unsupported || error === OPERATION_TIMEOUT ? {} : operationFailure(error)),
         });
       }
       throw new hap.HapStatusError(
@@ -293,6 +328,7 @@ export class PersistentMemberWrites<T> {
       condition: 'operation' | 'reconciliation',
       active: boolean,
       reason: 'operation-failure' | 'capability-not-supported' | 'timeout' | 'expired' | 'recovered',
+      detail?: OperationFailure,
     ) => void,
     /** Hands HomeKit back to the adapter, which decides per cause whether to re-present anything. */
     private readonly restore: (cause: 'completed' | 'late-completed' | 'failed' | 'timed-out' | 'expired') => void,
@@ -451,7 +487,12 @@ export class PersistentMemberWrites<T> {
       this.startQueued();
       return;
     }
-    this.diagnose('operation', true, nonRetryable ? 'capability-not-supported' : 'operation-failure');
+    this.diagnose(
+      'operation',
+      true,
+      nonRetryable ? 'capability-not-supported' : 'operation-failure',
+      nonRetryable ? undefined : operationFailure(cause),
+    );
     this.active = undefined;
     this.startQueued();
   }

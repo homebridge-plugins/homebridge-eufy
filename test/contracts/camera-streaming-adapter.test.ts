@@ -3083,6 +3083,7 @@ describe('camera streaming bundle adapter', () => {
       member: 'enabled',
       active: true,
       reason: 'operation-failure',
+      failure: 'unclassified',
     });
   });
 

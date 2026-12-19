@@ -307,7 +307,7 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
         state.writes!.observe();
       }
     },
-    (condition, active, reason) => {
+    (condition, active, reason, detail) => {
       const code = condition === 'operation' ? 'arming-operation-failed' : 'arming-reconciliation-expired';
       if (condition === 'operation') {
         state.operationFault = active;
@@ -315,7 +315,7 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
         state.reconciliationFault = active;
       }
       updateStatusFault();
-      context.diagnose({ code, capability: 'arming', member: 'mode', active, reason });
+      context.diagnose({ code, capability: 'arming', member: 'mode', active, reason, ...detail });
       if (!active) {
         context.observed(code);
       }

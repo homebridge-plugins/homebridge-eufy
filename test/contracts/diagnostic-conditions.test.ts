@@ -1053,6 +1053,33 @@ describe('diagnostic conditions', () => {
     }
   });
 
+  /** A control that failed says why in the record, by a closed name and the device's own integer, never a message. */
+  it('retains the typed failure of a control and drops one outside the closed set', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-failure-'));
+    const logger = createDiagnosticLogger({ debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() }, root);
+    const conditions = new DiagnosticConditions(logger);
+    const base = { code: 'arming-operation-failed', capability: 'arming', member: 'mode', active: true };
+    try {
+      conditions.reportHomeKit({ ...base, reason: 'operation-failure', failure: 'device-refused', resultCode: -104 }, [
+        'T8000P0000000000',
+      ]);
+      conditions.reportHomeKit({ ...base, reason: 'timeout', failure: 'T8000P0000000000 refused', resultCode: 1.5 }, [
+        'T8000P0000000000',
+      ]);
+      await logger.flush?.();
+      const records = readFileSync(join(root, 'logs', 'homebridge-eufy.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(records[0]).toMatchObject({ failure: 'device-refused', resultCode: -104 });
+      expect(records[1]).not.toHaveProperty('failure');
+      expect(records[1]).not.toHaveProperty('resultCode');
+      expect(JSON.stringify(records)).not.toContain('T8000P0000000000');
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
   it('attributes every reason a camera is unavailable for recording', () => {
     const warn = vi.fn();
     const info = vi.fn();

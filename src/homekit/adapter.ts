@@ -45,6 +45,10 @@ export interface AdapterDiagnostic {
   member: string;
   active: boolean;
   reason: string;
+  /** The SDK's typed failure, where the reason is an operation failure: a closed name, never a message. */
+  failure?: string;
+  /** The integer result code the device or cloud answered with. */
+  resultCode?: number;
 }
 
 /** A redacted account of one capability event handled in debug mode. */
