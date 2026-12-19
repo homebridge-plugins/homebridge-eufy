@@ -1,13 +1,14 @@
-import type {
-  AnyDeviceEvent,
-  ArmingMode,
-  AvailabilityObservation,
-  Device,
-  EufyMega,
-  FcmStore,
-  Logger,
-  RealtimeReadiness,
-  SessionStore,
+import {
+  MegaApiError,
+  type AnyDeviceEvent,
+  type ArmingMode,
+  type AvailabilityObservation,
+  type Device,
+  type EufyMega,
+  type FcmStore,
+  type Logger,
+  type RealtimeReadiness,
+  type SessionStore,
 } from '@mega-yfue/eufy-sdk';
 
 import type { EufyConfig } from '../configuration.js';
@@ -50,6 +51,8 @@ export type SdkLogger = Partial<PlatformLogger>;
 
 /** How long discovery waits on realtime startup, which can stall without settling; startup continues in the background. */
 const REALTIME_WAIT_MS = 60_000;
+/** The cloud's answer to a house guard-mode write this account may not make; the station still takes its own. */
+const HOUSE_MODE_REFUSED = 290002;
 
 export type SdkClientFactory = (config: EufyConfig, stores?: RuntimeClientStores, logger?: SdkLogger) => SdkClient;
 
@@ -231,8 +234,9 @@ export class PersistedSdkClient implements SdkClient {
 
   /**
    * Arms the house `serial` is in, and rejects only where that station's own write failed: every other station
-   * of the house reports its mode on its own `armingModeChanged`. A device the device list places in no house
-   * is written its own guard mode instead, by the integer its `arming.mode` read labels with `mode`.
+   * of the house reports its mode on its own `armingModeChanged`. A device the device list places in no house,
+   * or in a house whose guard mode the cloud refuses this account with `290002`, is written its own guard mode
+   * instead, by the integer its `arming.mode` read labels with `mode`.
    */
   async setHouseMode(serial: string, mode: ArmingMode): Promise<void> {
     if (!this.client) {
@@ -241,17 +245,27 @@ export class PersistedSdkClient implements SdkClient {
     const houseId = this.houseIds.has(serial)
       ? this.houseIds.get(serial)
       : (await this.client.getDevices()).find((device) => device.sn === serial)?.houseId;
-    if (!houseId) {
+    const ownMode = (): Promise<void> => {
       const device = this.registry.get(serial);
       const labels = device && indexDeviceEvidence(device.describe()).members.get('arming.mode.read')?.labels;
       const wire = Object.keys(labels ?? {}).find((value) => labels?.[value] === mode);
       const arming = device?.arming?.();
       if (!arming || wire === undefined) {
-        throw new Error('this device is in no house and reports no guard mode to write');
+        throw new Error('this device reports no guard mode of its own to write');
       }
       return arming.setMode(Number(wire));
+    };
+    if (!houseId) {
+      return ownMode();
     }
-    const own = (await this.client.setHouseMode(houseId, mode)).find((result) => result.sn === serial);
+    const results = await this.client.setHouseMode(houseId, mode).catch((error: unknown) => {
+      if (error instanceof MegaApiError && error.code === HOUSE_MODE_REFUSED) return undefined;
+      throw error;
+    });
+    if (!results) {
+      return ownMode();
+    }
+    const own = results.find((result) => result.sn === serial);
     if (own?.result === 'failed') {
       throw own.error;
     }

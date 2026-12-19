@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {
   ArmingMode,
   DeviceChannelUnresolvedError,
+  MegaApiError,
   SessionExpiredError,
   type AvailabilityObservation,
   type Device,
@@ -818,12 +819,23 @@ describe('persisted runtime owner', () => {
     expect(getDevices).toHaveBeenCalledOnce();
   });
 
-  /** A device the device list places in no house is armed on its own guard mode, by the integer it reads. */
-  it('writes the station its own mode where it is in no house', async () => {
+  /**
+   * A device in no house, or in a house whose guard mode the cloud refuses this account, is armed on its own guard
+   * mode, by the integer it reads.
+   */
+  it.each([
+    ['in no house', undefined, vi.fn()],
+    [
+      'in a house the cloud refuses',
+      'synthetic-house',
+      vi.fn(async () => {
+        throw new MegaApiError('synthetic refusal', 290002, 200);
+      }),
+    ],
+  ])('writes the station its own mode where it is %s', async (_, houseId, setHouseMode) => {
     const { persistence } = await activeRuntime();
     const active = await persistence.active();
     const setMode = vi.fn(async () => undefined);
-    const setHouseMode = vi.fn();
     const arming = {
       capability: 'arming',
       accessor: 'arming',
@@ -850,7 +862,7 @@ describe('persisted runtime owner', () => {
       waitForRealtime: vi.fn(async () => realtimeReady()),
       on: vi.fn(),
       off: vi.fn(),
-      getDevices: vi.fn(async () => [{ sn: 'synthetic-shared' }]),
+      getDevices: vi.fn(async () => [{ sn: 'synthetic-shared', ...(houseId ? { houseId } : {}) }]),
       getDevice: vi.fn(async () => device),
       setHouseMode,
       disconnect: vi.fn(async () => undefined),
@@ -864,7 +876,7 @@ describe('persisted runtime owner', () => {
 
     await runtime.setHouseMode('synthetic-shared', ArmingMode.disarmed);
     expect(setMode).toHaveBeenCalledExactlyOnceWith(63);
-    expect(setHouseMode).not.toHaveBeenCalled();
+    expect(setHouseMode).toHaveBeenCalledTimes(houseId ? 1 : 0);
   });
 
   it('degrades when every wired station fails to start', async () => {
