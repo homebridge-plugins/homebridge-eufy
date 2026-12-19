@@ -115,10 +115,8 @@ body {
 }
 
 .shell {
-  width: min(100%, 720px);
   height: auto !important;
   max-height: none !important;
-  margin: 0 auto;
   overflow: visible !important;
   scrollbar-width: none;
   padding: 4px 0 20px;
@@ -289,13 +287,6 @@ h2 {
 .diagnostics-stage {
   display: grid;
   gap: 12px;
-}
-
-.diagnostics-surface {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--panel);
-  padding: clamp(16px, 4vw, 24px);
 }
 
 .diagnostics-question {
