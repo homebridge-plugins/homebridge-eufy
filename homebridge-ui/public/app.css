@@ -269,7 +269,7 @@ h2 {
 }
 
 .diagnostics-panel select,
-.wizard-setting select {
+.device-setting select {
   width: 100%;
   min-height: 44px;
   margin-top: 8px;
@@ -2384,15 +2384,14 @@ p.wizard-map-base {
   left: 75%;
 }
 
-.wizard-card {
-  padding: 12px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--panel);
+.device-card {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
 }
 
-.wizard-card h3 {
+.device-card h3 {
   margin: 0 0 4px;
+  font-size: inherit;
 }
 
 .wizard-live-spinner {
@@ -2419,14 +2418,14 @@ p.wizard-map-base {
   }
 }
 
-.wizard-setting {
+.device-setting {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
-.wizard-setting select {
+.device-setting select {
   width: auto;
   min-width: 160px;
   margin-top: 0;

@@ -124,6 +124,11 @@
         </div>
       </div>
       <div class="preference-grid" data-device-settings-controls></div>
+      <section class="device-card" data-device-eufy hidden aria-labelledby="device-eufy-title">
+        <h3 id="device-eufy-title" data-i18n="deviceEufySettings"></h3>
+        <p class="preference-note" data-i18n="deviceEufyHelp"></p>
+        <div class="preference-grid" data-device-eufy-settings></div>
+      </section>
       <button type="button" data-device-diagnose hidden data-i18n="deviceDiagnose"></button>
       <button type="button" data-device-diagnose-motion hidden data-i18n="deviceDiagnoseMotion"></button>
     </section>
@@ -255,7 +260,7 @@
           <p class="wizard-live-status" role="status" aria-live="polite" data-wizard-live-status></p>
         </div>
       </div>
-      <form class="wizard-card" data-wizard-live-controls hidden aria-labelledby="wizard-live-title">
+      <form class="device-card" data-wizard-live-controls hidden aria-labelledby="wizard-live-title">
         <h3 id="wizard-live-title" data-i18n="wizardLiveTitle"></h3>
         <p class="preference-note" data-i18n="wizardLiveHelp"></p>
         <div class="preference-grid">
@@ -305,15 +310,10 @@
         <span data-i18n="wizardLiveDiagnoseHelp"></span>
         <button type="button" data-wizard-live-diagnose-start data-i18n="wizardLiveDiagnose"></button>
       </p>
-      <section class="wizard-card" data-wizard-homekit aria-labelledby="wizard-homekit-title">
+      <section class="device-card" data-wizard-homekit aria-labelledby="wizard-homekit-title">
         <h3 id="wizard-homekit-title" data-i18n="wizardHomeKitTitle"></h3>
         <p class="preference-note" data-i18n="wizardHomeKitHelp"></p>
         <div class="preference-grid" data-wizard-controls></div>
-      </section>
-      <section class="wizard-card" data-wizard-eufy hidden aria-labelledby="wizard-eufy-title">
-        <h3 id="wizard-eufy-title" data-i18n="wizardEufySettings"></h3>
-        <p class="preference-note" data-i18n="wizardEufyHelp"></p>
-        <div class="preference-grid" data-wizard-settings></div>
       </section>
       <div class="wizard-nav">
         <button type="button" data-wizard-finish></button>

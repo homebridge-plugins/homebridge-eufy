@@ -121,13 +121,13 @@ const wizardLiveSave = document.querySelector('[data-wizard-live-save]');
 const wizardLiveEncoder = document.querySelector('[data-wizard-live-encoder]');
 const wizardLiveDiagnose = document.querySelector('[data-wizard-live-diagnose]');
 const wizardLiveDiagnoseStart = document.querySelector('[data-wizard-live-diagnose-start]');
-const wizardSettings = document.querySelector('[data-wizard-settings]');
 const wizardControls = document.querySelector('[data-wizard-controls]');
 const wizardFinish = document.querySelector('[data-wizard-finish]');
 const wizardMap = document.querySelector('[data-wizard-map]');
 const wizardStage = document.querySelector('[data-wizard-stage]');
 const wizardHomeKit = document.querySelector('[data-wizard-homekit]');
-const wizardEufy = document.querySelector('[data-wizard-eufy]');
+const deviceEufy = document.querySelector('[data-device-eufy]');
+const deviceEufySettings = document.querySelector('[data-device-eufy-settings]');
 
 let messages = {};
 let pluginConfig = [];
@@ -1269,12 +1269,90 @@ async function updateConfig(block) {
   else homebridge.enableSaveButton();
 }
 
+/** The eufy settings the device panel offers, each with the label its control is named by. */
+const EUFY_SETTING_LABELS = {
+  motionDetection: 'deviceMotionDetection',
+  nightVision: 'deviceNightVision',
+  notificationStyle: 'deviceNotificationStyle',
+};
+
+/** One control per eufy setting the device states and can change, named and valued the way the camera describes it. */
+function eufySettingControl(setting) {
+  const label = messages[EUFY_SETTING_LABELS[setting.setting]] ?? setting.setting;
+  const wrapper = document.createElement('label');
+  wrapper.className = typeof setting.value === 'boolean' ? 'toggle' : 'device-setting';
+  wrapper.dataset.setting = '';
+  const name = document.createElement('span');
+  name.className = 'setting-label';
+  name.textContent = label;
+  let control;
+  if (typeof setting.value === 'boolean') {
+    control = document.createElement('input');
+    control.type = 'checkbox';
+    control.checked = setting.value;
+    wrapper.append(control, name);
+  } else {
+    control = document.createElement('select');
+    for (const [value, text] of Object.entries(setting.labels ?? { [setting.value]: String(setting.value) })) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = text;
+      option.selected = Number(value) === setting.value;
+      control.append(option);
+    }
+    wrapper.append(name, control);
+  }
+  control.dataset.eufySetting = setting.setting;
+  return wrapper;
+}
+
+async function renderDeviceEufy(serial) {
+  let answer;
+  try {
+    answer = await requestWithinDeadline('/device/settings', { serial }, 12000);
+  } catch {
+    answer = undefined;
+  }
+  if (deviceDiagnose.dataset.serial !== serial) return;
+  const writable = (answer?.settings ?? []).filter((setting) => setting.writable);
+  if (writable.length === 0) return;
+  const status = document.createElement('p');
+  status.className = 'preference-note';
+  status.setAttribute('role', 'status');
+  status.dataset.deviceEufyStatus = '';
+  deviceEufySettings.replaceChildren(...writable.map(eufySettingControl), status);
+  deviceEufy.hidden = false;
+}
+
+deviceEufySettings.addEventListener('change', async (event) => {
+  const control = event.target;
+  const setting = control?.dataset?.eufySetting;
+  if (!setting) return;
+  const value = control.type === 'checkbox' ? control.checked : Number(control.value);
+  const status = deviceEufySettings.querySelector('[data-device-eufy-status]');
+  control.disabled = true;
+  status.textContent = messages.deviceSettingSending ?? '';
+  try {
+    // Past the plugin's own write bound, so its answer arrives before the page gives up.
+    const answer = await requestWithinDeadline('/device/settings/write', { serial: deviceDiagnose.dataset.serial, setting, value }, 40000);
+    // A write that reached the camera is not yet a camera that changed, so the step says sent rather than done.
+    status.textContent = answer?.ok ? (messages.deviceSettingSent ?? '') : (messages.deviceSettingFailed ?? '');
+  } catch {
+    status.textContent = messages.deviceSettingFailed ?? '';
+  } finally {
+    control.disabled = false;
+  }
+});
+
 dashboardView.bindPreferences(dashboardElements, configuredBlock, updateConfig, () => messages, (serial, trigger) => {
   const device = dashboardDevices.find((candidate) => candidate.serial === serial);
   if (!device) return;
   dashboardView.renderDeviceSettings(device, configuredBlock() ?? {}, messages, dashboardElements);
   for (const [button, guide] of DEVICE_GUIDES) button.hidden = !GUIDE_PICKS[guide][1](device) || Boolean(device.diagnosticOnly);
   deviceDiagnose.dataset.serial = serial;
+  deviceEufySettings.replaceChildren();
+  deviceEufy.hidden = true;
+  void renderDeviceEufy(serial);
   openDashboardPanel(devicePanel, trigger);
 });
 for (const [button, guide] of DEVICE_GUIDES) {
@@ -1297,12 +1375,6 @@ const wizardElements = {
   deviceSettingsTitle: wizardTitle,
   deviceSettingsEyebrow: wizardEyebrow,
   deviceSettingsControls: wizardControls,
-};
-/** The eufy settings the wizard offers, each with the label its control is named by. */
-const EUFY_SETTING_LABELS = {
-  motionDetection: 'wizardMotionDetection',
-  nightVision: 'wizardNightVision',
-  notificationStyle: 'wizardNotificationStyle',
 };
 
 /** Whether a plugin is running to stream and change settings: a degraded one still holds its devices. */
@@ -1525,54 +1597,6 @@ homebridge.addEventListener('device-live-end', (event) => {
   }
 });
 
-/** One control per eufy setting the device states and can change, named and valued the way the camera describes it. */
-function eufySettingControl(setting) {
-  const label = messages[EUFY_SETTING_LABELS[setting.setting]] ?? setting.setting;
-  const wrapper = document.createElement('label');
-  wrapper.className = typeof setting.value === 'boolean' ? 'toggle' : 'wizard-setting';
-  wrapper.dataset.setting = '';
-  const name = document.createElement('span');
-  name.className = 'setting-label';
-  name.textContent = label;
-  let control;
-  if (typeof setting.value === 'boolean') {
-    control = document.createElement('input');
-    control.type = 'checkbox';
-    control.checked = setting.value;
-    wrapper.append(control, name);
-  } else {
-    control = document.createElement('select');
-    for (const [value, text] of Object.entries(setting.labels ?? { [setting.value]: String(setting.value) })) {
-      const option = document.createElement('option');
-      option.value = value;
-      option.textContent = text;
-      option.selected = Number(value) === setting.value;
-      control.append(option);
-    }
-    wrapper.append(name, control);
-  }
-  control.dataset.eufySetting = setting.setting;
-  return wrapper;
-}
-
-async function renderWizardSettings(serial) {
-  let answer;
-  try {
-    answer = await requestWithinDeadline('/device/settings', { serial }, 12000);
-  } catch {
-    answer = undefined;
-  }
-  if (wizardSteps[wizardIndex]?.serial !== serial) return;
-  const writable = (answer?.settings ?? []).filter((setting) => setting.writable);
-  if (writable.length === 0) return;
-  const status = document.createElement('p');
-  status.className = 'preference-note';
-  status.setAttribute('role', 'status');
-  status.dataset.wizardSettingsStatus = '';
-  wizardSettings.replaceChildren(...writable.map(eufySettingControl), status);
-  wizardEufy.hidden = false;
-}
-
 /** One device on the map: a button that opens its step, marked as the current one where it is. */
 function wizardMapEntry(device, current) {
   const entry = document.createElement('button');
@@ -1608,33 +1632,10 @@ function renderWizardMap(current) {
   );
 }
 
-wizardSettings.addEventListener('change', async (event) => {
-  const control = event.target;
-  const setting = control?.dataset?.eufySetting;
-  const device = wizardSteps[wizardIndex];
-  if (!setting || !device) return;
-  const value = control.type === 'checkbox' ? control.checked : Number(control.value);
-  const status = wizardSettings.querySelector('[data-wizard-settings-status]');
-  control.disabled = true;
-  status.textContent = messages.wizardSettingSending ?? '';
-  try {
-    // Past the plugin's own write bound, so its answer arrives before the page gives up.
-    const answer = await requestWithinDeadline('/device/settings/write', { serial: device.serial, setting, value }, 40000);
-    // A write that reached the camera is not yet a camera that changed, so the step says sent rather than done.
-    status.textContent = answer?.ok ? (messages.wizardSettingSent ?? '') : (messages.wizardSettingFailed ?? '');
-  } catch {
-    status.textContent = messages.wizardSettingFailed ?? '';
-  } finally {
-    control.disabled = false;
-  }
-});
-
 async function renderWizardStep() {
   stopWizardLive();
   wizardLiveHomeKit.hidden = true;
-  wizardSettings.replaceChildren();
   wizardControls.replaceChildren();
-  wizardEufy.hidden = true;
   const restart = !wizardPluginUp();
   const empty = restart || wizardSteps.length === 0;
   wizardRestart.hidden = !restart;
@@ -1659,7 +1660,6 @@ async function renderWizardStep() {
   wizardLive.hidden = device.deviceClass !== 'camera';
   wizardLiveControls.hidden = wizardLive.hidden;
   if (!wizardLive.hidden) void showWizardCamera(device.serial, device.enabled);
-  await renderWizardSettings(device.serial);
 }
 
 function goToWizardStep(index) {
