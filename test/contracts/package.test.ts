@@ -51,7 +51,6 @@ async function renderUi(
     missingEvidence: [],
     partialExportAvailable: false,
   },
-  wizardPending = false,
 ) {
   function interactiveElement<T extends object>(state: T) {
     const listeners: Record<string, Array<(event?: { preventDefault(): void }) => void | Promise<void>>> = {};
@@ -247,46 +246,6 @@ async function renderUi(
   const deviceSettingsTitle = { textContent: '' };
   const deviceSettingsEyebrow = { textContent: '' };
   const deviceSettingsControls = interactiveElement({ innerHTML: '' });
-  const menuWizard = interactiveElement({});
-  const wizardClose = interactiveElement({ focus() {} });
-  const wizardPanel = { hidden: true, scrollIntoView() {}, querySelector: () => wizardClose };
-  const wizardProgress = { textContent: '' };
-  const wizardTitle = { textContent: '' };
-  const wizardEyebrow = { textContent: '' };
-  const wizardRestart = { hidden: true };
-  const wizardLive = { hidden: true };
-  const wizardLiveImage = { hidden: true, src: '' };
-  const wizardLiveHomeKit = { hidden: true, src: '' };
-  const wizardLiveCamera = { hidden: true };
-  const wizardLiveHomeKitSpinner = { hidden: true };
-  const wizardLiveSave = interactiveElement({});
-  const wizardLiveControls = interactiveElement({
-    hidden: true,
-    elements: {
-      ask: { value: 'wifi' },
-      liveVideoPassthrough: { checked: false },
-      ignoreHomeBitRate: { checked: false },
-      hardwareVideoEncoder: { checked: false },
-      smallVideoPackets: { checked: false },
-    } as Record<string, { value?: string; checked?: boolean }>,
-  });
-  const wizardLiveStatus = { textContent: '' };
-  const wizardLivePlay = interactiveElement({ hidden: false });
-  const wizardLiveStop = interactiveElement({ hidden: true });
-  const wizardLiveSpinner = { hidden: true };
-  const wizardLiveEncoder = { hidden: true, textContent: '' };
-  const wizardLiveDiagnose = { hidden: true };
-  const wizardLiveDiagnoseStart = interactiveElement({});
-  const wizardFinish = interactiveElement({ textContent: '' });
-  const wizardMap = interactiveElement({
-    hidden: false,
-    children: [] as unknown[],
-    replaceChildren(...children: unknown[]) {
-      this.children = children;
-    },
-  });
-  const wizardStage = { hidden: false };
-  const wizardHomeKit = { hidden: false };
   const deviceEufy = { hidden: true };
   const deviceEufyStatus = { textContent: '' };
   const deviceEufySettings = interactiveElement({
@@ -296,14 +255,7 @@ async function renderUi(
     },
     querySelector: () => deviceEufyStatus,
   });
-  const wizardControls = interactiveElement({
-    innerHTML: '',
-    replaceChildren() {
-      this.innerHTML = '';
-    },
-  });
   const pushListeners: Record<string, (event: { data: unknown }) => void> = {};
-  const storage = new Map<string, string>(wizardPending ? [['homebridge-eufy.setup-wizard-pending', 'pending']] : []);
   const advancedPolling = interactiveElement({
     value: '',
     validityMessage: '',
@@ -491,34 +443,8 @@ async function renderUi(
           '[data-warm-up-add-all]': warmUpAddAll,
           '[data-warm-up-remove]': warmUpRemove,
           '[data-warm-up-remove-all]': warmUpRemoveAll,
-          '[data-menu-wizard]': menuWizard,
-          '[data-setup-wizard]': wizardPanel,
-          '[data-wizard-close]': wizardClose,
-          '[data-wizard-progress]': wizardProgress,
-          '[data-wizard-title]': wizardTitle,
-          '[data-wizard-eyebrow]': wizardEyebrow,
-          '[data-wizard-restart]': wizardRestart,
-          '[data-wizard-live]': wizardLive,
-          '[data-wizard-live-image]': wizardLiveImage,
-          '[data-wizard-live-homekit]': wizardLiveHomeKit,
-          '[data-wizard-live-camera]': wizardLiveCamera,
-          '[data-wizard-live-homekit-spinner]': wizardLiveHomeKitSpinner,
-          '[data-wizard-live-controls]': wizardLiveControls,
-          '[data-wizard-live-save]': wizardLiveSave,
-          '[data-wizard-live-status]': wizardLiveStatus,
-          '[data-wizard-live-play]': wizardLivePlay,
-          '[data-wizard-live-stop]': wizardLiveStop,
-          '[data-wizard-live-spinner]': wizardLiveSpinner,
-          '[data-wizard-live-encoder]': wizardLiveEncoder,
-          '[data-wizard-live-diagnose]': wizardLiveDiagnose,
-          '[data-wizard-live-diagnose-start]': wizardLiveDiagnoseStart,
-          '[data-wizard-finish]': wizardFinish,
-          '[data-wizard-map]': wizardMap,
-          '[data-wizard-stage]': wizardStage,
-          '[data-wizard-homekit]': wizardHomeKit,
           '[data-device-eufy]': deviceEufy,
           '[data-device-eufy-settings]': deviceEufySettings,
-          '[data-wizard-controls]': wizardControls,
         }[selector];
       },
       querySelectorAll(selector: string) {
@@ -707,43 +633,15 @@ async function renderUi(
     },
     setTimeout,
     window: browserWindow,
-    localStorage: {
-      getItem: (key: string) => storage.get(key) ?? null,
-      setItem: (key: string, value: string) => storage.set(key, value),
-      removeItem: (key: string) => storage.delete(key),
-    },
   });
 
   await ready?.();
   return {
     plugin,
-    menuWizard,
-    wizardPanel,
-    wizardProgress,
-    wizardTitle,
-    wizardRestart,
-    wizardLive,
-    wizardLiveImage,
-    wizardLiveHomeKit,
-    wizardLiveCamera,
-    wizardLiveHomeKitSpinner,
-    wizardLiveControls,
-    wizardLiveSave,
-    wizardLiveStatus,
-    wizardLivePlay,
-    wizardLiveStop,
-    wizardLiveSpinner,
-    wizardLiveEncoder,
-    wizardLiveDiagnose,
-    wizardLiveDiagnoseStart,
-    wizardFinish,
-    wizardMap,
     deviceEufy,
     deviceEufySettings,
     deviceEufyStatus,
-    wizardControls,
     pushListeners,
-    storage,
     firstSetup,
     authForm,
     authStatus,
@@ -1165,20 +1063,6 @@ describe('packed plugin', () => {
         'trustedDeviceLabel',
         'updatePendingAction',
         'updatePendingTitle',
-        'wizardHomeKitHelp',
-        'wizardHomeKitTitle',
-        'wizardLiveAsk',
-        'wizardLiveAskCellular',
-        'wizardLiveAskWifi',
-        'wizardLiveCamera',
-        'wizardLiveDiagnose',
-        'wizardLiveHelp',
-        'wizardLiveSave',
-        'wizardLiveTitle',
-        'wizardLiveThisCamera',
-        'wizardLiveAllCameras',
-        'wizardLiveDiagnoseHelp',
-        'wizardRestartSummary',
       ].sort(),
     );
     expect(translatedLabelKeys).toEqual([
@@ -1190,16 +1074,11 @@ describe('packed plugin', () => {
       'closeAdvanced',
       'closeDetails',
       'closeDiagnostics',
-      'closeWizard',
       'dashboardActionsLabel',
       'menuAdvanced',
       'menuDiagnostics',
       'menuRelogin',
-      'menuWizard',
       'setupSequenceLabel',
-      'wizardLivePlay',
-      'wizardLiveStop',
-      'wizardMapLabel',
     ]);
     /**
      * A condition the dashboard names is worded under the log keys it is reported with, and the ones the page
@@ -1242,17 +1121,6 @@ describe('packed plugin', () => {
       'captchaRetry',
       'twoFactorLabel',
       'twoFactorSent',
-      'wizardClose',
-      'wizardFinish',
-      'wizardLiveFailed',
-      'wizardLiveEncoder',
-      'wizardLiveHomeKit',
-      'wizardLiveUnplayable',
-      'wizardLiveStarting',
-      'wizardMapBase',
-      'wizardMapStandalone',
-      'wizardProgress',
-      'wizardTitle',
       'cameraOwnArming',
       'categoryClean',
       'categoryLife',
@@ -2922,241 +2790,5 @@ describe('packed plugin', () => {
     };
 
     expect(plugin.default).toBeTypeOf('function');
-  });
-});
-
-describe('setup wizard', () => {
-  const repository = fileURLToPath(new URL('../..', import.meta.url));
-  const publicDirectory = join(repository, 'homebridge-ui', 'public');
-  const script = pageScripts(readFileSync(join(publicDirectory, 'index.html'), 'utf8'))
-    .map((file) => readFileSync(join(publicDirectory, file), 'utf8'))
-    .join('\n');
-  const catalogs = Object.fromEntries(
-    ['en', 'fr'].map((language) => [
-      `i18n/${language}.json`,
-      JSON.parse(readFileSync(join(publicDirectory, 'i18n', `${language}.json`), 'utf8')) as Record<string, string>,
-    ]),
-  );
-  const en = catalogs['i18n/en.json'];
-  const block = { platform: 'HomebridgeEufy', username: 'guest@example.invalid', password: 'synthetic-password' };
-  const base = {
-    serial: 'T8010P0000000000',
-    name: 'Synthetic Base',
-    modelName: 'Synthetic HomeBase',
-    deviceClass: 'homebase',
-    category: 'security',
-    preferences: ['represented', 'armingModes'],
-    representation: ['arming.security-system'],
-    represented: true,
-  };
-  const camera = {
-    serial: 'T8000P0000000000',
-    name: 'Synthetic Camera',
-    modelName: 'Synthetic Cam',
-    deviceClass: 'camera',
-    category: 'security',
-    preferences: ['represented', 'snapshotMode'],
-    representation: ['camera.streaming'],
-    represented: true,
-    station: base.serial,
-  };
-  const standalone = { ...camera, serial: 'T8170P0000000000', name: 'Synthetic Solo', station: undefined };
-  const sensor = {
-    ...camera,
-    serial: 'T8900P0000000000',
-    name: 'Synthetic Sensor',
-    deviceClass: 'sensor',
-    artwork: 'assets/devices/T8900.png',
-  };
-  const diagnosed = { ...camera, serial: 'T8000P0000000009', diagnosticOnly: true };
-  type MapNode = { textContent?: string; children?: MapNode[]; attributes?: Record<string, string> };
-  const names = (nodes: MapNode[]): unknown =>
-    nodes.map((node) => ({
-      title: node.children?.[0]?.textContent,
-      members: node.children?.[1]?.children?.map((member) => member.textContent),
-    }));
-
-  /**
-   * A sign-in always leaves Homebridge to restart, so the wizard says so and remembers it is due rather than
-   * walking devices no running plugin can show.
-   */
-  it('asks for a restart after a sign-in and remembers it is due', async () => {
-    const ui = await renderUi(
-      script,
-      [],
-      catalogs,
-      'en',
-      [],
-      { status: 'restart-required' },
-      { state: 'restart-required', devices: [camera] },
-    );
-    ui.acknowledgement.checked = true;
-    await ui.acknowledgement.dispatch('change');
-    await ui.continueButton.dispatch('click');
-    ui.account.value = 'guest@example.invalid';
-    ui.password.value = 'synthetic-password';
-    await ui.authForm.dispatch('submit');
-
-    expect(ui.wizardPanel.hidden).toBe(false);
-    expect(ui.wizardRestart.hidden).toBe(false);
-    expect(ui.wizardMap.hidden).toBe(true);
-    expect(ui.wizardFinish.textContent).toBe(en.wizardClose);
-    expect(ui.storage.get('homebridge-eufy.setup-wizard-pending')).toBe('pending');
-    await ui.wizardFinish.dispatch('click');
-    expect(ui.wizardPanel.hidden, 'closing the restart notice keeps the wizard due').toBe(true);
-    expect(ui.storage.get('homebridge-eufy.setup-wizard-pending')).toBe('pending');
-  });
-
-  /**
-   * Once the plugin runs, a due wizard opens by itself on a map of the household: each HomeBase with what hangs
-   * off it, and the standalone cameras apart. A camera shows its last picture behind the play button, streams
-   * only when asked and stops on demand, and offers its eufy settings in their own card.
-   */
-  it('opens on its own once the plugin runs and walks each device from the map', async () => {
-    const ui = await renderUi(
-      script,
-      [block],
-      catalogs,
-      'en',
-      [],
-      undefined,
-      { state: 'ready', devices: [base, camera, diagnosed, standalone, sensor] },
-      undefined,
-      true,
-    );
-
-    expect(ui.wizardPanel.hidden).toBe(false);
-    expect(ui.wizardRestart.hidden).toBe(true);
-    expect(ui.wizardProgress.textContent).toBe('Device 1 of 4');
-    expect(names(ui.wizardMap.children as MapNode[])).toEqual([
-      { title: 'Synthetic Base', members: ['Synthetic Camera', 'Synthetic Sensor'] },
-      { title: en.wizardMapStandalone, members: ['Synthetic Solo'] },
-    ]);
-    expect(ui.wizardTitle.textContent).toBe('Synthetic Base');
-    expect(ui.wizardLive.hidden, 'a HomeBase has no picture to show').toBe(true);
-
-    const visit = (serial: string) =>
-      ui.wizardMap.dispatch('click', { target: { closest: () => ({ dataset: { serial } }) } } as never);
-    ui.advancedSmallVideoPackets.checked = true;
-    await visit(camera.serial);
-    await vi.waitFor(() => expect(ui.wizardLiveImage.src).toBe('data:image/jpeg;base64,c3ludGhldGlj'));
-    expect(ui.wizardTitle.textContent).toBe('Synthetic Camera');
-    expect(ui.wizardLivePlay.hidden).toBe(false);
-    expect(
-      ui.requests.map(({ path }) => path),
-      'nothing streams until play is pressed',
-    ).not.toContain('/device/live/start');
-    expect(ui.wizardControls.innerHTML).toContain('data-preference="represented"');
-
-    await ui.wizardLivePlay.dispatch('click');
-    const adaptation = {
-      ask: 'wifi',
-      liveVideoPassthrough: false,
-      ignoreHomeBitRate: false,
-      hardwareVideoEncoder: false,
-      smallVideoPackets: true,
-    };
-    expect(ui.wizardLiveControls.hidden, 'a camera offers the HomeKit settings to try').toBe(false);
-    expect(ui.requests, 'starting from the settings form as it stands').toContainEqual({
-      path: '/device/live/start',
-      body: { serial: camera.serial, adaptation },
-    });
-    expect(ui.wizardLiveSpinner.hidden, 'a stream on its way spins').toBe(false);
-    expect(ui.wizardLiveStop.hidden, 'and has nothing to stop yet').toBe(true);
-    const still = { serial: camera.serial, encoder: 'libx264' };
-    ui.pushListeners['device-live']?.({ data: { ...still, side: 'raw', image: 'cmF3' } });
-    expect(ui.wizardLiveSpinner.hidden).toBe(true);
-    expect(ui.wizardLiveStop.hidden, 'video offers its stop').toBe(false);
-    expect(ui.wizardLiveImage.src, 'the camera side is the picture on the left').toBe('data:image/jpeg;base64,cmF3');
-    expect(ui.wizardLiveHomeKit.hidden, 'and HomeKit has not shown yet').toBe(true);
-    ui.pushListeners['device-live']?.({ data: { ...still, side: 'homekit', image: 'bGl2ZQ==' } });
-    expect(ui.wizardLiveHomeKit.src).toBe('data:image/jpeg;base64,bGl2ZQ==');
-    expect(ui.wizardLiveImage.src).toBe('data:image/jpeg;base64,cmF3');
-    expect(ui.wizardLiveEncoder.textContent, 'a rate needs a second of coded video').toBe(en.wizardLiveHomeKit);
-    ui.pushListeners['device-live']?.({ data: { ...still, side: 'homekit', image: 'bGl2ZQ==', kbps: 287 } });
-    expect(ui.wizardLiveEncoder.textContent).toBe('libx264 coded this video at 287 kbps, as HomeKit receives it.');
-    ui.wizardLiveControls.elements.ask!.value = 'cellular';
-    await ui.wizardLiveControls.dispatch('change');
-    expect(ui.requests, 'a changed setting restarts the HomeKit side alone').toContainEqual({
-      path: '/device/live/adapt',
-      body: { serial: camera.serial, adaptation: { ...adaptation, ask: 'cellular' } },
-    });
-    expect(ui.wizardLiveHomeKitSpinner.hidden, 'which spins until its next picture').toBe(false);
-    ui.pushListeners['device-live']?.({ data: { ...still, side: 'homekit', image: '' } });
-    expect(ui.wizardLiveHomeKitSpinner.hidden).toBe(true);
-    expect(ui.wizardLiveHomeKit.hidden, 'a HomeKit run with no picture leaves the camera whole').toBe(true);
-    ui.pushListeners['device-live']?.({ data: { ...still, side: 'raw', image: 'cmF3' } });
-    expect(ui.wizardLiveStatus.textContent, 'and says so while the camera plays on').toBe(en.wizardLiveUnplayable);
-    expect(ui.wizardLiveDiagnose.hidden).toBe(false);
-    await ui.wizardLiveStop.dispatch('click');
-    expect(ui.wizardLiveEncoder.textContent).toBe(en.wizardLiveHomeKit);
-    expect(ui.requests.filter(({ path }) => path === '/device/live/stop')).toHaveLength(1);
-    expect(ui.wizardLivePlay.hidden).toBe(false);
-    expect(ui.wizardLiveStop.hidden).toBe(true);
-
-    await ui.wizardLivePlay.dispatch('click');
-    ui.pushListeners['device-live-end']?.({ data: { serial: camera.serial } });
-    expect(ui.wizardLiveStatus.textContent, 'a stream that sent nothing says so').toBe(en.wizardLiveFailed);
-    expect(ui.wizardLivePlay.hidden, 'and can be played again').toBe(false);
-    await ui.wizardLivePlay.dispatch('click');
-    ui.pushListeners['device-live']?.({ data: { ...still, side: 'raw', image: 'cmF3' } });
-    ui.pushListeners['device-live-end']?.({ data: { serial: camera.serial, unplayable: true } });
-    expect(ui.wizardLiveStatus.textContent, 'coded video that decoded to nothing says so, camera or not').toBe(
-      en.wizardLiveUnplayable,
-    );
-    expect(ui.wizardLiveDiagnose.hidden, 'and offers a capture in place').toBe(false);
-    await ui.wizardLiveDiagnoseStart.dispatch('click');
-    expect(ui.requests, 'which starts the guided repair of that camera').toContainEqual({
-      path: '/diagnostics/authorize',
-      body: { profile: 'live-media', reproductionMode: 'now', affectedDevices: [camera.serial] },
-    });
-
-    const ticks = ui.wizardLiveControls.elements;
-    expect(ticks.smallVideoPackets!.checked, 'a general setting shows the advanced form').toBe(true);
-    ticks.smallVideoPackets!.checked = false;
-    await ui.wizardLiveControls.dispatch('change', { target: { name: 'smallVideoPackets', checked: false } });
-    expect(ui.advancedSmallVideoPackets.checked, 'and is the advanced form').toBe(false);
-    await vi.waitFor(() => expect(ui.updatedConfig?.[0]).not.toHaveProperty('smallVideoPackets'));
-    ticks.ignoreHomeBitRate!.checked = true;
-    await ui.wizardLiveSave.dispatch('click');
-    expect(
-      (ui.updatedConfig?.[0]?.entityPreferences as Record<string, unknown>)[camera.serial],
-      'only what differs from the general setting is kept, for this camera alone',
-    ).toEqual({ ignoreHomeBitRate: true });
-
-    await ui.wizardLivePlay.dispatch('click');
-    await visit(standalone.serial);
-    expect(
-      ui.requests.filter(({ path }) => path === '/device/live/stop'),
-      'leaving a camera stops its stream',
-    ).toHaveLength(2);
-    expect(ui.wizardTitle.textContent).toBe('Synthetic Solo');
-    expect(ticks.ignoreHomeBitRate!.checked, 'another camera follows the general setting').toBe(false);
-    expect(ticks.smallVideoPackets!.checked, 'which carries across cameras').toBe(false);
-    await visit(camera.serial);
-    expect(ticks.ignoreHomeBitRate!.checked, 'and each camera shows its own').toBe(true);
-    ticks.ignoreHomeBitRate!.checked = false;
-    await ui.wizardLiveSave.dispatch('click');
-    expect(ui.updatedConfig?.[0]?.entityPreferences, 'ticks equal to the general ones save nothing').toEqual({});
-
-    await visit(sensor.serial);
-    expect(ui.wizardTitle.textContent).toBe('Synthetic Sensor');
-    expect(ui.wizardLive.hidden, 'nor has a sensor').toBe(true);
-    expect(ui.wizardLiveControls.hidden, 'nor settings to try').toBe(true);
-
-    await ui.wizardFinish.dispatch('click');
-    expect(ui.wizardPanel.hidden).toBe(true);
-    expect(ui.storage.has('homebridge-eufy.setup-wizard-pending'), 'finishing clears the marker').toBe(false);
-  });
-
-  /** The wizard's button reopens it at any time, without a sign-in. */
-  it('reopens from its button', async () => {
-    const ui = await renderUi(script, [block], catalogs, 'en', [], undefined, { state: 'ready', devices: [sensor] });
-    expect(ui.wizardPanel.hidden).toBe(true);
-
-    await ui.menuWizard.dispatch('click');
-
-    expect(ui.wizardPanel.hidden).toBe(false);
-    expect(ui.wizardProgress.textContent).toBe('Device 1 of 1');
   });
 });

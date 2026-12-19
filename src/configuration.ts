@@ -82,7 +82,7 @@ export type LiveVideoSettings = Pick<
   'smallVideoPackets' | 'liveVideoPassthrough' | 'hardwareVideoEncoder' | 'ignoreHomeBitRate'
 >;
 
-/** The live video settings and the iPhone ask a Setup Assistant preview codes with, tried without being saved. */
+/** The live video settings and the iPhone ask a live preview codes with, tried without being saved. */
 export interface LivePreviewAdaptation extends LiveVideoSettings {
   ask: 'wifi' | 'cellular';
 }

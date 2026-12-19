@@ -3,13 +3,13 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 describe('custom UI downloads', () => {
-  it('exposes the four dashboard actions directly without a popover menu', () => {
+  it('exposes the three dashboard actions directly without a popover menu', () => {
     const document = readFileSync(new URL('../../homebridge-ui/public/index.html', import.meta.url), 'utf8');
     const script = readFileSync(new URL('../../homebridge-ui/public/js/app.js', import.meta.url), 'utf8');
     const stylesheet = readFileSync(new URL('../../homebridge-ui/public/app.css', import.meta.url), 'utf8');
 
     expect(document).toContain('class="dashboard-actions"');
-    expect(document.match(/class="dashboard-action"/g)).toHaveLength(4);
+    expect(document.match(/class="dashboard-action"/g)).toHaveLength(3);
     expect(document).not.toContain('data-dashboard-menu-trigger');
     expect(document).not.toContain('dashboard-menu-popover');
     expect(script).not.toContain('dashboardMenuTrigger');
