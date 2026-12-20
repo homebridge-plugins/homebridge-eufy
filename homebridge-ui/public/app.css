@@ -181,6 +181,37 @@ h2 {
   letter-spacing: -0.01em;
 }
 
+/* A field's caption: the name above an input. */
+label {
+  display: grid;
+  gap: 8px;
+}
+
+label,
+.advanced-field-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* A setting's own name, where its control sits beside it rather than under it. */
+.setting-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* Every muted note under a control, a field or a notice. */
+.help {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
 .eyebrow {
   margin-bottom: 4px;
   color: var(--muted);
@@ -345,11 +376,6 @@ button.diagnostics-quiet-action {
   margin-bottom: 0;
 }
 
-.diagnostics-note {
-  margin-bottom: 0;
-  color: var(--muted);
-  font-size: 12px;
-}
 
 .diagnostics-result[open] {
   display: grid;
@@ -508,32 +534,14 @@ button.diagnostics-quiet-action {
   gap: 8px;
 }
 
-.advanced-field-label {
-  font-weight: 500;
-}
-
 .advanced-fields label {
-  display: grid;
   align-content: start;
-  gap: 8px;
-  font-weight: 500;
 }
 
 .advanced-fields input[type='checkbox'] {
   justify-self: start;
   width: auto;
   min-height: 0;
-}
-
-.advanced-fields small,
-.advanced-device-help {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.advanced-device-help {
-  margin-bottom: 0;
 }
 
 .advanced-status {
@@ -567,11 +575,6 @@ button.diagnostics-quiet-action {
 .legacy-notice button {
   width: auto;
   padding-inline: 16px;
-}
-
-.legacy-settings {
-  color: var(--muted);
-  font-size: 12px;
 }
 
 .dashboard-status {
@@ -801,16 +804,6 @@ button.diagnostics-quiet-action {
  */
 .device-panel .preference-grid {
   gap: 20px;
-}
-
-.device-panel .preference-grid label,
-.device-panel .preference-grid .setting-label,
-.device-panel .preference-grid p {
-  font-size: 13px;
-}
-
-.device-panel .preference-representation {
-  font-size: 13px;
 }
 
 /*
@@ -1223,36 +1216,16 @@ button.diagnostics-quiet-action {
   font-weight: 600;
 }
 
-.diagnostic-panel p {
-  margin: 0;
-  color: var(--tile-muted);
-  font-size: 11px;
-  line-height: 1.35;
-}
-
 .preference-grid {
   display: grid;
   gap: 8px;
 }
 
-.preference-grid p {
-  margin: 0;
-  color: var(--muted);
-  font-size: 11px;
-}
-
 /* What the device becomes, read before the switch that decides whether it becomes it. */
 .preference-representation {
-  color: var(--tile-muted);
+  margin: 0;
+  color: var(--ink-secondary);
   font-weight: 600;
-}
-
-.preference-grid label {
-  display: grid;
-  gap: 4px;
-  color: var(--muted);
-  font-size: 11px;
-  cursor: default;
 }
 
 .preference-grid .preference-changed {
@@ -1266,11 +1239,6 @@ button.diagnostics-quiet-action {
  * beside it. Row rules and no box: the panel's own surface encloses it, and the one control in the row is the
  * select, which carries the only border here.
  */
-.arming-setting {
-  color: var(--muted);
-  font-size: 11px;
-}
-
 .arming-setting > summary {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 12px;
@@ -1306,7 +1274,7 @@ button.diagnostics-quiet-action {
 .arming-summary {
   overflow: hidden;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1354,7 +1322,7 @@ button.diagnostics-quiet-action {
 }
 
 /* The changed row carries the weight, so a pending map reads as which pairing moved rather than as a heavier table. */
-.arming-setting .snapshot-help {
+.arming-setting .help {
   margin-top: 8px;
 }
 
@@ -1363,21 +1331,13 @@ button.diagnostics-quiet-action {
   font-weight: 700;
 }
 
-.preference-grid .preference-changed .snapshot-description {
+.preference-grid .preference-changed .help {
   font-weight: 400;
-}
-
-.setting-label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
 }
 
 .snapshot-setting {
   display: grid;
   gap: 8px;
-  color: var(--muted);
-  font-size: 11px;
 }
 
 .snapshot-segments {
@@ -1413,7 +1373,7 @@ button.diagnostics-quiet-action {
 .snapshot-segment span {
   display: block;
   padding: 8px 4px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   text-align: center;
   transition:
@@ -1424,14 +1384,6 @@ button.diagnostics-quiet-action {
 .snapshot-segment input:checked + span {
   background: var(--accent);
   color: var(--on-accent);
-}
-
-.snapshot-description {
-  min-height: 32px;
-  margin: 0;
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.35;
 }
 
 .preference-grid .toggle {
@@ -1625,15 +1577,6 @@ button.diagnostics-quiet-action {
 .challenge-form {
   display: grid;
   gap: 16px;
-}
-
-.authentication-form label,
-.challenge-form label {
-  display: grid;
-  gap: 8px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
 }
 
 .field-row {
@@ -2112,6 +2055,10 @@ button.diagnostics-quiet-action:hover:not(:disabled) {
 .device-card h3 {
   margin: 0 0 4px;
   font-size: inherit;
+}
+
+.device-card > .help {
+  margin-bottom: 16px;
 }
 
 @keyframes spin {
