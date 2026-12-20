@@ -184,7 +184,13 @@ h2 {
 /* A field's caption: the name above an input. */
 label {
   display: grid;
+  align-content: start;
   gap: 8px;
+}
+
+a {
+  color: var(--accent-ink);
+  font-weight: 600;
 }
 
 label,
@@ -543,10 +549,6 @@ button.diagnostics-quiet-action {
   display: grid;
   align-content: start;
   gap: 8px;
-}
-
-.advanced-fields label {
-  align-content: start;
 }
 
 .advanced-status {
@@ -1406,11 +1408,6 @@ button.diagnostics-quiet-action {
   color: var(--ink-secondary);
 }
 
-.first-setup a {
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-
 .first-setup-confirmation {
   display: grid;
   gap: 12px;
@@ -1455,24 +1452,6 @@ button.diagnostics-quiet-action {
 
 .first-setup-confirmation input:checked::before {
   transform: rotate(-45deg) scale(1);
-}
-
-.status-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.status {
-  flex: 0 0 auto;
-  border-radius: var(--radius-pill);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  padding: 4px 8px;
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 
 .summary {
@@ -1812,14 +1791,6 @@ button.diagnostics-quiet-action:hover:not(:disabled) {
   /* The row keeps its three actions on one line by leaving the diagnostics action to its icon. */
   .diagnostics-name {
     display: none;
-  }
-
-  .status-row {
-    display: grid;
-  }
-
-  .status {
-    justify-self: start;
   }
 
   .field-row {

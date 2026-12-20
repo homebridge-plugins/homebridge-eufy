@@ -100,11 +100,6 @@ components:
     rounded: '{rounded.control}'
     padding: '8px 12px'
     height: '44px'
-  status-chip:
-    backgroundColor: '{colors.accent}'
-    textColor: '{colors.accent-ink}'
-    rounded: '{rounded.pill}'
-    padding: '4px 8px'
   device-tile:
     backgroundColor: '{colors.tile-bg}'
     textColor: '{colors.tile-ink}'
@@ -146,7 +141,7 @@ The palette is cool slate neutrals with one saturated teal, plus three status se
 
 ### Primary
 
-- **Lagoon Teal** (`accent`): the one accent. Fills the primary button, the checked toggle, the selected segment, the current step's rule, and the edge of a hovered device tile (mixed 45% into `line-strong`). As `accent-soft` (12% over the panel, 18% in dark) it tints the first-setup callout, the handoff note, and the status chip.
+- **Lagoon Teal** (`accent`): the one accent. Fills the primary button, the checked toggle, the selected segment, the current step's rule, and the edge of a hovered device tile (mixed 45% into `line-strong`). As `accent-soft` (12% over the panel, 18% in dark) it tints the first-setup callout, and the handoff note.
 - **Deep Lagoon** (`accent-ink`, dark: `accent-ink-dark`): accent text on light grounds and the color of the focus ring. It exists because the bright teal fails contrast as text.
 - **Lagoon Shadow** (`on-accent`): text and icons on a filled accent. A dark teal rather than white, so the filled button reads as a single tinted object.
 
@@ -182,7 +177,7 @@ The palette is cool slate neutrals with one saturated teal, plus three status se
 
 **Display Font:** the system UI stack (`ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`)
 **Body Font:** the same stack
-**Label/Mono Font:** none. Numbers use `font-variant-numeric: tabular-nums` where they change: the status chip, step counters, and inputs.
+**Label/Mono Font:** none. Numbers use `font-variant-numeric: tabular-nums` where they change: step counters and inputs.
 
 **Character:** native and legible. The type matches the host platform so the plugin reads as part of Homebridge, and hierarchy comes from weight, tracking, and case rather than from a second family.
 
@@ -252,7 +247,6 @@ Tactile and confident: full-width, filled, and firm under the finger.
 
 ### Chips
 
-- **Status chip:** pill-shaped, `accent-soft` ground, `accent-ink` text, 11px / 600, tabular numerals.
 - **Device badges:** 32px pill plates on `tile-badge-bg` with a blur, holding a 16px icon. The battery gauge has no plate: an 18px glyph rotated -90° with a halo. A tooltip comes from its `aria-label`, drawn by the same rule as the icon actions.
 
 ### Cards / Containers
