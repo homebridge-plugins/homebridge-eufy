@@ -1571,6 +1571,11 @@ button {
   text-align: center;
 }
 
+/* A sub-page is its settings: the disclaimer stays with sign-in and the dashboard, and an update keeps only its action. */
+.shell:has(.dashboard-panel:not([hidden])) :is(.footnote, [data-update-pending] p) {
+  display: none;
+}
+
 /*
  * Two lists with a column of transfer buttons between them, sharing the parent's rows so the three columns line up.
  *
