@@ -246,6 +246,7 @@ async function renderUi(
   const deviceSettingsTitle = { textContent: '' };
   const deviceSettingsEyebrow = { textContent: '' };
   const deviceSettingsControls = interactiveElement({ innerHTML: '' });
+  const deviceStatus = { textContent: '' };
   const deviceEufy = { hidden: true };
   const deviceEufyStatus = { textContent: '' };
   const deviceEufySettings = interactiveElement({
@@ -428,6 +429,7 @@ async function renderUi(
           '[data-device-settings-title]': deviceSettingsTitle,
           '[data-device-settings-eyebrow]': deviceSettingsEyebrow,
           '[data-device-settings-controls]': deviceSettingsControls,
+          '[data-device-status]': deviceStatus,
           '[data-advanced-polling]': advancedPolling,
           '[data-advanced-concurrent-media]': advancedConcurrentMedia,
           '[data-advanced-ffmpeg]': advancedFfmpeg,
@@ -514,7 +516,7 @@ async function renderUi(
             settings: [{ setting: 'nightVision', value: 1, labels: { '0': 'Off', '1': 'Infrared' }, writable: true }],
           };
         }
-        if (path === '/device/settings/write') return { ok: true };
+        if (path === '/device/settings/write') return { ok: (body as { value?: unknown }).value !== 2 };
         if (path === '/device/live/start') return { started: true };
         if (path === '/device/live/stop') return { stopped: true };
         if (path === '/diagnostics/authorize') {
@@ -1184,6 +1186,7 @@ describe('packed plugin', () => {
       'preferenceArmingModes',
       'preferenceAudio',
       'preferenceRepresented',
+      'preferencePending',
       'preferenceSaveFailed',
       'preferenceSecuritySystem',
       'preferenceSnapshotMode',
@@ -2199,6 +2202,10 @@ describe('packed plugin', () => {
       body: { serial: 'synthetic-working-camera', setting: 'nightVision', value: 0 },
     });
     expect(dashboardUi.deviceEufyStatus.textContent).toBe(catalogs['i18n/en.json']!.deviceSettingSent);
+    select.value = '2';
+    await dashboardUi.deviceEufySettings.dispatch('change', { target: select } as never);
+    expect(select.value, 'a write the camera refuses puts the control back on the value it last took').toBe('0');
+    expect(dashboardUi.deviceEufyStatus.textContent).toBe(catalogs['i18n/en.json']!.deviceSettingFailed);
     expect(
       dashboardUi.deviceSettingsControls.innerHTML,
       'the guard-mode map is withheld while the security system it maps is turned off',
