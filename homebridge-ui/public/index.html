@@ -349,12 +349,9 @@
   </section>
 
   <section aria-labelledby="authentication-status" data-authentication="ready" data-setup-content hidden>
-    <div class="status-row">
-      <div>
-        <p class="eyebrow" data-i18n="setupStatusEyebrow"></p>
-        <h2 id="authentication-status" data-i18n="authReady"></h2>
-      </div>
-      <span class="status" data-i18n="available"></span>
+    <div>
+      <p class="eyebrow" data-i18n="setupStatusEyebrow"></p>
+      <h2 id="authentication-status" data-i18n="authReady"></h2>
     </div>
 
     <p class="summary" data-i18n="authSummary"></p>
@@ -383,10 +380,12 @@
         <label>
           <span data-i18n="countryLabel"></span>
           <input type="text" inputmode="text" maxlength="2" pattern="[A-Za-z]{2}" required data-country />
+          <small class="help" data-i18n="countryHelp"></small>
         </label>
         <label>
           <span data-i18n="trustedDeviceLabel"></span>
           <input type="text" maxlength="128" required data-trusted-device-name />
+          <small class="help" data-i18n="trustedDeviceHelp"></small>
         </label>
       </div>
       <button type="submit" data-auth-submit data-i18n="authenticate"></button>

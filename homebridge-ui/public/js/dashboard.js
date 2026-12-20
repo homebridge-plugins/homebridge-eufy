@@ -430,7 +430,7 @@
     elements.deviceSettingsTitle.textContent = device.name;
     elements.deviceSettingsEyebrow.textContent = device.modelName;
     if (device.diagnosticOnly) {
-      elements.deviceSettingsControls.innerHTML = `<div class="diagnostic-panel"><img src="assets/icons/troubleshoot.svg" alt=""><strong>${escapeHtml(messages.diagnosticOnly)}</strong><p class="help">${escapeHtml(messages.diagnosticDescription)}</p><p class="help">${escapeHtml(messages.diagnosticNoAction)}</p></div>`;
+      elements.deviceSettingsControls.innerHTML = `<div class="diagnostic-panel"><img src="assets/icons/troubleshoot.svg" alt=""><strong>${escapeHtml(messages.diagnosticOnly)}</strong><p class="help">${escapeHtml(messages.diagnosticDescription)}</p><a href="https://github.com/homebridge-plugins/homebridge-eufy/issues" target="_blank" rel="noopener noreferrer">${escapeHtml(messages.diagnosticHelp)}</a></div>`;
       return;
     }
     const preference = {
