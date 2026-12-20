@@ -35,6 +35,8 @@
   },
   "keywords": [
     "homebridge-plugin",
+    "supports-hap",
+    "supports-matter",
     "Eufy",
     "Eufy Security",
     "doorbell",
