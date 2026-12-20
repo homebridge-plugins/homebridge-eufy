@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { describeHomeKitRepresentation } from '../../src/homekit/representation.js';
 import { representVacuums, type MatterVacuumHost } from '../../src/homekit/vacuum.js';
+import { answeredStatus } from '../../src/runtime/channel.js';
+import { readDashboard } from '../../src/ui/dashboard.js';
 
 const SERIAL = 'T2351P0000000000';
 
@@ -162,8 +164,28 @@ describe('Matter robot vacuum representation', () => {
     expect(registered[0]!.clusters).toHaveProperty('powerSource');
   });
 
-  it('does not report a vacuum as represented where the bridge runs without Matter', () => {
+  it('does not report a vacuum as represented where the bridge runs without Matter', async () => {
     expect(describeHomeKitRepresentation(manifest, false)).toMatchObject({ represented: false, services: [] });
+
+    const updatedAt = new Date().toISOString();
+    const status = { state: 'ready', status: 'connected', complete: true, updatedAt } as const;
+    const dashboard = (matter: boolean) =>
+      readDashboard(
+        {
+          read: async () =>
+            ({
+              ...status,
+              version: 1,
+              source: 'runtime',
+              snapshot: { version: 1, complete: true, devices: [manifest] },
+            }) as never,
+        },
+        Date.now,
+        {},
+        { read: async () => ({ ready: true, status: answeredStatus({ ...status, matter }) }) },
+      );
+    expect((await dashboard(false)).devices[0]).toMatchObject({ represented: false });
+    expect((await dashboard(true)).devices[0]).toMatchObject({ represented: true });
   });
 
   it('states that Matter is off instead of representing a vacuum without it', () => {

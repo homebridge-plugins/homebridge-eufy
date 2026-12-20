@@ -116,10 +116,12 @@ export function createEufyPlatform(
       if (configuredConfig.discardedV4Settings.length > 0 && !configuredConfig.discardedV4Acknowledged) {
         reportRuntimeNotice(diagnosticLog, 'discarded-v4-settings-unacknowledged');
       }
+      const matterEnabled = api.isMatterEnabled?.() === true;
       this.runtime = new RuntimeOwner(diagnosticLog, configuredConfig, clientFactory, {
         storageRoot,
         shutdownTimeoutMs,
         conditions: () => diagnostics.current(),
+        matter: matterEnabled,
         livePreview: (device, adaptation, onPicture, onEnd) => {
           const camera = device.camera?.();
           const ffmpegPath = configuredConfig.ffmpegPath;
@@ -161,7 +163,7 @@ export function createEufyPlatform(
           recordFleet(
             storageRoot,
             view.snapshot.devices.map((manifest) => {
-              const admission = describeHomeKitRepresentation(manifest, api.isMatterEnabled?.() === true);
+              const admission = describeHomeKitRepresentation(manifest, matterEnabled);
               const device = view.registry.get(manifest.sn);
               const station = device?.stationSn;
               const firmware = fleetFirmware(device);
@@ -239,7 +241,7 @@ export function createEufyPlatform(
           );
           this.reconciler.start();
         }
-        const matter = api.isMatterEnabled?.() ? api.matter : undefined;
+        const matter = matterEnabled ? api.matter : undefined;
         this.vacuums ??= representVacuums(
           this.runtime,
           matter && {

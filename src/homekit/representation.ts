@@ -27,7 +27,7 @@ export function admittedHomeKitAdapters(
  * `services` names the adapters that will represent this device, in the registry's own order, so an interface can
  * say what the device becomes rather than only that it becomes something. Supplemental adapters are left out:
  * they accompany a representation rather than being one, and every accessory carries them. A vacuum counts only
- * where `matter` says the bridge runs Matter; the UI process cannot tell and leaves it `true`.
+ * where `matter` says the bridge runs Matter; the dashboard takes it from the live runtime, and assumes it without one.
  */
 export function describeHomeKitRepresentation(
   manifest: DeviceManifest,
