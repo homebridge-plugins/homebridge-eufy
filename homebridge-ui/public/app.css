@@ -328,9 +328,8 @@ button.diagnostics-quiet-action {
   padding-inline: 24px;
 }
 
-.diagnostics-guidance [data-diagnostics-cancel],
-.guide-choices .guide-quiet,
-.diagnostics-cameras [data-diagnostics-cameras-back] {
+/* The one secondary button: an edge instead of the fill, for the choice beside the one that moves the flow. */
+.secondary {
   border: 1px solid var(--line-strong);
   background: transparent;
   color: var(--ink);
@@ -1858,6 +1857,7 @@ button:disabled {
 }
 
 .dashboard-page-back:hover:not(:disabled),
+.secondary:hover:not(:disabled),
 .warm-up-controls button:hover:not(:disabled),
 .warm-up-column button:hover:not(:disabled),
 .warm-up-column button:focus-visible {
@@ -2250,9 +2250,6 @@ button.diagnostics-quiet-action:hover:not(:disabled) {
   grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   padding: 8px;
-  border: 1px solid var(--line-strong);
-  background: transparent;
-  color: var(--ink);
 }
 
 /* Each picture a reporter compares against: a scene drawn the way that fault shows it. */
