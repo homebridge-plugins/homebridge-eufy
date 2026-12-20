@@ -190,13 +190,6 @@ h2 {
   text-transform: uppercase;
 }
 
-.panel {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-panel);
-  background: var(--panel);
-  padding: clamp(16px, 5vw, 32px);
-}
-
 .legacy-notice,
 .update-pending {
   margin-bottom: 16px;
@@ -206,20 +199,9 @@ h2 {
   padding: clamp(16px, 4vw, 24px);
 }
 
-.dashboard {
-  margin: 0;
-  border: 0;
-  background: transparent;
-  padding: 0;
-}
-
 .dashboard-panel {
   display: grid;
   gap: 20px;
-  margin: 0;
-  border: 0;
-  background: transparent;
-  padding: 0;
 }
 
 .dashboard-panel-header {
@@ -837,18 +819,12 @@ button.diagnostics-quiet-action {
  * The explanation on a short tile gives up the icon and the deep padding to fit, because the words are the point
  * and the badge on the front face already carries the same icon.
  */
-.device-tile:not([data-device-class='camera']) .diagnostic-panel {
-  gap: 2px;
-  padding: 12px;
-}
-
 /*
  * A device's settings are a page rather than a face on the tile, so they are read at the page's scale and have as
  * much room as the device needs. The tile is the summary and the way in; nothing about its size bounds this.
  */
 .device-panel .preference-grid {
   gap: 20px;
-  max-width: 560px;
 }
 
 .device-panel .preference-grid label,
@@ -885,10 +861,6 @@ button.diagnostics-quiet-action {
     min-width: 44px;
     min-height: 44px;
   }
-}
-
-.device-tile:not([data-device-class='camera']) .diagnostic-panel img {
-  display: none;
 }
 
 .device-tile-changed {
@@ -2111,11 +2083,6 @@ input:focus-visible {
     height: calc(100% - 24px);
     object-fit: contain;
     object-position: center right;
-  }
-
-  .diagnostic-panel {
-    gap: 4px;
-    padding: 32px 16px 8px;
   }
 }
 
