@@ -118,7 +118,8 @@
   /**
    * The one thing worth saying about a device in place of its model, or nothing.
    *
-   * Ordered by what displaces what: a device nothing can reach says nothing else useful about itself, a camera
+   * Ordered by what displaces what: a device nothing can reach says nothing else useful about itself, one that
+   * HomeKit cannot show yet says so where a finger can read it rather than in a badge's hover label, a camera
    * reports itself switched off only while it is reachable, a device withheld from HomeKit is the user's own
    * decision rather than a fault, and a camera that reports itself on says so last, because that is the state a
    * user assumes until one of the others contradicts it. A device that reports none of them keeps its model,
@@ -129,13 +130,15 @@
     const [key, tone] =
       device.availability === 'unavailable'
         ? ['deviceStatusUnreachable', 'fault']
-        : device.enabled === false
-          ? ['deviceStatusSwitchedOff', 'alert']
-          : rank === 1
-            ? ['deviceStatusHidden', 'quiet']
-            : device.enabled === true
-              ? ['deviceStatusOnline', 'live']
-              : [];
+        : device.diagnosticOnly
+          ? ['diagnosticOnly', 'quiet']
+          : device.enabled === false
+            ? ['deviceStatusSwitchedOff', 'alert']
+            : rank === 1
+              ? ['deviceStatusHidden', 'quiet']
+              : device.enabled === true
+                ? ['deviceStatusOnline', 'live']
+                : [];
     const label = key ? messages[key] : undefined;
     return label ? { label, tone } : undefined;
   }
@@ -164,10 +167,7 @@
         if (categoryDevices.length === 0) return '';
         const tiles = categoryDevices
           .map(({ device, rank }) => {
-            const badges = [
-              device.diagnosticOnly ? { icon: 'troubleshoot', label: messages.diagnosticOnly } : undefined,
-              batteryBadge(device, messages),
-            ].filter(Boolean);
+            const badges = [batteryBadge(device, messages)].filter(Boolean);
             const artwork = device.artwork
               ? `<img src="${escapeHtml(device.artwork)}" alt="" loading="lazy" data-device-artwork>`
               : '';
@@ -180,7 +180,7 @@
               <div class="device-copy"><h3>${escapeHtml(device.name)}</h3>${secondLine}</div>
               <div class="device-badges">${badges.map(({ icon, label, variant }) => `<span class="device-badge-${variant ?? icon}" role="img" tabindex="0" aria-label="${escapeHtml(label)}"><img src="assets/icons/${icon}.svg" alt=""></span>`).join('')}</div>`;
             const disabledClass = rank === 1 ? ' device-tile-disabled' : '';
-            return `<article class="device-tile${disabledClass}" data-category="${category}" data-rank="${rank}" data-serial="${escapeHtml(device.serial)}" data-device-class="${escapeHtml(device.deviceClass)}"><button class="device-summary device-open-control" type="button" aria-haspopup="dialog">${tile}</button></article>`;
+            return `<article class="device-tile${disabledClass}" data-category="${category}" data-rank="${rank}" data-serial="${escapeHtml(device.serial)}" data-device-class="${escapeHtml(device.deviceClass)}"><button class="device-summary device-open-control" type="button">${tile}</button></article>`;
           })
           .join('');
         const categoryKey = `category${category[0].toUpperCase()}${category.slice(1)}`;

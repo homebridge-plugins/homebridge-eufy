@@ -2238,8 +2238,8 @@ describe('packed plugin', () => {
     expect(dashboardUi.deviceGroups.innerHTML).toContain(catalogs['i18n/en.json'].deviceStatusHidden);
     expect(
       dashboardUi.deviceGroups.innerHTML.match(/class="device-status device-status-(?:alert|quiet|live|fault)"/g),
-      'every camera states its switch, and any device states being unreachable or withheld',
-    ).toHaveLength(4);
+      'every camera states its switch, and any device states being unreachable, withheld or not in HomeKit yet',
+    ).toHaveLength(6);
     expect(
       dashboardUi.deviceGroups.innerHTML.match(/device-status-fault/g),
       'a device nothing can reach is the one fault among these, so it is the only red',
@@ -2259,8 +2259,8 @@ describe('packed plugin', () => {
     );
     expect(
       dashboardUi.deviceGroups.innerHTML,
-      'a device with nothing to report keeps the model that identifies it',
-    ).toContain('Synthetic diagnostic sensor');
+      'a device HomeKit cannot show yet says so on its tile rather than in a badge only a pointer can read',
+    ).not.toContain('Synthetic diagnostic sensor');
     expect(
       dashboardUi.deviceGroups.innerHTML,
       'a device with a status shows it instead of its model, not beside it',

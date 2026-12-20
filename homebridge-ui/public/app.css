@@ -1137,19 +1137,6 @@ button.diagnostics-quiet-action {
   filter: drop-shadow(0 0 1px var(--tile-badge-halo)) drop-shadow(0 1px 2px var(--tile-badge-halo));
 }
 
-.device-badges .device-badge-troubleshoot {
-  width: 36px;
-  height: 36px;
-  border: 0;
-  background: transparent;
-  backdrop-filter: none;
-}
-
-.device-badges .device-badge-troubleshoot img {
-  width: 28px;
-  height: 28px;
-}
-
 .diagnostic-panel {
   display: grid;
   place-items: center;
