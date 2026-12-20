@@ -638,7 +638,7 @@ function renderGuide(state) {
           `guideSymptom${symptom[0].toUpperCase()}${symptom.slice(1)}`,
           `home-picture-${symptom}`,
           false,
-          `guide-symptom guide-symptom-${symptom}`,
+          `secondary guide-symptom guide-symptom-${symptom}`,
         ]),
         ['guideSymptomAway', 'home-picture-away', true],
       ],
@@ -671,7 +671,7 @@ function renderGuide(state) {
   guideChoices.replaceChildren(
     ...choices.map(([label, action, quiet, className]) => {
       const choice = Object.assign(document.createElement('button'), { type: 'button', textContent: messages[label] ?? '' });
-      choice.className = className ?? (quiet ? 'guide-quiet' : '');
+      choice.className = className ?? (quiet ? 'secondary' : '');
       choice.addEventListener('click', () => (typeof action === 'string' ? guideAnswer(action) : action()));
       return choice;
     }),
