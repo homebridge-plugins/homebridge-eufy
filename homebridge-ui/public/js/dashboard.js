@@ -387,7 +387,7 @@
             });
         }
       } catch {
-        elements.summary.textContent = getMessages().preferenceSaveFailed;
+        elements.deviceStatus.textContent = getMessages().preferenceSaveFailed;
       }
     };
     for (const container of elements.preferenceContainers ?? [elements.deviceSettingsControls ?? elements.groups]) {
@@ -415,7 +415,7 @@
     try {
       await saveConfig({ ...existing, entityPreferences });
     } catch {
-      elements.summary.textContent = getMessages().preferenceSaveFailed;
+      elements.deviceStatus.textContent = getMessages().preferenceSaveFailed;
     }
   }
 

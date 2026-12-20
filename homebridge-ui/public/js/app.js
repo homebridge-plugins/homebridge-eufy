@@ -82,6 +82,7 @@ const deviceClose = document.querySelector('[data-device-close]');
 const deviceSettingsTitle = document.querySelector('[data-device-settings-title]');
 const deviceSettingsEyebrow = document.querySelector('[data-device-settings-eyebrow]');
 const deviceSettingsControls = document.querySelector('[data-device-settings-controls]');
+const deviceStatus = document.querySelector('[data-device-status]');
 const deviceDiagnose = document.querySelector('[data-device-diagnose]');
 const deviceDiagnoseMotion = document.querySelector('[data-device-diagnose-motion]');
 const advancedClose = document.querySelector('[data-advanced-close]');
@@ -132,6 +133,7 @@ const dashboardElements = {
   deviceSettingsTitle,
   deviceSettingsEyebrow,
   deviceSettingsControls,
+  deviceStatus,
   preferenceContainers: [deviceSettingsControls],
   updatePending,
   updatePendingSummary,
@@ -1239,6 +1241,12 @@ async function updateConfig(block) {
   pluginConfig = nextConfig;
   if (configSignature(nextConfig) === savedConfigSignature) homebridge.disableSaveButton();
   else homebridge.enableSaveButton();
+  notePending();
+}
+
+/** Says on the device page that a change waits for Homebridge's Save, while the configuration differs from the saved one. */
+function notePending() {
+  deviceStatus.textContent = configSignature(pluginConfig) === savedConfigSignature ? '' : (messages.preferencePending ?? '');
 }
 
 /** The eufy settings the device panel offers, each with the label its control is named by. */
@@ -1275,6 +1283,7 @@ function eufySettingControl(setting) {
     wrapper.append(name, control);
   }
   control.dataset.eufySetting = setting.setting;
+  control.dataset.value = String(setting.value);
   return wrapper;
 }
 
@@ -1308,8 +1317,12 @@ deviceEufySettings.addEventListener('change', async (event) => {
     // Past the plugin's own write bound, so its answer arrives before the page gives up.
     const answer = await requestWithinDeadline('/device/settings/write', { serial: deviceDiagnose.dataset.serial, setting, value }, 40000);
     // A write that reached the camera is not yet a camera that changed, so the step says sent rather than done.
-    status.textContent = answer?.ok ? (messages.deviceSettingSent ?? '') : (messages.deviceSettingFailed ?? '');
+    if (!answer?.ok) throw new Error('not delivered');
+    control.dataset.value = String(value);
+    status.textContent = messages.deviceSettingSent ?? '';
   } catch {
+    if (control.type === 'checkbox') control.checked = control.dataset.value === 'true';
+    else control.value = control.dataset.value;
     status.textContent = messages.deviceSettingFailed ?? '';
   } finally {
     control.disabled = false;
@@ -1325,6 +1338,7 @@ dashboardView.bindPreferences(dashboardElements, configuredBlock, updateConfig, 
   deviceEufySettings.replaceChildren();
   deviceEufy.hidden = true;
   void renderDeviceEufy(serial);
+  notePending();
   openDashboardPanel(devicePanel, trigger);
 });
 for (const [button, guide] of DEVICE_GUIDES) {
