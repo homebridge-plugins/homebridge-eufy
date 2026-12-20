@@ -248,18 +248,6 @@ h2 {
   color: var(--muted);
 }
 
-.diagnostics-panel select,
-.device-setting select {
-  width: 100%;
-  min-height: 44px;
-  margin-top: 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-control);
-  background: var(--panel);
-  color: var(--ink);
-  padding: 8px 12px;
-}
-
 .diagnostics-actions:not([hidden]) {
   display: flex;
   gap: 8px;
@@ -530,17 +518,6 @@ button.diagnostics-quiet-action {
   align-content: start;
   gap: 8px;
   font-weight: 500;
-}
-
-.advanced-fields input {
-  width: 100%;
-  min-height: 44px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-control);
-  background: var(--panel);
-  color: var(--ink);
-  padding: 8px 12px;
-  font: inherit;
 }
 
 .advanced-fields input[type='checkbox'] {
@@ -1377,17 +1354,6 @@ button.diagnostics-quiet-action {
   padding: 4px 0;
 }
 
-.arming-table select {
-  width: 100%;
-  min-height: 28px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-control);
-  background: var(--panel);
-  color: var(--ink);
-  padding: 4px 8px;
-  font-size: 11px;
-}
-
 /* The changed row carries the weight, so a pending map reads as which pairing moved rather than as a heavier table. */
 .arming-setting .snapshot-help {
   margin-top: 8px;
@@ -1396,12 +1362,6 @@ button.diagnostics-quiet-action {
 .arming-table select.preference-control-changed {
   border-color: var(--accent);
   font-weight: 700;
-}
-
-@media (pointer: coarse) {
-  .arming-table select {
-    min-height: 44px;
-  }
 }
 
 .preference-grid .preference-changed .snapshot-description {
@@ -1683,7 +1643,8 @@ button.diagnostics-quiet-action {
   gap: 12px;
 }
 
-input {
+input,
+select {
   width: 100%;
   min-height: 44px;
   border: 1px solid var(--line-strong);
@@ -1693,6 +1654,13 @@ input {
   padding: 8px 12px;
   font: inherit;
   font-variant-numeric: tabular-nums;
+}
+
+/* The platform draws its own select over the edge and height, so it is drawn here; a data URI cannot read a token, hence the literal grey. */
+select {
+  appearance: none;
+  padding-inline-end: 36px;
+  background: url('data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%20-960%20960%20960%22%20fill=%22%238b95a5%22%3E%3Cpath%20d=%22M480-345%20240-585l56-56%20184%20184%20184-184%2056%2056-240%20240Z%22/%3E%3C/svg%3E') no-repeat right 8px center / 20px var(--panel);
 }
 
 .challenge-form {
@@ -1940,7 +1908,7 @@ button.diagnostics-quiet-action:hover:not(:disabled) {
   outline-offset: 2px;
 }
 
-input:focus-visible {
+:is(input, select):focus-visible {
   border-color: var(--accent);
 }
 
@@ -2162,7 +2130,6 @@ input:focus-visible {
 .device-setting select {
   width: auto;
   min-width: 160px;
-  margin-top: 0;
 }
 
 /* A live capture's camera step takes the place of the areas until it starts or goes back. */
