@@ -75,8 +75,8 @@
   --tile-scene-stripe: rgb(255 255 255 / 12%);
   --tile-disabled-filter: brightness(0.82) grayscale(0.65) contrast(1.05);
   --tile-icon-filter: none;
-  --tile-tooltip-bg: #ffffff;
-  --tile-tooltip-ink: #17202c;
+  --tooltip-bg: #ffffff;
+  --tooltip-ink: #17202c;
 }
 
 html,
@@ -250,7 +250,9 @@ label,
   margin: 4px 0 0;
 }
 
-.dashboard-page-back {
+/* The one square icon button: a 40px target on the panel with a firm edge, 44px where the pointer is coarse. */
+.icon-button {
+  position: relative;
   display: grid;
   width: 40px;
   min-height: 40px;
@@ -260,6 +262,15 @@ label,
   background: var(--panel);
   color: var(--ink);
   padding: 0;
+}
+
+.icon-button img {
+  width: 20px;
+  height: 20px;
+  opacity: 0.72;
+}
+
+.dashboard-page-back {
   font-size: 22px;
   line-height: 1;
 }
@@ -602,27 +613,8 @@ button.diagnostics-quiet-action {
   flex: 0 0 auto;
 }
 
-.dashboard-action {
-  position: relative;
-  display: grid;
-  width: 40px;
-  height: 40px;
-  min-height: 40px;
-  place-items: center;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-control);
-  background: var(--panel);
-  color: var(--ink);
-  padding: 0;
-}
-
-.dashboard-action img {
-  width: 20px;
-  height: 20px;
-  opacity: 0.72;
-}
-
-.dashboard-action::after {
+/* The one tooltip, named by the target's own label, on the targets that show only an icon. */
+:is(.dashboard-action, .device-badges span)::after {
   content: attr(aria-label);
   position: absolute;
   z-index: 20;
@@ -632,8 +624,8 @@ button.diagnostics-quiet-action {
   max-width: 192px;
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
-  background: var(--panel);
-  color: var(--ink);
+  background: var(--tooltip-bg);
+  color: var(--tooltip-ink);
   padding: 4px 8px;
   box-shadow: var(--shadow-overlay);
   font-size: 11px;
@@ -645,6 +637,11 @@ button.diagnostics-quiet-action {
   transition:
     opacity 150ms var(--ease-out),
     transform 150ms var(--ease-out);
+}
+
+:is(.dashboard-action, .device-badges span):is(:hover, :focus-visible)::after {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .dashboard-action[data-collecting],
@@ -695,12 +692,6 @@ button.diagnostics-quiet-action {
   border: 2px solid var(--panel);
   border-radius: var(--radius-pill);
   background: var(--alert);
-}
-
-.dashboard-action:hover::after,
-.dashboard-action:focus-visible::after {
-  opacity: 1;
-  transform: translateY(0);
 }
 
 .blocking-dialog {
@@ -826,8 +817,8 @@ button.diagnostics-quiet-action {
     place-items: center;
   }
 
-  .dashboard-page-back {
-    min-width: 44px;
+  .icon-button {
+    width: 44px;
     min-height: 44px;
   }
 }
@@ -1163,37 +1154,6 @@ button.diagnostics-quiet-action {
 .device-badges .device-badge-troubleshoot img {
   width: 28px;
   height: 28px;
-}
-
-.device-badges span::after {
-  content: attr(data-tooltip);
-  position: absolute;
-  z-index: 4;
-  top: calc(100% + 8px);
-  right: 0;
-  width: max-content;
-  max-width: 168px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--tile-tooltip-bg);
-  color: var(--tile-tooltip-ink);
-  padding: 4px 8px;
-  box-shadow: var(--shadow-overlay);
-  font-size: 10px;
-  font-weight: 500;
-  line-height: 1.3;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(-4px);
-  transition:
-    opacity 150ms var(--ease-out),
-    transform 150ms var(--ease-out);
-}
-
-.device-badges span:hover::after,
-.device-badges span:focus-visible::after {
-  opacity: 1;
-  transform: translateY(0);
 }
 
 .diagnostic-panel {
@@ -1741,24 +1701,6 @@ button {
   gap: 8px;
 }
 
-.warm-up-arrow {
-  width: 20px;
-  height: 20px;
-}
-
-.warm-up-controls button {
-  display: grid;
-  place-items: center;
-  min-width: 44px;
-  min-height: 44px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-control);
-  background: var(--panel);
-  color: var(--ink);
-  font: inherit;
-  cursor: pointer;
-}
-
 /*
  * The diagnostics entry in the masthead, which is the header shown before an account exists.
  *
@@ -1799,9 +1741,7 @@ button:disabled {
   cursor: not-allowed;
 }
 
-.dashboard-page-back:hover:not(:disabled),
 .secondary:hover:not(:disabled),
-.warm-up-controls button:hover:not(:disabled),
 .warm-up-column button:hover:not(:disabled),
 .warm-up-column button:focus-visible {
   border-color: var(--line-strong);
@@ -1813,8 +1753,8 @@ button.diagnostics-quiet-action:hover:not(:disabled) {
   color: var(--ink);
 }
 
-.dashboard-action:hover,
-.dashboard-action:focus-visible {
+.icon-button:hover:not(:disabled),
+.icon-button:focus-visible {
   background: color-mix(in srgb, var(--accent) 9%, var(--panel));
 }
 
@@ -1830,7 +1770,7 @@ button.diagnostics-quiet-action:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong));
 }
 
-.warm-up-controls button:disabled,
+.icon-button:disabled,
 .warm-up-column button:disabled {
   border-color: var(--line);
   background: var(--panel);
@@ -2026,15 +1966,14 @@ button.diagnostics-quiet-action:hover:not(:disabled) {
   --tile-scene-gradient: rgb(4 8 14 / 88%);
   --tile-disabled-filter: brightness(0.48) grayscale(0.65) contrast(1.05);
   --tile-icon-filter: invert(1);
-  --tile-tooltip-bg: #080e18;
-  --tile-tooltip-ink: #f4f7fb;
+  --tooltip-bg: #080e18;
+  --tooltip-ink: #f4f7fb;
 }
 
 .shell[data-theme='dark'] .notice-icon,
 .shell[data-theme='dark'] .status-icon,
 .shell[data-theme='dark'] .dashboard-page-icon,
-.shell[data-theme='dark'] .dashboard-action img,
-.shell[data-theme='dark'] .warm-up-arrow,
+.shell[data-theme='dark'] .icon-button img,
 .shell[data-theme='dark'] .device-class-icon {
   filter: invert(1);
 }

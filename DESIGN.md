@@ -253,7 +253,7 @@ Tactile and confident: full-width, filled, and firm under the finger.
 ### Chips
 
 - **Status chip:** pill-shaped, `accent-soft` ground, `accent-ink` text, 11px / 600, tabular numerals.
-- **Device badges:** 32px pill plates on `tile-badge-bg` with a blur, holding a 16px icon. The battery gauge has no plate: an 18px glyph rotated -90° with a halo. A tooltip comes from `data-tooltip`.
+- **Device badges:** 32px pill plates on `tile-badge-bg` with a blur, holding a 16px icon. The battery gauge has no plate: an 18px glyph rotated -90° with a halo. A tooltip comes from its `aria-label`, drawn by the same rule as the icon actions.
 
 ### Cards / Containers
 

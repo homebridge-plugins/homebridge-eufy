@@ -178,7 +178,7 @@
             const tile = `
               <div class="device-art" aria-hidden="true"><img class="device-class-icon" src="assets/icons/inventory.svg" alt=""><span>${escapeHtml(device.deviceClass)}</span>${artwork}</div>
               <div class="device-copy"><h3>${escapeHtml(device.name)}</h3>${secondLine}</div>
-              <div class="device-badges">${badges.map(({ icon, label, variant }) => `<span class="device-badge-${variant ?? icon}" role="img" tabindex="0" aria-label="${escapeHtml(label)}" data-tooltip="${escapeHtml(label)}"><img src="assets/icons/${icon}.svg" alt=""></span>`).join('')}</div>`;
+              <div class="device-badges">${badges.map(({ icon, label, variant }) => `<span class="device-badge-${variant ?? icon}" role="img" tabindex="0" aria-label="${escapeHtml(label)}"><img src="assets/icons/${icon}.svg" alt=""></span>`).join('')}</div>`;
             const disabledClass = rank === 1 ? ' device-tile-disabled' : '';
             return `<article class="device-tile${disabledClass}" data-category="${category}" data-rank="${rank}" data-serial="${escapeHtml(device.serial)}" data-device-class="${escapeHtml(device.deviceClass)}"><button class="device-summary device-open-control" type="button" aria-haspopup="dialog">${tile}</button></article>`;
           })
