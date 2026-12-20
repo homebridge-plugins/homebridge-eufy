@@ -27,7 +27,7 @@
       <p class="eyebrow" data-i18n="legacyEyebrow"></p>
       <h2 id="legacy-notice-title" data-i18n="legacyTitle"></h2>
       <p data-i18n="legacySummary"></p>
-      <p class="legacy-settings" data-legacy-settings></p>
+      <p class="help" data-legacy-settings></p>
       <p role="status" data-legacy-status></p>
     </div>
     <button type="button" data-legacy-acknowledge data-i18n="acknowledge"></button>
@@ -56,7 +56,7 @@
     </div>
   </aside>
 
-  <section class="dashboard" data-dashboard hidden aria-labelledby="dashboard-title">
+  <section data-dashboard hidden aria-labelledby="dashboard-title">
     <div class="dashboard-status" data-dashboard-state>
       <img class="status-icon" src="assets/icons/inventory.svg" alt="" />
       <div>
@@ -84,7 +84,7 @@
       <div>
         <h2 id="update-pending-title" data-i18n="updatePendingTitle"></h2>
         <p data-update-pending-summary></p>
-        <p class="legacy-settings" data-update-pending-version></p>
+        <p class="help" data-update-pending-version></p>
       </div>
       <button type="button" data-update-restart data-i18n="updatePendingAction"></button>
     </aside>
@@ -123,14 +123,14 @@
       <div class="preference-grid" data-device-settings-controls></div>
       <section class="device-card" data-device-eufy hidden aria-labelledby="device-eufy-title">
         <h3 id="device-eufy-title" data-i18n="deviceEufySettings"></h3>
-        <p class="preference-note" data-i18n="deviceEufyHelp"></p>
+        <p class="help" data-i18n="deviceEufyHelp"></p>
         <div class="preference-grid" data-device-eufy-settings></div>
       </section>
       <button type="button" class="secondary" data-device-diagnose hidden data-i18n="deviceDiagnose"></button>
       <button type="button" class="secondary" data-device-diagnose-motion hidden data-i18n="deviceDiagnoseMotion"></button>
     </section>
 
-    <section class="dashboard-panel advanced-panel" data-advanced-settings hidden aria-labelledby="advanced-title">
+    <section class="dashboard-panel" data-advanced-settings hidden aria-labelledby="advanced-title">
       <div class="dashboard-panel-header">
         <button type="button" class="dashboard-page-back" data-advanced-close data-i18n-aria-label="closeAdvanced">
           <span aria-hidden="true">←</span>
@@ -146,12 +146,12 @@
         <label>
           <span data-i18n="advancedPollingLabel"></span>
           <input type="number" min="0" step="1" data-advanced-polling />
-          <small data-i18n="advancedPollingHelp"></small>
+          <small class="help" data-i18n="advancedPollingHelp"></small>
         </label>
         <label>
           <span data-i18n="advancedConcurrentMediaLabel"></span>
           <input type="number" min="0" step="1" data-advanced-concurrent-media />
-          <small data-i18n="advancedConcurrentMediaHelp"></small>
+          <small class="help" data-i18n="advancedConcurrentMediaHelp"></small>
         </label>
         <div class="advanced-field">
           <span class="advanced-field-label" data-i18n="advancedWarmUpLabel"></span>
@@ -179,40 +179,40 @@
               <ul data-warm-up-chosen aria-labelledby="warm-up-chosen-title"></ul>
             </div>
           </div>
-          <small data-i18n="advancedWarmUpHelp"></small>
+          <small class="help" data-i18n="advancedWarmUpHelp"></small>
         </div>
         <label>
           <span data-i18n="advancedFfmpegLabel"></span>
           <input type="text" data-advanced-ffmpeg />
-          <small data-i18n="advancedFfmpegHelp"></small>
+          <small class="help" data-i18n="advancedFfmpegHelp"></small>
         </label>
         <label>
           <span data-i18n="advancedSmallVideoPacketsLabel"></span>
           <input type="checkbox" data-advanced-small-video-packets />
-          <small data-i18n="advancedSmallVideoPacketsHelp"></small>
+          <small class="help" data-i18n="advancedSmallVideoPacketsHelp"></small>
         </label>
         <label>
           <span data-i18n="advancedLiveVideoPassthroughLabel"></span>
           <input type="checkbox" data-advanced-live-video-passthrough />
-          <small data-i18n="advancedLiveVideoPassthroughHelp"></small>
+          <small class="help" data-i18n="advancedLiveVideoPassthroughHelp"></small>
         </label>
         <label>
           <span data-i18n="advancedHardwareVideoEncoderLabel"></span>
           <input type="checkbox" data-advanced-hardware-video-encoder />
-          <small data-i18n="advancedHardwareVideoEncoderHelp"></small>
+          <small class="help" data-i18n="advancedHardwareVideoEncoderHelp"></small>
         </label>
         <label>
           <span data-i18n="advancedHdLiveVideoLabel"></span>
           <input type="checkbox" data-advanced-hd-live-video />
-          <small data-i18n="advancedHdLiveVideoHelp"></small>
+          <small class="help" data-i18n="advancedHdLiveVideoHelp"></small>
         </label>
         <label>
           <span data-i18n="advancedIgnoreHomeBitRateLabel"></span>
           <input type="checkbox" data-advanced-ignore-home-bit-rate />
-          <small data-i18n="advancedIgnoreHomeBitRateHelp"></small>
+          <small class="help" data-i18n="advancedIgnoreHomeBitRateHelp"></small>
         </label>
       </div>
-      <p class="advanced-device-help" data-i18n="advancedDeviceHelp"></p>
+      <p class="help" data-i18n="advancedDeviceHelp"></p>
       <p class="advanced-status" role="status" aria-live="polite" data-advanced-status></p>
     </section>
   </section>
@@ -234,7 +234,7 @@
       </div>
     </div>
     <div class="diagnostics-stage">
-      <div class="diagnostics-wizard" data-diagnostics-wizard>
+      <div data-diagnostics-wizard>
         <div class="diagnostics-question" data-diagnostics-question>
           <h3
             id="diagnostics-question-heading"
@@ -242,7 +242,7 @@
             data-diagnostics-question-text
             data-i18n="diagnosticsTilesHeading"
           ></h3>
-          <p class="diagnostics-note" data-i18n="diagnosticsPrivacy"></p>
+          <p class="help" data-i18n="diagnosticsPrivacy"></p>
           <div class="diagnostics-tiles" role="group" aria-labelledby="diagnostics-question-heading">
             <button type="button" data-diagnostics-tile="startup-authentication">
               <span data-i18n="diagnosticsProfileStartup"></span>
@@ -304,7 +304,7 @@
           <p class="guide-text" aria-live="polite" data-guide-text></p>
           <img class="guide-preview" alt="" data-guide-preview hidden />
           <p class="guide-countdown" data-guide-countdown hidden></p>
-          <p class="diagnostics-note" data-guide-measure></p>
+          <p class="help" data-guide-measure></p>
           <div class="guide-choices" data-guide-choices></div>
         </div>
         <div>
@@ -315,7 +315,7 @@
           <button type="button" class="secondary" data-diagnostics-cancel data-i18n="diagnosticsCancel"></button>
           <button type="button" data-diagnostics-reproduction disabled data-i18n="diagnosticsNowFinish"></button>
         </div>
-        <p class="diagnostics-note" data-diagnostics-capture-note></p>
+        <p class="help" data-diagnostics-capture-note></p>
       </div>
       <dialog class="blocking-dialog diagnostics-result" data-diagnostics-result aria-labelledby="diagnostics-result-heading">
         <h2 id="diagnostics-result-heading" tabindex="-1" data-diagnostics-result-heading data-i18n="diagnosticsEvidenceReady"></h2>
@@ -421,7 +421,7 @@
   >
     <h2 id="attention-title" data-attention-title></h2>
     <p id="attention-summary" data-attention-summary></p>
-    <p class="diagnostics-note" data-i18n="diagnosticsPrivacy"></p>
+    <p class="help" data-i18n="diagnosticsPrivacy"></p>
     <div class="diagnostics-choice-actions">
       <button
         type="button"

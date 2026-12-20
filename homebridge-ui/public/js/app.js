@@ -1289,7 +1289,7 @@ async function renderDeviceEufy(serial) {
   const writable = (answer?.settings ?? []).filter((setting) => setting.writable);
   if (writable.length === 0) return;
   const status = document.createElement('p');
-  status.className = 'preference-note';
+  status.className = 'help';
   status.setAttribute('role', 'status');
   status.dataset.deviceEufyStatus = '';
   deviceEufySettings.replaceChildren(...writable.map(eufySettingControl), status);
