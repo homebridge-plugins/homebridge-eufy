@@ -2560,6 +2560,7 @@ const REASONS = new Set([
   'no-retained-image',
   'no-video-within-backstop',
   'operation-failure',
+  'pair-separately',
   'primary-adapter-unavailable',
   'recovered',
   'rtcp-timeout',
@@ -2865,7 +2866,7 @@ const HOMEKIT_CONDITIONS = {
   ],
   'camera-talkback-failed': ['log.homekit.cameraTalkbackFailed', 'log.action.retryTalkback'],
   'camera-talkback-capability-unavailable': ['log.homekit.cameraTalkbackUnavailable', 'log.action.waitTalkback'],
-  'vacuum-matter-disabled': ['log.homekit.vacuumMatterDisabled', 'log.action.enableMatter'],
+  'vacuum-matter': ['log.homekit.vacuumMatter', 'log.action.enableMatter'],
 } as const;
 
 type HomeKitConditionCode = keyof typeof HOMEKIT_CONDITIONS;
@@ -2893,6 +2894,7 @@ const HOMEKIT_REASON_ACTIONS: Readonly<Record<string, string>> = {
   'camera-live-session-failed:no-controller-rtcp': 'log.action.checkControllerNetwork',
   'camera-snapshot-unavailable:live-station-unreachable': 'log.action.checkStation',
   'camera-talkback-failed:no-controller-audio': 'log.action.checkTalkbackMicrophone',
+  'vacuum-matter:pair-separately': 'log.action.pairVacuum',
 };
 
 /**
@@ -2934,8 +2936,11 @@ export function knownCondition(value: unknown): ActiveCondition | undefined {
   return { code, summaryKey: summary, actionKey: action, ...(named.length === 0 ? {} : { serials: named }) };
 }
 
-/** HomeKit conditions that state a gap nothing in the user's setup closes, so an active one is not a warning. */
-const INFORMATIONAL_HOMEKIT_CONDITIONS = new Set<HomeKitConditionCode>(['recognized-device-not-represented']);
+/** HomeKit conditions, or `code:reason`, that state a gap nothing in the user's setup closes, so an active one is not a warning. */
+const INFORMATIONAL_HOMEKIT_CONDITIONS = new Set([
+  'recognized-device-not-represented',
+  'vacuum-matter:pair-separately',
+]);
 
 /** The level and action one HomeKit condition is written with, decided once for the console and the record. */
 function homeKitConditionPresentation(
@@ -2944,7 +2949,12 @@ function homeKitConditionPresentation(
   reason: string,
 ): { level: 'info' | 'warn'; actionKey: string } {
   return {
-    level: active && !INFORMATIONAL_HOMEKIT_CONDITIONS.has(code) ? 'warn' : 'info',
+    level:
+      active &&
+      !INFORMATIONAL_HOMEKIT_CONDITIONS.has(code) &&
+      !INFORMATIONAL_HOMEKIT_CONDITIONS.has(`${code}:${reason}`)
+        ? 'warn'
+        : 'info',
     actionKey: HOMEKIT_REASON_ACTIONS[`${code}:${reason}`] ?? HOMEKIT_CONDITIONS[code][1],
   };
 }

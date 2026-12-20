@@ -26,9 +26,13 @@ export function admittedHomeKitAdapters(
  *
  * `services` names the adapters that will represent this device, in the registry's own order, so an interface can
  * say what the device becomes rather than only that it becomes something. Supplemental adapters are left out:
- * they accompany a representation rather than being one, and every accessory carries them.
+ * they accompany a representation rather than being one, and every accessory carries them. A vacuum counts only
+ * where `matter` says the bridge runs Matter; the UI process cannot tell and leaves it `true`.
  */
-export function describeHomeKitRepresentation(manifest: DeviceManifest): {
+export function describeHomeKitRepresentation(
+  manifest: DeviceManifest,
+  matter = true,
+): {
   represented: boolean;
   controllable: boolean;
   services: string[];
@@ -37,7 +41,7 @@ export function describeHomeKitRepresentation(manifest: DeviceManifest): {
   const primary = admittedHomeKitAdapters(manifest, evidence).filter(
     ([, adapter]) => adapter.role === 'primary-purpose',
   );
-  const vacuum = admitsVacuum(evidence.members);
+  const vacuum = matter && admitsVacuum(evidence.members);
   return {
     represented: vacuum || primary.length > 0,
     controllable:

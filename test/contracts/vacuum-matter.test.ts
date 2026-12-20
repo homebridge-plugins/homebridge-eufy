@@ -31,7 +31,7 @@ const manifest: DeviceManifest = {
   ],
 };
 
-function fleet() {
+function fleet(details = manifest.details) {
   const vacuum = {
     activity: 'cleaning',
     battery: 80,
@@ -41,14 +41,41 @@ function fleet() {
   };
   const device = { sn: SERIAL, vacuumClean: () => vacuum } as unknown as Device;
   let emit: (event: AnyDeviceEvent) => void = () => {};
-  const view = { registry: new Map([[SERIAL, device]]), snapshot: { version: 1, complete: true, devices: [manifest] } };
+  let publish: (view: never) => void = () => {};
+  const registry = new Map([[SERIAL, device]]);
+  const view = (devices: DeviceManifest[]) =>
+    ({ registry, snapshot: { version: 1, complete: true, devices } }) as never;
   const source = {
-    currentRegistry: () => view as never,
-    subscribeRegistry: () => () => {},
+    currentRegistry: () => view([{ ...manifest, details }]),
+    subscribeRegistry: (listener: (view: never) => void) => ((publish = listener), () => {}),
     subscribeEvents: (listener: (event: AnyDeviceEvent) => void) => ((emit = listener), () => {}),
   };
-  return { vacuum, source, emit: (event: AnyDeviceEvent) => emit(event) };
+  return {
+    vacuum,
+    source,
+    emit: (event: AnyDeviceEvent) => emit(event),
+    publish: (devices: DeviceManifest[], present = true) => {
+      if (!present) registry.delete(SERIAL);
+      publish(view(devices));
+    },
+  };
 }
+
+function matterHost() {
+  const registered: MatterAccessory[] = [];
+  const unregister = vi.fn(async () => {});
+  const update = vi.fn(async () => {});
+  const host: MatterVacuumHost = {
+    deviceType: 'rvc' as never,
+    uuid: (serial) => `uuid-${serial}`,
+    register: async (accessory) => void registered.push(accessory),
+    unregister,
+    update,
+  };
+  return { host, registered, unregister, update };
+}
+
+const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 /**
  * A robot vacuum with the SDK's start, pause and return-to-dock actions is represented as a Matter robotic vacuum
@@ -86,8 +113,57 @@ describe('Matter robot vacuum representation', () => {
     emit({ eventName: 'propertyChanged', deviceSn: SERIAL, property: 'activity' } as AnyDeviceEvent);
     expect(update).toHaveBeenCalledWith(`uuid-${SERIAL}`, 'rvcOperationalState', { operationalState: 0x42 });
     expect(update).toHaveBeenCalledWith(`uuid-${SERIAL}`, 'rvcRunMode', { currentMode: 0 });
-    expect(diagnose).not.toHaveBeenCalledWith(expect.objectContaining({ active: true }), expect.anything());
+    expect(diagnose).toHaveBeenCalledWith({ code: 'vacuum-matter', active: true, reason: 'pair-separately' }, [SERIAL]);
     expect(describeHomeKitRepresentation(manifest)).toMatchObject({ represented: true, services: ['vacuum.matter'] });
+  });
+
+  it('presents the state a command asked for once the SDK acknowledges it, and keeps a stopped robot Idle', async () => {
+    const { vacuum, source, emit } = fleet();
+    const { host, registered, update } = matterHost();
+    representVacuums(source, host, vi.fn(), () => false);
+    await settled();
+    const { rvcOperationalState, rvcRunMode } = registered[0]!.handlers!;
+
+    await rvcOperationalState!.pause!(undefined);
+    expect(update).toHaveBeenLastCalledWith(`uuid-${SERIAL}`, 'rvcRunMode', { currentMode: 0 });
+    expect(update).toHaveBeenCalledWith(`uuid-${SERIAL}`, 'rvcOperationalState', { operationalState: 2 });
+    await rvcOperationalState!.goHome!(undefined);
+    expect(update).toHaveBeenCalledWith(`uuid-${SERIAL}`, 'rvcOperationalState', { operationalState: 0x40 });
+
+    await rvcRunMode!.changeToMode!({ newMode: 0 });
+    expect(vacuum.pauseCleaning).toHaveBeenCalledTimes(2);
+    update.mockClear();
+    vacuum.activity = 'paused';
+    emit({ eventName: 'propertyChanged', deviceSn: SERIAL, property: 'activity' } as AnyDeviceEvent);
+    expect(update).toHaveBeenCalledWith(`uuid-${SERIAL}`, 'rvcOperationalState', { operationalState: 2 });
+    expect(update).toHaveBeenCalledWith(`uuid-${SERIAL}`, 'rvcRunMode', { currentMode: 0 });
+  });
+
+  it("keeps a vacuum's pairing when its evidence is withdrawn from a complete snapshot", async () => {
+    const { source, publish } = fleet();
+    const { host, unregister } = matterHost();
+    representVacuums(source, host, vi.fn(), () => false);
+    await settled();
+
+    publish([{ ...manifest, details: [] }]);
+    expect(unregister).not.toHaveBeenCalled();
+    publish([], false);
+    expect(unregister).toHaveBeenCalledOnce();
+  });
+
+  it('declares a battery before the first realtime report states one', async () => {
+    const { source } = fleet([
+      { ...manifest.details[0]!, reads: manifest.details[0]!.reads.filter(({ accessor }) => accessor !== 'battery') },
+    ]);
+    const { host, registered } = matterHost();
+    representVacuums(source, host, vi.fn(), () => false);
+    await settled();
+
+    expect(registered[0]!.clusters).toHaveProperty('powerSource');
+  });
+
+  it('does not report a vacuum as represented where the bridge runs without Matter', () => {
+    expect(describeHomeKitRepresentation(manifest, false)).toMatchObject({ represented: false, services: [] });
   });
 
   it('states that Matter is off instead of representing a vacuum without it', () => {
@@ -96,8 +172,6 @@ describe('Matter robot vacuum representation', () => {
 
     representVacuums(source, undefined, diagnose, () => false);
 
-    expect(diagnose).toHaveBeenCalledWith({ code: 'vacuum-matter-disabled', active: true, reason: 'disabled' }, [
-      SERIAL,
-    ]);
+    expect(diagnose).toHaveBeenCalledWith({ code: 'vacuum-matter', active: true, reason: 'disabled' }, [SERIAL]);
   });
 });

@@ -161,7 +161,7 @@ export function createEufyPlatform(
           recordFleet(
             storageRoot,
             view.snapshot.devices.map((manifest) => {
-              const admission = describeHomeKitRepresentation(manifest);
+              const admission = describeHomeKitRepresentation(manifest, api.isMatterEnabled?.() === true);
               const device = view.registry.get(manifest.sn);
               const station = device?.stationSn;
               const firmware = fleetFirmware(device);

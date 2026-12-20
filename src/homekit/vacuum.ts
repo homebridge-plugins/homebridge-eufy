@@ -49,18 +49,23 @@ export interface VacuumSource {
   subscribeEvents(listener: (event: AnyDeviceEvent) => void): () => void;
 }
 
-/** The one condition this representation states: vacuums exist and the bridge cannot represent them. */
+/** The one condition this representation states: vacuums are not on the bridge, Matter off or paired on their own. */
 interface VacuumDiagnostic {
-  code: 'vacuum-matter-disabled';
+  code: 'vacuum-matter';
   active: boolean;
-  reason: 'disabled' | 'recovered';
+  reason: 'disabled' | 'pair-separately' | 'recovered';
 }
+
+/** What an acknowledged command projects until the next observation replaces it. */
+type Projected = 'cleaning' | 'paused' | 'returning';
 
 /**
  * Represents every admitted robot vacuum as a Matter robotic vacuum cleaner, and returns its stop.
  *
- * A command is acknowledged by the SDK, not observed: the presented state moves only on a later activity or
- * battery observation. With no Matter host nothing is represented and the vacuums are named in one condition.
+ * A command acknowledged by the SDK presents the state it asked for, which the next observation replaces: Homebridge
+ * refuses a pause, resume or go-home that contradicts the presented state. A `paused` robot shows run mode Idle, so
+ * Home's Stop holds. The accessory lives on its own Matter server, so withdrawn evidence does not unregister it, which
+ * would lose its pairing; only a serial gone from the registry or hidden by the user does.
  */
 export function representVacuums(
   source: VacuumSource,
@@ -70,27 +75,32 @@ export function representVacuums(
 ): () => void {
   const represented = new Map<string, { device: Device; accessory: MatterAccessory }>();
 
-  const act = async (serial: string, verb: 'startCleaning' | 'pauseCleaning' | 'returnToDock' | 'resumeCleaning') => {
-    const vacuum = represented.get(serial)?.device.vacuumClean?.();
-    const run = vacuum?.[verb] ?? (verb === 'resumeCleaning' ? vacuum?.startCleaning : undefined);
-    if (!run) throw new Error(`${verb} is unavailable`);
-    await run();
-  };
-
-  const present = (serial: string): void => {
+  const present = (serial: string, projected?: Projected): void => {
     const entry = represented.get(serial);
     const vacuum = entry && host ? entry.device.vacuumClean?.() : undefined;
     if (!entry || !host || !vacuum) return;
     const update = (cluster: string, state: Record<string, unknown>) =>
       void host.update(entry.accessory.UUID, cluster, state).catch(() => {});
-    const activity = vacuum.activity;
+    const activity = projected ?? vacuum.activity;
     if (activity !== undefined && activity !== 'unknown') {
       update('rvcOperationalState', { operationalState: OPERATIONAL_STATE[activity] });
-      update('rvcRunMode', { currentMode: activity === 'cleaning' || activity === 'paused' ? 1 : 0 });
+      update('rvcRunMode', { currentMode: activity === 'cleaning' ? 1 : 0 });
     }
-    if (entry.accessory.clusters?.powerSource && typeof vacuum.battery === 'number') {
+    if (!projected && typeof vacuum.battery === 'number') {
       update('powerSource', { batPercentRemaining: Math.round(vacuum.battery * 2) });
     }
+  };
+
+  const act = async (
+    serial: string,
+    verb: 'startCleaning' | 'pauseCleaning' | 'returnToDock' | 'resumeCleaning',
+    projected: Projected,
+  ) => {
+    const vacuum = represented.get(serial)?.device.vacuumClean?.();
+    const run = vacuum?.[verb] ?? (verb === 'resumeCleaning' ? vacuum?.startCleaning : undefined);
+    if (!run) throw new Error(`${verb} is unavailable`);
+    await run();
+    present(serial, projected);
   };
 
   const reconcile = (view: { registry: ReadonlyMap<string, Device>; snapshot: CompleteDeviceSnapshot }): void => {
@@ -98,17 +108,17 @@ export function representVacuums(
       (manifest) => !hidden(manifest.sn) && admitsVacuum(indexDeviceEvidence(manifest).members),
     );
     diagnose(
-      { code: 'vacuum-matter-disabled', active: !host && admitted.length > 0, reason: host ? 'recovered' : 'disabled' },
-      host ? [] : admitted.map((manifest) => manifest.sn),
+      {
+        code: 'vacuum-matter',
+        active: admitted.length > 0,
+        reason: admitted.length === 0 ? 'recovered' : host ? 'pair-separately' : 'disabled',
+      },
+      admitted.map((manifest) => manifest.sn),
     );
     if (!host) return;
     for (const manifest of admitted) {
+      if (represented.has(manifest.sn)) continue;
       const device = view.registry.get(manifest.sn)!;
-      const known = represented.get(manifest.sn);
-      if (known) {
-        known.device = device;
-        continue;
-      }
       const accessory: MatterAccessory = {
         UUID: host.uuid(manifest.sn),
         displayName: manifest.name,
@@ -126,19 +136,19 @@ export function representVacuums(
             operationalState: OPERATIONAL_STATE.idle,
             operationalError: { errorStateId: 0 },
           },
-          ...(indexDeviceEvidence(manifest).members.has('vacuum_clean.battery.read')
-            ? { powerSource: { batPercentRemaining: null } }
-            : {}),
+          powerSource: { batPercentRemaining: null },
         },
         handlers: {
           rvcRunMode: {
             changeToMode: ({ newMode }: { newMode: number }) =>
-              act(manifest.sn, newMode === 1 ? 'startCleaning' : 'pauseCleaning'),
+              newMode === 1
+                ? act(manifest.sn, 'startCleaning', 'cleaning')
+                : act(manifest.sn, 'pauseCleaning', 'paused'),
           },
           rvcOperationalState: {
-            pause: () => act(manifest.sn, 'pauseCleaning'),
-            resume: () => act(manifest.sn, 'resumeCleaning'),
-            goHome: () => act(manifest.sn, 'returnToDock'),
+            pause: () => act(manifest.sn, 'pauseCleaning', 'paused'),
+            resume: () => act(manifest.sn, 'resumeCleaning', 'cleaning'),
+            goHome: () => act(manifest.sn, 'returnToDock', 'returning'),
           },
         },
       };
@@ -148,11 +158,14 @@ export function representVacuums(
         .then(() => present(manifest.sn))
         .catch(() => {});
     }
-    const kept = new Set(admitted.map((manifest) => manifest.sn));
-    for (const [serial, { accessory }] of represented) {
-      if (kept.has(serial)) continue;
+    for (const [serial, entry] of represented) {
+      const device = view.registry.get(serial);
+      if (device && !hidden(serial)) {
+        entry.device = device;
+        continue;
+      }
       represented.delete(serial);
-      void host.unregister(accessory).catch(() => {});
+      void host.unregister(entry.accessory).catch(() => {});
     }
   };
 
