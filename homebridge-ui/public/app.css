@@ -549,12 +549,6 @@ button.diagnostics-quiet-action {
   align-content: start;
 }
 
-.advanced-fields input[type='checkbox'] {
-  justify-self: start;
-  width: auto;
-  min-height: 0;
-}
-
 .advanced-status {
   min-height: 20px;
   margin-bottom: 0;
@@ -802,7 +796,7 @@ button.diagnostics-quiet-action {
  * coarse. This is the whole interaction on an iPhone: there is no second way in.
  */
 @media (pointer: coarse) {
-  .device-panel .preference-grid .toggle {
+  .toggle {
     min-height: 44px;
   }
 
@@ -1346,13 +1340,31 @@ button.diagnostics-quiet-action {
   color: var(--on-accent);
 }
 
-.preference-grid .toggle {
-  grid-template-columns: 40px minmax(0, 1fr);
+/* A setting row: its name and note on the left, its control on the right, wherever the control comes in the markup. */
+.toggle,
+.device-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
+  gap: 0 12px;
   cursor: pointer;
 }
 
-.preference-grid .toggle input {
+.toggle > .help {
+  margin-top: 4px;
+}
+
+.toggle input,
+.device-setting select {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.device-setting select {
+  width: 200px;
+}
+
+.toggle input {
   appearance: none;
   position: relative;
   width: 36px;
@@ -1369,7 +1381,7 @@ button.diagnostics-quiet-action {
 }
 
 /* The knob, the one element in the sheet whose shadow states a physical position rather than a layer. */
-.preference-grid .toggle input::before {
+.toggle input::before {
   content: '';
   position: absolute;
   top: 2px;
@@ -1382,12 +1394,12 @@ button.diagnostics-quiet-action {
   transition: transform 140ms var(--ease-out);
 }
 
-.preference-grid .toggle input:checked {
+.toggle input:checked {
   border-color: var(--accent);
   background: var(--accent);
 }
 
-.preference-grid .toggle input:checked::before {
+.toggle input:checked::before {
   transform: translateX(16px);
 }
 
@@ -1990,18 +2002,6 @@ button.diagnostics-quiet-action:hover:not(:disabled) {
   to {
     transform: rotate(360deg);
   }
-}
-
-.device-setting {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.device-setting select {
-  width: auto;
-  min-width: 160px;
 }
 
 /* A live capture's camera step takes the place of the areas until it starts or goes back. */
