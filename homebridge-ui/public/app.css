@@ -221,13 +221,13 @@ label,
   text-transform: uppercase;
 }
 
-.legacy-notice,
-.update-pending {
+/* The one callout: a note the page raises above its content, on a tinted card. */
+.callout {
   margin-bottom: 16px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-panel);
-  background: var(--panel);
-  padding: clamp(16px, 4vw, 24px);
+  border-radius: var(--radius-card);
+  background: var(--accent-soft);
+  padding: 12px 16px;
 }
 
 .dashboard-panel {
@@ -1395,14 +1395,6 @@ button.diagnostics-quiet-action {
   display: none !important;
 }
 
-.first-setup {
-  margin-bottom: 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--accent-soft);
-  padding: 16px 20px;
-}
-
 .first-setup h2 {
   margin-bottom: 8px;
 }
@@ -1488,13 +1480,6 @@ button.diagnostics-quiet-action {
   margin: 16px 0;
   color: var(--ink-secondary);
   font-size: 15px;
-}
-
-.handoff {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--accent-soft);
-  padding: 12px 16px;
 }
 
 .handoff p {
@@ -1842,11 +1827,12 @@ button.diagnostics-quiet-action:hover:not(:disabled) {
     grid-template-columns: 1fr;
   }
 
-  .legacy-notice {
+  .legacy-notice,
+  .update-pending {
     grid-template-columns: auto minmax(0, 1fr);
   }
 
-  .legacy-notice button {
+  :is(.legacy-notice, .update-pending) button {
     grid-column: 1 / -1;
   }
 }
