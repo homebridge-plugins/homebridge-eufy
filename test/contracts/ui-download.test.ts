@@ -9,7 +9,7 @@ describe('custom UI downloads', () => {
     const stylesheet = readFileSync(new URL('../../homebridge-ui/public/app.css', import.meta.url), 'utf8');
 
     expect(document).toContain('class="dashboard-actions"');
-    expect(document.match(/class="dashboard-action"/g)).toHaveLength(3);
+    expect(document.match(/class="icon-button dashboard-action"/g)).toHaveLength(3);
     expect(document).not.toContain('data-dashboard-menu-trigger');
     expect(document).not.toContain('dashboard-menu-popover');
     expect(script).not.toContain('dashboardMenuTrigger');
@@ -26,7 +26,7 @@ describe('custom UI downloads', () => {
       '.dashboard-action[data-attention]::before',
     );
     expect(stylesheet).toContain('.dashboard-actions');
-    expect(stylesheet).toMatch(/\.shell\[data-theme=['"]dark['"]\] \.dashboard-action img/);
+    expect(stylesheet).toMatch(/\.shell\[data-theme=['"]dark['"]\] \.icon-button img/);
     expect(stylesheet).toMatch(/\.shell\[data-theme=['"]dark['"]\] \.dashboard-page-icon/);
   });
 

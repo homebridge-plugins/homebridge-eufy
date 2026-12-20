@@ -2262,7 +2262,7 @@ describe('packed plugin', () => {
       dashboardUi.deviceGroups.innerHTML,
       'a reported level picks its icon by position in the shipped set and states the percentage in the label',
     ).toContain(
-      '<span class="device-badge-battery" role="img" tabindex="0" aria-label="Battery 29%" data-tooltip="Battery 29%"><img src="assets/icons/battery_2.svg" alt="">',
+      '<span class="device-badge-battery" role="img" tabindex="0" aria-label="Battery 29%"><img src="assets/icons/battery_2.svg" alt="">',
     );
     expect(
       dashboardUi.deviceGroups.innerHTML.match(/device-badge-battery/g),
