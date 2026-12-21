@@ -4332,6 +4332,37 @@ describe('camera recording bundle adapter', () => {
     expect(media.sessions[0].stop).toHaveBeenCalled();
   });
 
+  it('retains one still from the source a recording holds open once it produces media', async () => {
+    const media = recordingMedia();
+    const connection = hapConnection();
+    const captureFromWarmLive = vi.fn(async () => undefined);
+    const { controller, delegate } = attachRecordingCamera('Synthetic recording still camera', {
+      recordingMedia: media.adapter,
+      snapshotMedia: { acquire: vi.fn(), captureFromWarmLive },
+    });
+    await selectRecordingConfiguration(controller, connection, {
+      profile: H264Profile.MAIN,
+      level: H264Level.LEVEL3_1,
+      bitRate: 800,
+      iFrameInterval: 4_000,
+      fragmentLength: 4_000,
+      resolution: [1280, 720, 15],
+    });
+
+    const stream = consumeRecordingStream(delegate, 8);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(captureFromWarmLive).not.toHaveBeenCalled();
+
+    media.sessions[0].push({ data: Buffer.from('init'), last: false });
+    media.sessions[0].push({ data: Buffer.from('fragment'), last: false });
+    media.sessions[0].push({ data: Buffer.from('final'), last: true });
+    await stream.iteration;
+    expect(captureFromWarmLive).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ serial: SNAPSHOT_SERIAL }),
+      expect.objectContaining({ recordFragments: expect.any(Function) }),
+    );
+  });
+
   it('advertises both recorded audio profiles and every sample rate it can produce', () => {
     const { controller } = attachRecordingCamera('Synthetic recording audio camera');
     const advertised = decodeTlvWithLists(

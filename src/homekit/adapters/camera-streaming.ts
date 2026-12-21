@@ -434,6 +434,7 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
         ...(binding.stationSn ? { stationSn: binding.stationSn } : {}),
         ...(binding.stations ? { stations: binding.stations } : {}),
         source,
+        ...(context.snapshotMedia ? { snapshotMedia: context.snapshotMedia } : {}),
         media: context.recordingMedia!,
         audioEnabled: context.audioEnabled !== false,
         prebufferLengthMs,
@@ -468,7 +469,9 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
   }
 
   const delegate = new LiveCameraDelegate(device.sn, binding, context.hap);
-  const recording = recordingConfigured ? new RecordingCameraDelegate(recordingBinding, context.hap) : undefined;
+  const recording = recordingConfigured
+    ? new RecordingCameraDelegate(recordingBinding, context.hap, delegate.snapshotScope)
+    : undefined;
   const controller = new context.hap.CameraController(
     {
       cameraStreamCount: 2,
@@ -1198,7 +1201,7 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
   private readonly stationHolds = new Map<string, () => void>();
   /** Started requests still waiting for an outcome, so one that never reaches either can say so. */
   private readonly unaccounted = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly snapshotScope: SnapshotAcquisitionScope;
+  readonly snapshotScope: SnapshotAcquisitionScope;
   private acceptingSessions = true;
   private refused = false;
   private capacityRefused = false;
@@ -1725,7 +1728,9 @@ interface RecordingCameraBinding {
   readonly stationSn?: string;
   /** Where a recording is recorded, so a still stands aside for it and a live view takes the station from it. */
   readonly stations?: StationLiveSessionRegistry;
-  readonly source: RecordingMediaSource;
+  readonly source: RecordingMediaSource & SnapshotMediaSource;
+  /** Retains one still from the source a recording already holds open, as a live view does. */
+  readonly snapshotMedia?: SnapshotMediaAdapter;
   readonly media: RecordingMediaAdapter;
   readonly audioEnabled: boolean;
   readonly prebufferLengthMs: () => number;
@@ -1754,6 +1759,7 @@ class RecordingCameraDelegate implements CameraRecordingDelegate {
   constructor(
     private binding: RecordingCameraBinding | undefined,
     private readonly hap: HomeKitDefinitions,
+    private readonly snapshotScope: SnapshotAcquisitionScope,
   ) {}
 
   /**
@@ -1825,8 +1831,13 @@ class RecordingCameraDelegate implements CameraRecordingDelegate {
       binding.stationSn && binding.stations
         ? binding.stations.hold(binding.stationSn, binding.serial, 'recording')
         : undefined;
+    let captured = false;
     try {
       for await (const fragment of recording) {
+        if (!captured) {
+          captured = true;
+          void binding.snapshotMedia?.captureFromWarmLive?.(this.snapshotScope, binding.source).catch(() => undefined);
+        }
         yield { data: fragment.data, isLast: fragment.last };
         if (fragment.last) {
           return;
