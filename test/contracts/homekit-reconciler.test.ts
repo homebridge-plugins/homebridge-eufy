@@ -1181,6 +1181,36 @@ describe('HomeKit registry reconciliation', () => {
     });
   });
 
+  it('publishes one aggregated condition per snapshot, not one per attaching device', () => {
+    const source = new RegistrySource();
+    const recording = recordingApi();
+    const diagnostics: Array<{ diagnostic: HomeKitDiagnostic; affectedDeviceIds: readonly string[] }> = [];
+    const serials = ['synthetic-camera-a', 'synthetic-camera-b', 'synthetic-camera-c'];
+    new HomeKitReconciler(
+      source,
+      recording.api,
+      (diagnostic, affectedDeviceIds) => diagnostics.push({ diagnostic, affectedDeviceIds }),
+      [],
+      undefined,
+      {},
+      { prepare: vi.fn() } as never,
+    ).start();
+
+    source.publish(
+      registryView(
+        1,
+        new Map(serials.map((serial) => [serial, cameraLiveDevice()])),
+        snapshot(...serials.map(cameraLiveManifest)),
+      ),
+    );
+
+    const recordingUnavailable = diagnostics.filter(
+      ({ diagnostic }) => diagnostic.code === 'camera-recording-unavailable',
+    );
+    expect(recordingUnavailable).toHaveLength(1);
+    expect(recordingUnavailable[0]).toMatchObject({ diagnostic: { active: true }, affectedDeviceIds: serials });
+  });
+
   it('clears an unavailable primary adapter diagnostic after complete capability withdrawal', () => {
     const source = new RegistrySource();
     const recording = recordingApi();

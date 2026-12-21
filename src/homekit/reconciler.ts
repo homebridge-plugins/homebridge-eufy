@@ -1,4 +1,4 @@
-import type { AnyDeviceEvent, ArmingMode, AvailabilityObservation, Device } from '@mega-yfue/eufy-sdk';
+import type { AnyDeviceEvent, ArmingMode, AvailabilityObservation, Device, DeviceManifest } from '@mega-yfue/eufy-sdk';
 import type { PlatformAccessory } from 'homebridge';
 
 import type { CompleteDeviceSnapshot } from '../device/snapshot.js';
@@ -119,6 +119,8 @@ export class HomeKitReconciler {
   private unsubscribeRegistry?: () => void;
   private unsubscribeEvents?: () => void;
   private lastPublication?: string;
+  /** Conditions changed during one reconcile pass, published once at its end so N devices log one line. */
+  private pendingAdapterDiagnostics?: Map<string, AdapterDiagnostic>;
 
   constructor(
     private readonly source: HomeKitRegistrySource,
@@ -185,7 +187,20 @@ export class HomeKitReconciler {
       throw new TypeError('HomeKit registry view does not match its complete snapshot');
     }
     this.snapshotMedia?.reconcile?.(manifests.keys());
+    this.pendingAdapterDiagnostics = new Map();
+    try {
+      this.reconcileDevices(view, manifests);
+    } finally {
+      const pending = this.pendingAdapterDiagnostics;
+      this.pendingAdapterDiagnostics = undefined;
+      for (const diagnostic of pending.values()) {
+        this.publishAdapterDiagnostic(diagnostic);
+      }
+    }
+    this.lastPublication = publication;
+  }
 
+  private reconcileDevices(view: HomeKitRegistryView, manifests: ReadonlyMap<string, DeviceManifest>): void {
     const nextRepresented = new Set<string>();
     for (const [serial, device] of view.registry) {
       const previousHandles = this.attachedAdapters.get(serial);
@@ -323,7 +338,6 @@ export class HomeKitReconciler {
       }
     }
     this.representedSerials = nextRepresented;
-    this.lastPublication = publication;
   }
 
   private observe(event: AnyDeviceEvent): void {
@@ -443,6 +457,10 @@ export class HomeKitReconciler {
   }
 
   private publishAdapterDiagnostic(changed: AdapterDiagnostic): void {
+    if (this.pendingAdapterDiagnostics) {
+      this.pendingAdapterDiagnostics.set(`${changed.code}:${changed.capability}:${changed.member}`, changed);
+      return;
+    }
     const remaining = [...this.adapterDiagnostics.values()]
       .map(({ diagnostic }) => diagnostic)
       .filter((diagnostic) => this.sameAdapterCondition(diagnostic, changed))
