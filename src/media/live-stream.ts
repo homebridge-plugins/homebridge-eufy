@@ -850,6 +850,7 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
      */
     const releaseAdaptation = (sink: Writable): void => {
       if (congested.delete(sink) && !stopped && congested.size === 0) {
+        playout.resume();
         source?.resume();
       }
     };
@@ -872,6 +873,7 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
       }
       congested.add(sink);
       if (congested.size === 1) {
+        playout.pause();
         source?.pause();
       }
       sink.once('drain', () => releaseAdaptation(sink));

@@ -83,6 +83,12 @@
         "default": false,
         "type": "boolean"
       },
+      "smoothLiveVideo": {
+        "title": "Smooth out uneven live video",
+        "description": "Turn this on if live video stutters, or its sound crackles, on a camera that sends video unevenly over Wi-Fi. Live video and sound are then held for 0.4 seconds and played at the camera's own pace, so live view runs 0.4 seconds behind. Off by default.",
+        "default": false,
+        "type": "boolean"
+      },
       "ignoreHomeBitRate": {
         "title": "Ignore the Home app's bit rate limit",
         "description": "Turn this on if live video looks sharp for a few seconds, then blurry or blocky. Video is then converted at a constant quality close to the camera's own, instead of the low bit rate the Home app asks for, which uses more network bandwidth. Off by default.",

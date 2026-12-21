@@ -278,6 +278,7 @@ async function renderUi(
   const advancedLiveVideoPassthrough = interactiveElement({ checked: false });
   const advancedHardwareVideoEncoder = interactiveElement({ checked: false });
   const advancedHdLiveVideo = interactiveElement({ checked: false });
+  const advancedSmoothLiveVideo = interactiveElement({ checked: false });
   const advancedIgnoreHomeBitRate = interactiveElement({ checked: false });
   /**
    * The transfer list the warm-up setting draws into.
@@ -437,6 +438,7 @@ async function renderUi(
           '[data-advanced-live-video-passthrough]': advancedLiveVideoPassthrough,
           '[data-advanced-hardware-video-encoder]': advancedHardwareVideoEncoder,
           '[data-advanced-hd-live-video]': advancedHdLiveVideo,
+          '[data-advanced-smooth-live-video]': advancedSmoothLiveVideo,
           '[data-advanced-ignore-home-bit-rate]': advancedIgnoreHomeBitRate,
           '[data-advanced-status]': advancedStatus,
           '[data-warm-up-available]': warmUpAvailable,
@@ -716,6 +718,7 @@ async function renderUi(
     advancedLiveVideoPassthrough,
     advancedHardwareVideoEncoder,
     advancedHdLiveVideo,
+    advancedSmoothLiveVideo,
     advancedIgnoreHomeBitRate,
     advancedStatus,
     legacyAcknowledge,
@@ -975,6 +978,8 @@ describe('packed plugin', () => {
         'advancedHardwareVideoEncoderLabel',
         'advancedHdLiveVideoHelp',
         'advancedHdLiveVideoLabel',
+        'advancedSmoothLiveVideoHelp',
+        'advancedSmoothLiveVideoLabel',
         'advancedIgnoreHomeBitRateHelp',
         'advancedIgnoreHomeBitRateLabel',
         'advancedPollingLabel',
@@ -1546,6 +1551,12 @@ describe('packed plugin', () => {
     menuUi.advancedHdLiveVideo.checked = false;
     await menuUi.advancedHdLiveVideo.dispatch('change');
     expect(menuUi.updatedConfig?.[0]).not.toHaveProperty('hdLiveVideo');
+    menuUi.advancedSmoothLiveVideo.checked = true;
+    await menuUi.advancedSmoothLiveVideo.dispatch('change');
+    expect(menuUi.updatedConfig?.[0]).toMatchObject({ smoothLiveVideo: true });
+    menuUi.advancedSmoothLiveVideo.checked = false;
+    await menuUi.advancedSmoothLiveVideo.dispatch('change');
+    expect(menuUi.updatedConfig?.[0]).not.toHaveProperty('smoothLiveVideo');
     menuUi.advancedIgnoreHomeBitRate.checked = true;
     await menuUi.advancedIgnoreHomeBitRate.dispatch('change');
     expect(menuUi.updatedConfig?.[0]).toMatchObject({ ignoreHomeBitRate: true });

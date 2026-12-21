@@ -92,7 +92,7 @@ export function createEufyPlatform(
             configuredConfig.smallVideoPackets ? SMALL_VIDEO_PACKET_SIZE : undefined,
             configuredConfig.liveVideoPassthrough,
             configuredConfig.ignoreHomeBitRate,
-            PLAYOUT_DELAY_MS,
+            configuredConfig.smoothLiveVideo ? PLAYOUT_DELAY_MS : 0,
           )
         : undefined;
       const recordingMedia = configuredConfig.ffmpegPath
