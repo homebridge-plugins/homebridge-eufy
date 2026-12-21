@@ -239,7 +239,7 @@ export class HomeKitReconciler {
         const handle = adapter.attach({
           device,
           evidence: evidence.members,
-          batteryPowered: this.source.batteryPowered?.(serial) === true,
+          batteryPowered: () => this.source.batteryPowered?.(serial) === true,
           accessory,
           hap: this.store.hap,
           liveMedia: this.liveMedia,

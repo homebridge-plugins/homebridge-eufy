@@ -335,15 +335,18 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
             ? 'adapter-missing'
             : 'missing-trigger',
   });
-  const prebufferLengthMs = recordingConfigured ? retainedPrebufferMs(context) : 0;
+  // Read on every pull: a doorbell unplugged or plugged in changes power without re-attaching.
+  const prebufferLengthMs = () => (recordingConfigured ? retainedPrebufferMs(context) : 0);
   const attachedToBase = context.device.stationSn !== undefined && context.device.stationSn !== context.device.sn;
-  const liveSourceOptions =
-    prebufferLengthMs > 0 || attachedToBase
+  const liveSourceOptions = () => {
+    const ms = prebufferLengthMs();
+    return ms > 0 || attachedToBase
       ? {
-          ...(prebufferLengthMs > 0 ? { preBufferSeconds: prebufferLengthMs / 1_000 } : {}),
+          ...(ms > 0 ? { preBufferSeconds: ms / 1_000 } : {}),
           ...(attachedToBase ? { lingerMs: ATTACHED_PULL_LINGER_MS } : {}),
         }
       : undefined;
+  };
   const openLiveSource = camera.live.bind(camera);
   const observed = observesCameraEnablement(camera, context.evidence);
   const enablement = cameraEnablementReader(camera, context.evidence);
@@ -365,16 +368,16 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
    * waiting for, and refuses every other camera behind it meanwhile.
    */
   const source: LiveMediaSource & SnapshotMediaSource & RecordingMediaSource = {
-    live: (options) => openLiveSource({ ...liveSourceOptions, ...options }),
+    live: (options) => openLiveSource({ ...liveSourceOptions(), ...options }),
     ...(storedAvailable ? { snapshotStored: camera.snapshotStored!.bind(camera) } : {}),
     ...(acquireLiveSnapshot
       ? {
           snapshotLive: (options: { signal?: AbortSignal } = {}) =>
-            acquireLiveSnapshot({ ...liveSourceOptions, ...options }),
+            acquireLiveSnapshot({ ...liveSourceOptions(), ...options }),
         }
       : {}),
     ...(recordingAvailable ? { recordFragments: camera.recordFragments!.bind(camera) } : {}),
-    ...(openTalkback ? { talkback: () => openTalkback(liveSourceOptions) } : {}),
+    ...(openTalkback ? { talkback: () => openTalkback(liveSourceOptions()) } : {}),
   };
   const existing = CAMERA_STREAMING_STATES.get(context.accessory);
   const owner = Symbol('camera-streaming-owner');
@@ -603,7 +606,7 @@ function recordingOptions(context: AdapterAttachmentContext, press: boolean) {
  * nothing.
  */
 function retainedPrebufferMs(context: AdapterAttachmentContext): number {
-  return context.batteryPowered ? 0 : RECORDING_PREBUFFER_MS;
+  return context.batteryPowered?.() ? 0 : RECORDING_PREBUFFER_MS;
 }
 
 function attachment(
@@ -1711,7 +1714,7 @@ interface RecordingCameraBinding {
   readonly source: RecordingMediaSource;
   readonly media: RecordingMediaAdapter;
   readonly audioEnabled: boolean;
-  readonly prebufferLengthMs: number;
+  readonly prebufferLengthMs: () => number;
   readonly enablement: () => boolean | undefined;
   readonly reportRecording: (outcome: RecordingOutcome) => void;
   /** Reports `disabled` when a recording was refused before any transport was opened. */
@@ -1875,7 +1878,7 @@ class RecordingCameraDelegate implements CameraRecordingDelegate {
       level: h264Level(configuration.videoCodec.parameters.level, this.hap),
       iFrameIntervalMs: configuration.videoCodec.parameters.iFrameInterval,
       fragmentLengthMs: configuration.mediaContainerConfiguration.fragmentLength,
-      prebufferLengthMs: Math.max(0, Math.min(configuration.prebufferLength, binding.prebufferLengthMs)),
+      prebufferLengthMs: Math.max(0, Math.min(configuration.prebufferLength, binding.prebufferLengthMs())),
       ...(audio ? { audio } : {}),
     };
   }
