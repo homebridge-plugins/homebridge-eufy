@@ -4081,16 +4081,8 @@ describe('camera recording bundle adapter', () => {
     const talkback = vi.fn(async () => ({}) as never);
     const { controller } = attachRecordingCamera('Synthetic battery talkback camera', {
       device: { sn: SNAPSHOT_SERIAL, camera: () => ({ live: vi.fn(), talkback, recordFragments: vi.fn() }) } as never,
-      evidence: talkbackEvidence(
-        recordingEvidence(
-          new Map([
-            [
-              'battery.level.read',
-              { id: 'battery.level.read', kind: 'read' as const, type: 'number' as const, writable: false },
-            ],
-          ]),
-        ),
-      ),
+      evidence: talkbackEvidence(recordingEvidence()),
+      batteryPowered: () => true,
       liveMedia: streaming.adapter,
     });
 
@@ -4602,6 +4594,7 @@ describe('camera recording bundle adapter', () => {
   });
 
   it('opens a mains-powered camera source with the pre-event window a recording drains', async () => {
+    let battery = false;
     const media = recordingMedia();
     const streaming = liveMedia();
     const live = vi.fn();
@@ -4610,6 +4603,16 @@ describe('camera recording bundle adapter', () => {
       liveMedia: streaming.adapter,
       audioEnabled: false,
       device: { sn: SNAPSHOT_SERIAL, camera: () => ({ live, recordFragments: vi.fn() }) } as never,
+      // A mains doorbell that keeps its cell still reports a level; the SDK's power tier decides, not the level.
+      evidence: recordingEvidence(
+        new Map([
+          [
+            'battery.level.read',
+            { id: 'battery.level.read', kind: 'read' as const, type: 'number' as const, writable: false },
+          ],
+        ]),
+      ),
+      batteryPowered: () => battery,
     });
     await selectRecordingConfiguration(controller, hapConnection(), { prebufferLength: 4_000 });
 
@@ -4620,6 +4623,11 @@ describe('camera recording bundle adapter', () => {
     await startLiveSession((controller as { delegate: CameraStreamingDelegate }).delegate);
     await streaming.started[0].live();
     expect(live).toHaveBeenCalledWith(expect.objectContaining({ preBufferSeconds: 4 }));
+
+    // Unplugged: the next pull holds nothing open on the cell.
+    battery = true;
+    await streaming.started[0].live();
+    expect(live).toHaveBeenLastCalledWith(expect.not.objectContaining({ preBufferSeconds: expect.anything() }));
 
     media.sessions[0].push({ data: Buffer.from('prebuffered'), last: true });
     await stream.iteration;
@@ -4653,14 +4661,8 @@ describe('camera recording bundle adapter', () => {
       liveMedia: streaming.adapter,
       audioEnabled: false,
       device: { sn: SNAPSHOT_SERIAL, camera: () => ({ live, recordFragments: vi.fn() }) } as never,
-      evidence: recordingEvidence(
-        new Map([
-          [
-            'battery.level.read',
-            { id: 'battery.level.read', kind: 'read' as const, type: 'number' as const, writable: false },
-          ],
-        ]),
-      ),
+      evidence: recordingEvidence(),
+      batteryPowered: () => true,
     });
     await selectRecordingConfiguration(controller, hapConnection(), { prebufferLength: 4_000 });
 
@@ -4770,15 +4772,8 @@ describe('camera recording bundle adapter', () => {
         sn: SNAPSHOT_SERIAL,
         camera: () => ({ live: vi.fn(), snapshotLive, recordFragments: vi.fn() }),
       } as never,
-      evidence: recordingEvidence(
-        new Map([
-          ...snapshotEvidence('snapshotLive'),
-          [
-            'battery.level.read',
-            { id: 'battery.level.read', kind: 'read' as const, type: 'number' as const, writable: false },
-          ],
-        ]),
-      ),
+      evidence: recordingEvidence(new Map([...snapshotEvidence('snapshotLive')])),
+      batteryPowered: () => true,
     });
 
     await callSnapshot((controller as { delegate: CameraStreamingDelegate }).delegate);
