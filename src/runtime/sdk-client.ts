@@ -13,7 +13,6 @@ import {
 
 import type { EufyConfig } from '../configuration.js';
 import { indexDeviceEvidence } from '../device/member-evidence.js';
-import { isBatteryPowered } from '../device/member-trust.js';
 import { discoverCompleteDeviceRegistry, type CompleteDeviceSnapshot } from '../device/snapshot.js';
 import { createSdkLogger, reportRealtimeReadiness, reportRuntimeNotice, type PlatformLogger } from '../diagnostics.js';
 
@@ -38,6 +37,7 @@ export interface SdkClient {
   onInventory?(listener: (result: SdkStartResult) => void): void;
   onEvent?(listener: (event: AnyDeviceEvent) => void): void;
   deviceAvailability?(serial: string): AvailabilityObservation | undefined;
+  batteryPowered?(serial: string): boolean;
   setHouseMode?(serial: string, mode: ArmingMode): Promise<void>;
 }
 
@@ -114,11 +114,7 @@ export class PersistedSdkClient implements SdkClient {
    */
   private readonly handleP2pClose = (stationSn: string, reason: string): void => {
     const device = this.registry.get(stationSn);
-    if (
-      (reason === 'peer-closed' || reason === 'timed-out') &&
-      device &&
-      isBatteryPowered(indexDeviceEvidence(device.describe()).members)
-    ) {
+    if ((reason === 'peer-closed' || reason === 'timed-out') && device && this.batteryPowered(stationSn)) {
       reportRuntimeNotice(this.logger ?? {}, 'camera-asleep', { device: device.name });
     }
   };
@@ -230,6 +226,10 @@ export class PersistedSdkClient implements SdkClient {
 
   deviceAvailability(serial: string): AvailabilityObservation | undefined {
     return this.client?.deviceAvailability(serial);
+  }
+
+  batteryPowered(serial: string): boolean {
+    return this.client?.powerTierOf(serial) === 'battery';
   }
 
   /**

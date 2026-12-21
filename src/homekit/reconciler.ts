@@ -38,6 +38,7 @@ export interface HomeKitRegistrySource {
   subscribeRegistry(listener: HomeKitRegistryListener): () => void;
   subscribeEvents(listener: (event: AnyDeviceEvent) => void): () => void;
   currentAvailability?(serial: string): AvailabilityObservation | undefined;
+  batteryPowered?(serial: string): boolean;
   setHouseMode?(serial: string, mode: ArmingMode): Promise<void>;
 }
 
@@ -238,6 +239,7 @@ export class HomeKitReconciler {
         const handle = adapter.attach({
           device,
           evidence: evidence.members,
+          batteryPowered: this.source.batteryPowered?.(serial) === true,
           accessory,
           hap: this.store.hap,
           liveMedia: this.liveMedia,

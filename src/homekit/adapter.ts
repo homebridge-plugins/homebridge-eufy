@@ -136,6 +136,8 @@ export type AdapterTrace = AdapterEventTrace | AdapterLiveVideoTrace | AdapterLi
 export interface AdapterAttachmentContext {
   readonly device: Device;
   readonly evidence: ReadonlyMap<string, DeviceMemberEvidence>;
+  /** Whether the SDK budgets this device's live media as battery-powered, the same answer its egress uses. */
+  readonly batteryPowered?: boolean;
   readonly accessory: PlatformAccessory;
   readonly hap: HomeKitDefinitions;
   readonly liveMedia?: LiveMediaAdapter;

@@ -227,6 +227,10 @@ export class RuntimeOwner {
     return this.client?.deviceAvailability?.(serial);
   }
 
+  batteryPowered(serial: string): boolean {
+    return this.client?.batteryPowered?.(serial) === true;
+  }
+
   setHouseMode(serial: string, mode: ArmingMode): Promise<void> {
     return this.client?.setHouseMode
       ? this.client.setHouseMode(serial, mode)

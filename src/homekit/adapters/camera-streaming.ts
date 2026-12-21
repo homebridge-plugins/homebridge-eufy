@@ -15,12 +15,7 @@ import type {
 } from 'homebridge';
 
 import { satisfiesMemberRequirements } from '../../device/member-evidence.js';
-import {
-  cameraEnablementReader,
-  isBatteryPowered,
-  observesCameraEnablement,
-  untrusted,
-} from '../../device/member-trust.js';
+import { cameraEnablementReader, observesCameraEnablement, untrusted } from '../../device/member-trust.js';
 import {
   CAMERA_ENABLED_WRITE,
   deviceOperationIssuer,
@@ -340,7 +335,7 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
             ? 'adapter-missing'
             : 'missing-trigger',
   });
-  const prebufferLengthMs = recordingConfigured ? retainedPrebufferMs(context.evidence) : 0;
+  const prebufferLengthMs = recordingConfigured ? retainedPrebufferMs(context) : 0;
   const attachedToBase = context.device.stationSn !== undefined && context.device.stationSn !== context.device.sn;
   const liveSourceOptions =
     prebufferLengthMs > 0 || attachedToBase
@@ -607,8 +602,8 @@ function recordingOptions(context: AdapterAttachmentContext, press: boolean) {
  * the call that opens the source; no source-creating path may silently decide that later recordings retain
  * nothing.
  */
-function retainedPrebufferMs(evidence: AdapterAttachmentContext['evidence']): number {
-  return isBatteryPowered(evidence) ? 0 : RECORDING_PREBUFFER_MS;
+function retainedPrebufferMs(context: AdapterAttachmentContext): number {
+  return context.batteryPowered ? 0 : RECORDING_PREBUFFER_MS;
 }
 
 function attachment(
