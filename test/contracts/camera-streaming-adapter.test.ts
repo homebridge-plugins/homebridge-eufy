@@ -520,7 +520,7 @@ describe('camera streaming bundle adapter', () => {
     ).toEqual([]);
 
     state.value = true;
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(retained);
+    await expect(callSnapshot(controller.delegate)).resolves.toEqual(jpeg('synthetic disabled still'));
   });
 
   it('fails closed without acquisition or retained disclosure when the disabled image is unusable', async () => {
@@ -708,7 +708,7 @@ describe('camera streaming bundle adapter', () => {
   });
 
   it('serves a Refresh snapshot from the last successful image and rate-limits live refresh', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout'] });
     const target = new Accessory(
       'Synthetic refresh snapshot camera',
       uuid.generate('synthetic-refresh-snapshot-camera'),
@@ -737,7 +737,9 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(retained);
+    const waited = callSnapshot(controller.delegate);
+    await vi.advanceTimersByTimeAsync(3_000);
+    await expect(waited).resolves.toEqual(retained);
     expect(snapshotLive).toHaveBeenCalledOnce();
 
     await expect(callSnapshot(controller.delegate)).resolves.toEqual(retained);
@@ -749,11 +751,13 @@ describe('camera streaming bundle adapter', () => {
     expect(snapshotLive).toHaveBeenCalledOnce();
 
     vi.setSystemTime(Date.now() + 600_000);
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(refreshed);
+    const due = callSnapshot(controller.delegate);
+    await vi.advanceTimersByTimeAsync(3_000);
+    await expect(due).resolves.toEqual(refreshed);
     expect(snapshotLive).toHaveBeenCalledTimes(2);
 
     vi.setSystemTime(Date.now() + 600_000);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await vi.advanceTimersByTimeAsync(20);
     expect(snapshotLive).toHaveBeenCalledTimes(2);
   });
 
@@ -2285,7 +2289,8 @@ describe('camera streaming bundle adapter', () => {
     expect(JSON.stringify(diagnose.mock.calls)).not.toContain(SNAPSHOT_SERIAL);
   });
 
-  it('retains at most one fallback image after a HomeKit live session starts producing output', async () => {
+  it('keeps the fallback image current while a HomeKit live session streams, and stops once it ends', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const target = new Accessory(
       'Synthetic warm capture camera',
       uuid.generate('synthetic-warm-capture-camera-stream'),
@@ -2336,6 +2341,13 @@ describe('camera streaming bundle adapter', () => {
       expect.objectContaining({ snapshotLive: expect.any(Function) }),
     );
     expect(prepared.stop).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(120_000);
+    expect(captureFromWarmLive).toHaveBeenCalledTimes(2);
+
+    await callStream(delegate, { sessionID: request.sessionID, type: StreamRequestTypes.STOP });
+    vi.advanceTimersByTime(240_000);
+    expect(captureFromWarmLive).toHaveBeenCalledTimes(2);
   });
 
   it('refuses a live session the declared media ceiling has no room for, and never ends one to make room', async () => {
@@ -4318,6 +4330,37 @@ describe('camera recording bundle adapter', () => {
       { data: Buffer.from('final'), isLast: true },
     ]);
     expect(media.sessions[0].stop).toHaveBeenCalled();
+  });
+
+  it('retains one still from the source a recording holds open once it produces media', async () => {
+    const media = recordingMedia();
+    const connection = hapConnection();
+    const captureFromWarmLive = vi.fn(async () => undefined);
+    const { controller, delegate } = attachRecordingCamera('Synthetic recording still camera', {
+      recordingMedia: media.adapter,
+      snapshotMedia: { acquire: vi.fn(), captureFromWarmLive },
+    });
+    await selectRecordingConfiguration(controller, connection, {
+      profile: H264Profile.MAIN,
+      level: H264Level.LEVEL3_1,
+      bitRate: 800,
+      iFrameInterval: 4_000,
+      fragmentLength: 4_000,
+      resolution: [1280, 720, 15],
+    });
+
+    const stream = consumeRecordingStream(delegate, 8);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(captureFromWarmLive).not.toHaveBeenCalled();
+
+    media.sessions[0].push({ data: Buffer.from('init'), last: false });
+    media.sessions[0].push({ data: Buffer.from('fragment'), last: false });
+    media.sessions[0].push({ data: Buffer.from('final'), last: true });
+    await stream.iteration;
+    expect(captureFromWarmLive).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ serial: SNAPSHOT_SERIAL }),
+      expect.objectContaining({ recordFragments: expect.any(Function) }),
+    );
   });
 
   it('advertises both recorded audio profiles and every sample rate it can produce', () => {
