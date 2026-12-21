@@ -124,19 +124,17 @@ describe('last successful image', () => {
     expect(existsSync(join(root, 'snapshots', opaqueName(SERIAL)))).toBe(false);
   });
 
-  it('keeps a live image ahead of stored-only replacement for two minutes', async () => {
+  it('takes a new stored-only image at once and never takes back one it was already offered', async () => {
     const images = new PersistedLastSuccessfulImages(root);
     vi.useFakeTimers();
 
     await images.write(SERIAL, jpeg('synthetic live image'), 'live');
     await images.write(SERIAL, jpeg('synthetic stored image'), 'stored-only');
-    expect((await images.read(SERIAL))?.equals(jpeg('synthetic live image'))).toBe(true);
-
-    vi.advanceTimersByTime(120_000);
-    await images.write(SERIAL, jpeg('synthetic later stored image'), 'stored-only');
-    expect((await images.read(SERIAL))?.equals(jpeg('synthetic later stored image'))).toBe(true);
+    expect((await images.read(SERIAL))?.equals(jpeg('synthetic stored image'))).toBe(true);
 
     await images.write(SERIAL, jpeg('synthetic newer live image'), 'live');
+    vi.advanceTimersByTime(120_000);
+    await images.write(SERIAL, jpeg('synthetic stored image'), 'stored-only');
     expect((await images.read(SERIAL))?.equals(jpeg('synthetic newer live image'))).toBe(true);
   });
 

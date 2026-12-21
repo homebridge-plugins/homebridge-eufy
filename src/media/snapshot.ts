@@ -28,6 +28,11 @@ const LIVE_REFRESH_INTERVAL_MS = 120_000;
  * makes a retained image only that much staler than the interval already allows.
  */
 const LIVE_REFRESH_SPREAD_MS = LIVE_REFRESH_INTERVAL_MS / 2;
+/**
+ * How long the request that started a refresh waits for it before answering the retained image. Without it
+ * that request, often the only one after the Home app opens, shows the image the refresh is replacing.
+ */
+const LIVE_REFRESH_WAIT_MS = 3_000;
 
 /** The largest image this plugin will accept or retain, which keeps one inside the Homebridge backup limit. */
 export const MAXIMUM_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -302,10 +307,11 @@ export class SnapshotAcquisition implements SnapshotMediaAdapter {
       return this.live(scope, source, claim)!;
     }
     if (mode === 'Refresh') {
-      if (presentation.availability !== 'unavailable') {
-        this.refreshLiveWhenDue(scope, source, presentation);
-      }
-      return this.refreshed(scope, source);
+      const refresh =
+        presentation.availability !== 'unavailable'
+          ? this.refreshLiveWhenDue(scope, source, presentation)
+          : undefined;
+      return this.refreshed(scope, source, refresh);
     }
     throw new TypeError(`unsupported snapshot acquisition mode: ${mode satisfies never}`);
   }
@@ -315,11 +321,24 @@ export class SnapshotAcquisition implements SnapshotMediaAdapter {
    *
    * Every request also offers the stored acquisition to the retained image without waiting for it, so a push
    * thumbnail newer than the retained image replaces it under the rule every other retention follows and
-   * answers the next request.
+   * answers the next request. A refresh this request started answers it instead, when it lands in time.
    */
-  private async refreshed(scope: SnapshotAcquisitionScope, source: SnapshotMediaSource): Promise<Buffer> {
+  private async refreshed(
+    scope: SnapshotAcquisitionScope,
+    source: SnapshotMediaSource,
+    refresh?: Promise<Buffer>,
+  ): Promise<Buffer> {
     const stored = this.stored(scope, source);
     stored?.catch(() => undefined);
+    const fresh =
+      refresh &&
+      (await Promise.race([
+        refresh.catch(() => undefined),
+        new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), LIVE_REFRESH_WAIT_MS).unref()),
+      ]));
+    if (fresh) {
+      return fresh;
+    }
     const retained = await this.images?.read(scope.serial);
     if (retained) {
       return retained;
@@ -463,7 +482,7 @@ export class SnapshotAcquisition implements SnapshotMediaAdapter {
     scope: SnapshotAcquisitionScope,
     source: SnapshotMediaSource,
     presentation: SnapshotPresentation,
-  ): void {
+  ): Promise<Buffer> | undefined {
     const dueAt = this.liveRefreshDueAtMs.get(scope.serial);
     if (dueAt !== undefined && Date.now() < dueAt) {
       return;
@@ -491,6 +510,7 @@ export class SnapshotAcquisition implements SnapshotMediaAdapter {
         presentation.onUnavailable?.(unansweredBy(error));
       }
     });
+    return refresh;
   }
 }
 

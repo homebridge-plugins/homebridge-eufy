@@ -5,13 +5,10 @@ import { join } from 'node:path';
 import { MAXIMUM_IMAGE_BYTES, isBoundedJpeg, type SnapshotProvenance } from './snapshot.js';
 
 const SNAPSHOT_DIRECTORY = 'snapshots';
-const LIVE_PRECEDENCE_MS = 120_000;
 
 interface RetainedImage {
   jpeg?: Buffer;
-  provenance?: SnapshotProvenance;
-  acceptedAtMs?: number;
-  /** The last stored-only image this process accepted, which a later live image does not make new again. */
+  /** The last stored-only image this process was offered, which a later live image does not make new again. */
   stored?: Buffer;
 }
 
@@ -19,10 +16,9 @@ interface RetainedImage {
  * Retains one validated source JPEG per camera in owner-only plugin storage so the last successful
  * image survives restart and full Homebridge backup restoration.
  *
- * Files are sensitive plaintext camera images stored under an opaque SHA-256-derived name; neither
- * retained provenance nor its acceptance time is persisted, so a restored image behaves as the oldest
- * acceptable fallback. Filesystem failures never propagate, because losing a fallback image must not fail a
- * HomeKit request or block startup.
+ * Files are sensitive plaintext camera images stored under an opaque SHA-256-derived name; provenance is
+ * not persisted, so a restored image behaves as the oldest acceptable fallback. Filesystem failures never
+ * propagate, because losing a fallback image must not fail a HomeKit request or block startup.
  *
  * No filesystem call here is synchronous. An image is bounded at ten mebibytes and a replacement is flushed
  * to disk, so doing that work on the one thread the whole plugin shares would stall live media, recording and
@@ -75,14 +71,24 @@ export class PersistedLastSuccessfulImages {
     });
   }
 
-  /** Accepts one image for this process at once, and resolves when its file has been replaced. */
+  /**
+   * Accepts one image for this process at once, and resolves when its file has been replaced.
+   *
+   * A live image always replaces the retained one. A stored-only image replaces it unless this process was
+   * already offered those bytes: the stored acquisition only ever holds the latest push thumbnail, so bytes
+   * not seen before arrived after everything retained so far.
+   */
   async write(serial: string, jpeg: Buffer, provenance: SnapshotProvenance): Promise<void> {
-    if (!isBoundedJpeg(jpeg) || !this.accepts(serial, jpeg, provenance)) {
+    if (!isBoundedJpeg(jpeg)) {
+      return;
+    }
+    const current = this.retained.get(serial);
+    if (provenance === 'stored-only' && (current?.jpeg?.equals(jpeg) || current?.stored?.equals(jpeg))) {
+      current.stored = jpeg;
       return;
     }
     this.discardedNames.delete(this.name(serial));
-    const stored = provenance === 'live' ? this.retained.get(serial)?.stored : jpeg;
-    this.retained.set(serial, { jpeg, provenance, acceptedAtMs: Date.now(), stored });
+    this.retained.set(serial, { jpeg, stored: provenance === 'live' ? current?.stored : jpeg });
     await this.serialize(() => this.persist(serial, jpeg));
   }
 
@@ -122,25 +128,6 @@ export class PersistedLastSuccessfulImages {
     this.retained.clear();
     this.restoreEnabled = false;
     await this.serialize(() => this.discardPath(this.directory, true));
-  }
-
-  /**
-   * A live image always replaces a retained image. A stored-only image may replace another stored-only
-   * image only when it differs, and may replace a live image only two minutes after that live success and
-   * only when it differs from the stored-only image that live image replaced.
-   */
-  private accepts(serial: string, jpeg: Buffer, provenance: SnapshotProvenance): boolean {
-    const current = this.retained.get(serial);
-    if (provenance === 'live') {
-      return true;
-    }
-    if (current?.jpeg?.equals(jpeg) || current?.stored?.equals(jpeg)) {
-      return false;
-    }
-    if (current?.provenance !== 'live' || current.acceptedAtMs === undefined) {
-      return true;
-    }
-    return Date.now() - current.acceptedAtMs >= LIVE_PRECEDENCE_MS;
   }
 
   /** Queues one filesystem operation behind whatever this store is already doing. */

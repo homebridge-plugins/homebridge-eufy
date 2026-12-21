@@ -1107,6 +1107,9 @@ function availabilityObservation(
   };
 }
 
+/** How often a streaming HomeKit session refreshes the camera's retained image from its warm source. */
+const WARM_CAPTURE_INTERVAL_MS = 120_000;
+
 interface PendingSession {
   prepared: PreparedLiveMedia;
   videoSsrc: number;
@@ -1114,7 +1117,8 @@ interface PendingSession {
   selection?: StartStreamRequest;
   source?: LiveMediaSource & SnapshotMediaSource;
   snapshotMedia?: SnapshotMediaAdapter;
-  capturedFallback?: boolean;
+  /** Keeps the retained image current from this session's warm source for as long as it is streaming. */
+  warmCapture?: ReturnType<typeof setInterval>;
   /** The family of address this session's media is sent to, as the prepare request declared it. */
   addressVersion: 'ipv4' | 'ipv6';
   /** The address this session's media is sent to, as the prepare request declared it. It is never recorded. */
@@ -1391,10 +1395,20 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
           outcome.outcome === 'streaming' &&
           session?.source &&
           session.snapshotMedia?.captureFromWarmLive &&
-          !session.capturedFallback
+          !session.warmCapture
         ) {
-          session.capturedFallback = true;
-          void session.snapshotMedia.captureFromWarmLive(this.snapshotScope, session.source).catch(() => undefined);
+          const current = session;
+          const warmSource = session.source;
+          const captureWarm = session.snapshotMedia.captureFromWarmLive.bind(session.snapshotMedia);
+          const capture = () => void captureWarm(this.snapshotScope, warmSource).catch(() => undefined);
+          capture();
+          current.warmCapture = setInterval(() => {
+            if (this.sessions.get(request.sessionID) === current) {
+              capture();
+            } else {
+              clearInterval(current.warmCapture);
+            }
+          }, WARM_CAPTURE_INTERVAL_MS).unref();
         }
       },
       onSessionReleased: this.binding.reportRelease,
