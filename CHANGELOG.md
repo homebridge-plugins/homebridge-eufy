@@ -3,6 +3,18 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.1.0-beta.29 (2026-12-22)
+
+### Robot vacuums
+
+- A eufy RoboVac can now be added to the Home app through Matter: start, pause, resume and send it back to its dock. Turn Matter on for the bridge, then add each vacuum on its own in Home with the code shown in the Homebridge log.
+
+### Cameras
+
+- Live view works again on the pet camera (T7200, T7203) and on the other older models the eufy app opens the same way.
+
+Built on mega-yfue/eufy-sdk 0.7.0-beta.77.
+
 ## 5.1.0-beta.28 (2026-12-22)
 
 ### Sign-in
