@@ -23,6 +23,10 @@ camera images, talkback, and raw media are always excluded by source allowlists.
 The JSONL file under `homebridge-eufy/logs/` remains an owner-readable local operational log, not a
 support archive. Do not share it directly.
 
+The archive's `environment.json` also states the install kind (Docker, Podman, LXC or none), a
+container's network mode (host or bridge), a recognised hypervisor, the count of network interfaces and
+the plugin-wide video switches in effect. It states no address, interface name or hostname.
+
 The plugin does not retain a generated archive after returning its encrypted bytes to the dashboard,
 which is stricter than the 24-hour temporary-artifact limit. The manifest records a 24-hour expiry for
 the downloaded copy; files saved by the browser are under the user's control and should be deleted by
