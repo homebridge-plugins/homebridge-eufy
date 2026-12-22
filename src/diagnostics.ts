@@ -68,6 +68,7 @@ type HomeKitEventTrace = { adapter: string; serial?: string } & (
       event: 'live-session-released';
       release: string;
       reports?: number;
+      receiving?: number;
       sinceLastReportMs?: number;
       stage?: 'sdk-source-acquisition';
     }
@@ -3520,12 +3521,14 @@ function sanitizeLiveSessionTrace(value: Record<string, unknown>): Record<string
       return undefined;
     }
     const reports = nonNegativeInteger(value.reports);
+    const receiving = nonNegativeInteger(value.receiving);
     const sinceLastReportMs = boundedInteger(value.sinceLastReportMs, MAX_STARTUP_WINDOW_MS);
     return {
       adapter: value.adapter,
       event: value.event,
       release,
       ...(reports === undefined ? {} : { reports }),
+      ...(receiving === undefined ? {} : { receiving }),
       ...(sinceLastReportMs === undefined ? {} : { sinceLastReportMs }),
       ...(value.stage === 'sdk-source-acquisition' ? { stage: value.stage } : {}),
       ...accessory,

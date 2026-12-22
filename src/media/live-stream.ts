@@ -274,7 +274,7 @@ export async function resolveFfmpegIdentity(
 
 interface ReservedMediaPort {
   readonly port: number;
-  onMessage(listener: () => void): void;
+  onMessage(listener: (datagram: Buffer) => void): void;
   close(): void | Promise<void>;
 }
 
@@ -830,6 +830,12 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
     /** Where the next adaptation this session sends on starts its RTP sequence, advanced for every one. */
     let videoSequence = 0;
     let rtcpReports = 0;
+    /**
+     * Sender and receiver reports (RTCP packet type 200 or 201) carrying at least one report block. SRTCP
+     * leaves the first eight bytes in clear, so the packet type (byte 1) and the report count (low five
+     * bits of byte 0) are read without decrypting; a feedback packet's low bits are a format, not a count.
+     */
+    let rtcpReceiving = 0;
     let lastRtcpAt: number | undefined;
     let streaming = false;
     const stoppingProcesses = new WeakSet<object>();
@@ -932,6 +938,7 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
           videoFailed ? 'failed' : 'requested',
           {
             reports: rtcpReports,
+            receiving: rtcpReceiving,
             ...(lastRtcpAt === undefined ? {} : { sinceLastReportMs: Date.now() - lastRtcpAt }),
           },
           ...(source === undefined ? (['sdk-source-acquisition'] as const) : []),
@@ -981,7 +988,12 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
       rtcpDeadline = setTimeout(() => failVideo('rtcp-timeout'), interval);
       rtcpDeadline.unref?.();
     };
-    videoPort.onMessage(resetRtcpDeadline);
+    videoPort.onMessage((datagram) => {
+      if ((datagram[1] === 200 || datagram[1] === 201) && datagram[0]! & 0x1f) {
+        rtcpReceiving += 1;
+      }
+      resetRtcpDeadline();
+    });
     /**
      * Adaptation reached the negotiated output, so the session is bounded from here by RTCP liveness
      * rather than by the start backstop. The initial grace is armed from this point because media may
