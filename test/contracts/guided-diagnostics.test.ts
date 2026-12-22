@@ -118,6 +118,45 @@ function encryptSupportPayload(payload: Record<string, unknown>, publicKey: stri
 }
 
 describe('guided diagnostics session', () => {
+  it('names what a live media window lacks before it is exported', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-guided-'));
+    const diagnostics = new GuidedDiagnostics(root);
+
+    try {
+      await diagnostics.authorize('live-media', 'now');
+      await diagnostics.startReproduction();
+      const logger = createDiagnosticLogger({ error: vi.fn(), info: vi.fn(), warn: vi.fn() }, root);
+      const gap = async () => {
+        await logger.flush?.();
+        await diagnostics.endReproduction();
+        return (await diagnostics.reviewSupportArchive()).gap;
+      };
+      const resume = async () => {
+        await diagnostics.startReproduction();
+      };
+
+      expect(await gap()).toBe('diagnosticsNoLiveView');
+
+      await resume();
+      reportHomeKitEvent(logger, {
+        adapter: 'camera.streaming',
+        event: 'live-video-selected',
+        operation: 'start',
+        profile: 'high',
+        level: '4.0',
+        width: 1600,
+        height: 1200,
+        fps: 30,
+        mtu: 1378,
+        maxBitRate: 299,
+        addressVersion: 'ipv4',
+      });
+      expect(await gap()).toBeUndefined();
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
   it('accepts UI events only while a dashboard reproduction is active', async () => {
     const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-guided-'));
     const diagnostics = new GuidedDiagnostics(root);
