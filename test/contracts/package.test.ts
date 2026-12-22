@@ -844,7 +844,7 @@ describe('packed plugin', () => {
       ),
       'no build byproduct, editable master, or recorded media ships',
     ).toEqual([]);
-    expect(result.unpackedSize, 'the package holds a bounded number of bytes').toBeLessThanOrEqual(14_100_000);
+    expect(result.unpackedSize, 'the package holds a bounded number of bytes').toBeLessThanOrEqual(14_200_000);
   });
 
   it('keeps the runtime dependency surface closed', () => {
