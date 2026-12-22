@@ -123,6 +123,8 @@ export interface RuntimeOwnerOptions {
   channel?: RuntimeChannelHost;
   /** The diagnostic conditions active now, which the live channel answers with the status. */
   conditions?: () => ActiveCondition[];
+  /** Whether the bridge runs Matter, which the live channel answers with the status. */
+  matter?: boolean;
   /** Starts one camera's live preview for the live channel, returning its stop, or nothing where it has none. */
   livePreview?: RuntimeLivePreview;
 }
@@ -172,6 +174,7 @@ export class RuntimeOwner {
   private readonly storageRoot?: string;
   private readonly persistence?: RuntimePersistence;
   private readonly conditions?: () => ActiveCondition[];
+  private readonly matter?: boolean;
   private readonly livePreview?: RuntimeLivePreview;
   private readonly shutdownTimeoutMs: number;
   private readonly rearmWindowMs: number;
@@ -198,6 +201,7 @@ export class RuntimeOwner {
     this.statusPublisher = options.statusPublisher;
     this.channel = options.channel;
     this.conditions = options.conditions;
+    this.matter = options.matter;
     this.livePreview = options.livePreview;
     if (this.storageRoot) {
       this.persistence = options.persistence ?? new AccountSessionPersistence(join(this.storageRoot, 'accounts'));
@@ -707,6 +711,7 @@ export class RuntimeOwner {
       complete: published?.complete ?? false,
       updatedAt: new Date().toISOString(),
       ...(this.conditions === undefined ? {} : { conditions: this.conditions() }),
+      ...(this.matter === undefined ? {} : { matter: this.matter }),
     };
   }
 
