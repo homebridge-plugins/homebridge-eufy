@@ -7,6 +7,7 @@ import {
   guidedDevices,
   recordFleet,
   recordHostEnvironment,
+  describeHostInstall,
   reportAdaptationNotice,
   reportLivePreview,
   reportLiveVideoEncoders,
@@ -209,7 +210,10 @@ export function createEufyPlatform(
             : undefined;
         void qualification?.then((encoders) => reportLiveVideoEncoders(diagnosticLog, encoders));
         if (storageRoot) {
-          const homebridge = typeof api.serverVersion === 'string' ? { homebridge: api.serverVersion } : {};
+          const homebridge = {
+            ...(typeof api.serverVersion === 'string' ? { homebridge: api.serverVersion } : {}),
+            ...describeHostInstall(configuredConfig),
+          };
           recordHostEnvironment(storageRoot, homebridge);
           if (ffmpegPath) {
             void resolveFfmpegIdentity(ffmpegPath, ffmpegPathSource(ffmpegPath)).then(async (ffmpeg) => {

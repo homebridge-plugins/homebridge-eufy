@@ -5,6 +5,9 @@ finishing it downloads an encrypted `.eufysupport.gz` diagnostics file. The fina
 the file to be attached to a GitHub issue. Nothing is uploaded by the plugin.
 
 - Reproduce one issue at a time and finish the capture promptly.
+- A live video capture with no live view from the Home app is not
+  downloaded by itself, and neither is any capture while a plugin update is available. The page says which
+  and offers **Start another capture** or **Download anyway**.
 - Share only the encrypted archive through a channel agreed with a maintainer.
 - Delete downloaded archives when the support case is complete and within 24 hours where possible.
 - Never upload the Homebridge storage directory, account stores, raw logs, or raw SDK objects.
@@ -19,6 +22,10 @@ camera images, talkback, and raw media are always excluded by source allowlists.
 
 The JSONL file under `homebridge-eufy/logs/` remains an owner-readable local operational log, not a
 support archive. Do not share it directly.
+
+The archive's `environment.json` also states the install kind (Docker, Podman, LXC or none), a
+container's network mode (host or bridge), a recognised hypervisor, the count of network interfaces and
+the plugin-wide video switches in effect. It states no address, interface name or hostname.
 
 The plugin does not retain a generated archive after returning its encrypted bytes to the dashboard,
 which is stricter than the 24-hour temporary-artifact limit. The manifest records a 24-hour expiry for
