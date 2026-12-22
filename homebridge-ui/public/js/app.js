@@ -1458,6 +1458,7 @@ async function handleResult(result) {
   if (result.status === 'captcha') {
     challenge = 'captcha';
     authForm.hidden = true;
+    challengeAnswer.inputMode = 'text';
     challengeImage.src = result.image;
     challengeImage.hidden = false;
     challengeLabel.textContent = messages.captchaLabel ?? '';
@@ -1468,6 +1469,7 @@ async function handleResult(result) {
   if (result.status === 'two-factor') {
     challenge = 'two-factor';
     authForm.hidden = true;
+    challengeAnswer.inputMode = 'numeric';
     challengeImage.hidden = true;
     challengeLabel.textContent = messages.twoFactorLabel ?? '';
     challengeForm.hidden = false;
