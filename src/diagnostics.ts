@@ -422,6 +422,7 @@ interface SupportArchiveManifest {
 interface SupportArchiveReview {
   reviewId: string;
   manifest: SupportArchiveManifest;
+  gap?: 'diagnosticsNoLiveView';
 }
 
 interface EncryptedSupportArchive {
@@ -1166,6 +1167,14 @@ function missingEvidenceClasses(
   return selected.filter((evidence) => !collected.some((candidate) => candidate.evidence === evidence));
 }
 
+/** What a live media window lacks to be diagnosed from, as the dashboard message that says so. */
+function liveWindowGap(collected: readonly SupportArchiveEvidence[]): SupportArchiveReview['gap'] {
+  const selected = collected.some(
+    (row) => row.evidence === 'homekit-log' && row.content.includes('"event":"live-video-selected"'),
+  );
+  return selected ? undefined : 'diagnosticsNoLiveView';
+}
+
 /** The scopes whose records are only kept while a support profile that declares them is authorized. */
 const VERBOSE_SCOPES = new Set(['sdk', 'homekit', 'ffmpeg']);
 
@@ -1387,7 +1396,8 @@ export class GuidedDiagnostics {
     };
     const reviewId = randomUUID();
     this.pendingSupportArchive = { reviewId, manifest, evidence: collected };
-    return { reviewId, manifest };
+    const gap = session.profile === 'live-media' ? liveWindowGap(collected) : undefined;
+    return { reviewId, manifest, ...(gap ? { gap } : {}) };
   }
 
   /**

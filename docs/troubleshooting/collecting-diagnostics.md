@@ -5,6 +5,9 @@ finishing it downloads an encrypted `.eufysupport.gz` diagnostics file. The fina
 the file to be attached to a GitHub issue. Nothing is uploaded by the plugin.
 
 - Reproduce one issue at a time and finish the capture promptly.
+- A live video capture with no live view from the Home app is not
+  downloaded by itself, and neither is any capture while a plugin update is available. The page says which
+  and offers **Start another capture** or **Download anyway**.
 - Share only the encrypted archive through a channel agreed with a maintainer.
 - Delete downloaded archives when the support case is complete and within 24 hours where possible.
 - Never upload the Homebridge storage directory, account stores, raw logs, or raw SDK objects.
