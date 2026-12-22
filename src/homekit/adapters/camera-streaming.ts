@@ -1,11 +1,12 @@
 import { BlockList, isIPv6 } from 'node:net';
 import { networkInterfaces } from 'node:os';
-import type { AnyDeviceEvent, CameraActions } from '@mega-yfue/eufy-sdk';
+import type { AnyDeviceEvent, CameraActions, LiveVideoConfig } from '@mega-yfue/eufy-sdk';
 import type {
   CameraController,
   CameraRecordingConfiguration,
   CameraRecordingDelegate,
   CameraStreamingDelegate,
+  PlatformAccessory,
   PrepareStreamCallback,
   PrepareStreamRequest,
   RecordingPacket,
@@ -368,7 +369,11 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
    * waiting for, and refuses every other camera behind it meanwhile.
    */
   const source: LiveMediaSource & SnapshotMediaSource & RecordingMediaSource = {
-    live: (options) => openLiveSource({ ...liveSourceOptions(), ...options }),
+    live: async (options) => {
+      const consumer = await openLiveSource({ ...liveSourceOptions(), ...options });
+      consumer?.on?.('video-config', (config) => rememberVideo(context.accessory, config));
+      return consumer;
+    },
     ...(storedAvailable ? { snapshotStored: camera.snapshotStored!.bind(camera) } : {}),
     ...(acquireLiveSnapshot
       ? {
@@ -440,6 +445,10 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
         prebufferLengthMs,
         enablement: binding.enablement,
         reportRecording: recordingReporter(context),
+        learnVideo: (init) => {
+          const video = initVideo(init);
+          if (video) rememberVideo(context.accessory, video);
+        },
         reportAdmission: cameraCondition(context, CAMERA_RECORDING_REFUSED_CONDITION, 'recordFragments'),
       }
     : undefined;
@@ -469,10 +478,13 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
   }
 
   const delegate = new LiveCameraDelegate(device.sn, binding, context.hap);
-  const recording = recordingConfigured
-    ? new RecordingCameraDelegate(recordingBinding, context.hap, delegate.snapshotScope)
-    : undefined;
-  const controller = new context.hap.CameraController(
+  const modern = modernCamera(context, delegate, source, recordingMotion);
+  const recording =
+    !modern && recordingConfigured
+      ? new RecordingCameraDelegate(recordingBinding, context.hap, delegate.snapshotScope)
+      : undefined;
+  let controller = modern;
+  controller ??= new context.hap.CameraController(
     {
       cameraStreamCount: 2,
       delegate,
@@ -515,7 +527,7 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
     true,
   );
   delegate.controller = controller;
-  if (recording) {
+  if (recording || modern) {
     removeOperatingMode(context);
   }
   context.accessory.configureController(controller);
@@ -608,6 +620,110 @@ function recordingOptions(context: AdapterAttachmentContext, press: boolean) {
  * the call that opens the source; no source-creating path may silently decide that later recordings retain
  * nothing.
  */
+/** The coded video a camera last streamed, kept across restarts because nothing states it before a stream. */
+interface LearnedVideoContext {
+  homebridgeEufyVideo?: { codec: string; width: number; height: number };
+}
+
+function rememberVideo(accessory: PlatformAccessory, { codec, width, height }: LiveVideoConfig): void {
+  if (width > 0 && height > 0) {
+    ((accessory.context ??= {}) as LearnedVideoContext).homebridgeEufyVideo = { codec, width, height };
+  }
+}
+
+/**
+ * The codec and picture size an fMP4 initialization segment's video sample entry states: its width and height
+ * sit 24 bytes into the entry's payload. Read from `moov` on, since `ftyp` can name a codec as a brand.
+ */
+export function initVideo(init: Buffer): LiveVideoConfig | undefined {
+  const moov = init.indexOf('moov');
+  for (const [type, codec] of [
+    ['hvc1', 'h265'],
+    ['hev1', 'h265'],
+    ['avc1', 'h264'],
+  ] as const) {
+    const at = moov < 0 ? -1 : init.indexOf(type, moov);
+    if (at >= 0 && at + 32 <= init.length) {
+      return { codec, width: init.readUInt16BE(at + 28), height: init.readUInt16BE(at + 30) };
+    }
+  }
+  return undefined;
+}
+
+/** Apple's highest bitrate for a picture height, in kbps. */
+function tierBitrate(height: number): number {
+  return height >= 2160 ? 5000 : height >= 1440 ? 3000 : height >= 1080 ? 1800 : height >= 720 ? 800 : 190;
+}
+
+/**
+ * The iOS 27 (HKSV3) form of a camera, built only when the operator opted in, the library carries it and the
+ * camera was last seen streaming H.265, which that form requires. Anything the constructor refuses falls back
+ * to the legacy form. One tier at the camera's own picture, recorded on demand where nothing can be buffered.
+ *
+ * ponytail: one tier at 15 fps and the camera's own bitrate, no talkback, no source state; add the three
+ * tiers Apple asks for and the Opus talkback path once a camera is verified on this form.
+ */
+export function modernCamera(
+  context: AdapterAttachmentContext,
+  delegate: Pick<LiveCameraDelegate, 'handleSnapshotRequest'>,
+  source: RecordingMediaSource,
+  motion: boolean,
+): CameraController | undefined {
+  const { hap } = context;
+  const video = (context.accessory.context as LearnedVideoContext | undefined)?.homebridgeEufyVideo;
+  const media = context.recordingMedia;
+  const recordFragments = source.recordFragments;
+  if (
+    !context.hksv3 ||
+    video?.codec !== 'h265' ||
+    !media?.feed ||
+    !recordFragments ||
+    !hap.CameraVideoQuality ||
+    !hap.CameraSensorIntent ||
+    !hap.uuid
+  ) {
+    return undefined;
+  }
+  const prebuffer = retainedPrebufferMs(context);
+  try {
+    return new hap.CameraController({
+      cameraCapabilities: {
+        snapshot: () =>
+          new Promise<Buffer>((resolve, reject) =>
+            delegate.handleSnapshotRequest(undefined as never, (error, buffer) =>
+              buffer ? resolve(buffer) : reject(error ?? new Error('camera snapshot is unavailable')),
+            ),
+          ),
+        streaming: {
+          delegate: { tierDemandStarted: (stream, signal) => media.feed!({ recordFragments }, stream, signal) },
+        },
+        videoSensors: [
+          {
+            uuid: hap.uuid.generate(`${context.device.sn}:video`),
+            dimensions: { width: video.width, height: video.height },
+            intent: hap.CameraSensorIntent.MAIN,
+            audio: { bitrate: 24 },
+            tiers: [
+              {
+                id: 1,
+                width: video.width,
+                height: video.height,
+                frameRate: 15,
+                bitrate: tierBitrate(video.height),
+                quality: hap.CameraVideoQuality.HIGH,
+              },
+            ],
+          },
+        ],
+        recording: motion ? { prebuffer: prebuffer > 0 ? prebuffer : false } : false,
+      },
+      ...(motion ? { sensors: { motion: motionSensorService(context) } } : {}),
+    });
+  } catch {
+    return undefined;
+  }
+}
+
 function retainedPrebufferMs(context: AdapterAttachmentContext): number {
   return context.batteryPowered?.() ? 0 : RECORDING_PREBUFFER_MS;
 }
@@ -1021,6 +1137,7 @@ function indicatesStatusLed(context: AdapterAttachmentContext, camera: CameraAct
 function existingOperatingMode(context: AdapterAttachmentContext, controller: CameraController) {
   const { accessory, hap } = context;
   return (
+    (hap.Service.CameraGlobalOperatingMode && accessory.getService(hap.Service.CameraGlobalOperatingMode)) ??
     controller.recordingManagement?.operatingModeService ??
     accessory.getServiceById(hap.Service.CameraOperatingMode, CAMERA_OPERATING_MODE_SERVICE_KEY) ??
     accessory.services.find((service) => service.UUID === hap.Service.CameraOperatingMode.UUID)
@@ -1736,6 +1853,7 @@ interface RecordingCameraBinding {
   readonly prebufferLengthMs: () => number;
   readonly enablement: () => boolean | undefined;
   readonly reportRecording: (outcome: RecordingOutcome) => void;
+  readonly learnVideo: (init: Buffer) => void;
   /** Reports `disabled` when a recording was refused before any transport was opened. */
   readonly reportAdmission: (refusal?: 'disabled') => void;
 }
@@ -1818,6 +1936,7 @@ class RecordingCameraDelegate implements CameraRecordingDelegate {
     }
     const recording = binding.media.record(binding.source, this.negotiated(binding, configuration), {
       onOutcome: (outcome) => binding.reportRecording(outcome),
+      onInit: binding.learnVideo,
     });
     this.streams.set(streamId, recording);
     const abort = (): void => this.closeRecordingStream(streamId);
