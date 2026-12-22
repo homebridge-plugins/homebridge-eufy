@@ -20,6 +20,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   armDiagnosticsAuthorization,
   createDiagnosticLogger,
+  describeHostInstall,
   type DiagnosticsProfile,
   GuidedDiagnostics,
   guidedLive,
@@ -1283,7 +1284,7 @@ describe('guided diagnostics session', () => {
         JSON.parse(payload.evidence[0]!.content),
         'an archive names the builds that produced it, so a reader can see a fault is already fixed',
       ).toMatchObject({
-        version: 3,
+        version: 4,
         plugin: ownManifest.version,
         sdk: installedSdk.version,
       });
@@ -1839,6 +1840,85 @@ describe('guided diagnostics session', () => {
         (await diagnostics.reviewSupportArchive()).manifest.evidence[0]!.fields,
         'a record stating neither fact is no record at all',
       ).toHaveLength(6);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it('states the install, its network and the switches in effect, and nothing that names the host', async () => {
+    const machine = (files: Record<string, string>, addresses: Record<string, string>) => ({
+      read: (path: string) => files[path],
+      interfaces: () =>
+        Object.fromEntries(
+          Object.entries(addresses).map(([name, address]) => [
+            name,
+            [{ address, family: 'IPv4' as const, internal: name === 'lo', netmask: '', mac: '', cidr: null }],
+          ]),
+        ),
+    });
+    const config = { hdLiveVideo: true, ignoreHomeBitRate: false, password: 'synthetic-secret' };
+    const settings = { hdLiveVideo: true, ignoreHomeBitRate: false };
+    const lan = { lo: '127.0.0.1', eth0: '192.0.2.10', docker0: '172.17.0.1' };
+
+    expect(describeHostInstall(config, machine({ '/.dockerenv': '' }, lan))).toEqual({
+      install: 'docker',
+      network: 'host',
+      interfaces: 1,
+      settings,
+    });
+    expect(describeHostInstall(config, machine({ '/.dockerenv': '' }, { eth0: '172.18.0.2' }))).toMatchObject({
+      network: 'bridge',
+    });
+    expect(describeHostInstall({}, machine({ '/sys/class/dmi/id/sys_vendor': 'QEMU\n' }, lan))).toEqual({
+      install: 'bare',
+      virtual: 'QEMU',
+      interfaces: 1,
+    });
+    expect(describeHostInstall({}, machine({ '/run/systemd/container': 'lxc\n' }, lan))).toMatchObject({
+      install: 'lxc',
+    });
+
+    const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-guided-'));
+    const { publicKey, privateKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    });
+    let now = Date.parse('2026-08-17T08:00:00.000Z');
+    const diagnostics = new GuidedDiagnostics(root, () => now, {
+      keyId: 'test-support-key',
+      publicKey,
+      sha256: createHash('sha256').update(publicKey.trim()).digest('hex'),
+    });
+    try {
+      mkdirSync(join(root, 'diagnostics'), { recursive: true });
+      writeFileSync(
+        join(root, 'diagnostics', 'host.json'),
+        `${JSON.stringify({
+          version: 2,
+          install: 'podman',
+          network: 'synthetic-network',
+          virtual: 'synthetic-vendor',
+          interfaces: 1_000,
+          settings: { hdLiveVideo: true, smallVideoPackets: 'yes', synthetic: true },
+        })}\n`,
+      );
+      await diagnostics.authorize('live-media', 'now');
+      await diagnostics.startReproduction();
+      now += 5_000;
+      await diagnostics.endReproduction();
+      const review = await diagnostics.reviewSupportArchive();
+      const exported = await diagnostics.exportSupportArchive(review.reviewId);
+      const payload = decryptSupportArchive(exported.archive, privateKey) as {
+        evidence: readonly { evidence: string; content: string }[];
+      };
+      const environment = JSON.parse(payload.evidence.find((row) => row.evidence === 'environment')!.content);
+
+      expect(environment).toMatchObject({ version: 4, install: 'podman', settings: { hdLiveVideo: true } });
+      expect(Object.keys(environment.settings)).toEqual(['hdLiveVideo']);
+      expect(environment).not.toHaveProperty('network');
+      expect(environment).not.toHaveProperty('virtual');
+      expect(environment).not.toHaveProperty('interfaces');
     } finally {
       rmSync(root, { force: true, recursive: true });
     }
