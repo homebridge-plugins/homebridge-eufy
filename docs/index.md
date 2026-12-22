@@ -27,11 +27,6 @@ features:
     details: Configuration consumers receive a versioned complete snapshot; partial inventory never withdraws a device or capability.
 ---
 
-::: warning V5 replaces V4
-Needs Homebridge 2.5 and Node.js 24.5.0. V4 is frozen at `@4.7.2`.
-The plugin was `homebridge-eufy-security`: install `homebridge-eufy` and remove the old one.
-:::
-
 These guides replace the former GitHub wiki. Current V5 behavior is documented separately from
 [legacy V4 guidance](/legacy/v4/) so old settings and workarounds are not mistaken for the new plugin
 contract.

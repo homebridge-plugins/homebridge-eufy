@@ -17,16 +17,6 @@
 
 ---
 
-> [!IMPORTANT]
-> **V5 replaces V4.** Every capability area is implemented, covered by the contract suite, and exercised
-> against a real device fleet. 4.x is frozen at 4.7.2 and stays installable as
-> `@homebridge-plugins/homebridge-eufy-security@4.7.2`, with no further fixes.
->
-> **V5 does not adopt V4 HomeKit accessories.** It registers its own, so expect to remove the V4
-> accessories and reassign rooms, names, and automations once. A V4 configuration block is not loaded
-> either. A device the SDK recognizes is not automatically represented in HomeKit: representation requires
-> an explicit adapter for a primary-purpose member.
-
 ## What it is
 
 Homebridge Eufy is a Homebridge 2 platform plugin for the eufy ecosystem. It maintains one persisted
