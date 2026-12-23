@@ -342,7 +342,8 @@ async function liveSession(
     audio,
     stalling,
     video = NEGOTIATED_VIDEO,
-  }: { audio?: NegotiatedLiveAudio; stalling?: boolean; video?: NegotiatedLiveVideo } = {},
+    playoutDelayMs = 0,
+  }: { audio?: NegotiatedLiveAudio; stalling?: boolean; video?: NegotiatedLiveVideo; playoutDelayMs?: number } = {},
 ) {
   const stream = new SyntheticLiveStream();
   const onVideoFailure = vi.fn();
@@ -373,6 +374,11 @@ async function liveSession(
       },
       close: vi.fn(),
     }),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    playoutDelayMs,
   );
   const prepared = await media.prepare({
     addressVersion: 'ipv4',
@@ -435,6 +441,38 @@ describe('live media adaptation', () => {
     expect(session.stream.flow).toBe('flowing');
     expect(session.stream.resume).toHaveBeenCalledOnce();
     session.prepared.stop();
+  });
+
+  it('keeps the source held when the smoothed frames alone fill the adaptation again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const session = await liveSession(undefined, { stalling: true, playoutDelayMs: 400 });
+      await session.start();
+      const frame = (ms: number) =>
+        session.stream.video({ ...KEYFRAME, keyframe: ms === 0, sourceTimestamp: 1_766_000_000_000 + ms });
+      frame(0);
+      await vi.advanceTimersByTimeAsync(67);
+      frame(67);
+      await vi.advanceTimersByTimeAsync(67);
+      frame(134);
+      await vi.advanceTimersByTimeAsync(267);
+      const input = session.inputs[0]!;
+      input.stall();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect([input.written.length, session.stream.flow]).toEqual([2, 'held']);
+
+      input.prependOnceListener('drain', () => input.stall());
+      input.release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect([input.written.length, session.stream.flow]).toEqual([3, 'held']);
+
+      input.release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(session.stream.flow).toBe('flowing');
+      session.prepared.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the source held while a second adaptation is the one that cannot keep up', async () => {

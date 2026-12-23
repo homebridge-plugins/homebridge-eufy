@@ -849,8 +849,7 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
      * input closing — because an adaptation can stop either way and neither alone covers both.
      */
     const releaseAdaptation = (sink: Writable): void => {
-      if (congested.delete(sink) && !stopped && congested.size === 0) {
-        playout.resume();
+      if (congested.delete(sink) && !stopped && congested.size === 0 && playout.resume()) {
         source?.resume();
       }
     };

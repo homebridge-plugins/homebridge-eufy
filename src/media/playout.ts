@@ -9,9 +9,6 @@ const ARRIVAL_WINDOW_MS = 10_000;
 /** A source clock that jumps forward by this much or more, or goes back, has restarted, as the app's player treats it. */
 const CLOCK_RESET_MS = 300;
 
-/** The longest a lane holds frames for. Past it, video drops to the next keyframe and audio drops its oldest frame. */
-const MAX_HELD_MS = 2_000;
-
 interface Held {
   readonly due: number;
   readonly write: () => void;
@@ -19,20 +16,20 @@ interface Held {
 
 /** A queue for either video or audio. Frames leave in order, spaced by their source times. */
 class Lane {
+  /**
+   * Recent arrivals, each with how far its arrival time is ahead of its source time. An arrival is removed once a later
+   * one has a smaller offset, so the first entry always has the smallest.
+   */
   private readonly arrivals: { at: number; offset: number }[] = [];
   private readonly queue: Held[] = [];
   private timer?: NodeJS.Timeout;
   private lastMs?: number;
   private paused = false;
-  private waitingForKeyframe = false;
 
   constructor(private readonly delayMs: number) {}
 
-  /**
-   * Queues a frame and calls `write` when it is due: `delayMs` after the earliest it could have arrived. `keyframe` is
-   * given for video only, which drops to its next keyframe when the lane is full.
-   */
-  push(sourceMs: number, write: () => void, keyframe?: boolean): void {
+  /** Queues a frame and calls `write` when it is due: `delayMs` after the earliest it could have arrived. */
+  push(sourceMs: number, write: () => void): void {
     if (this.delayMs === 0) {
       write();
       return;
@@ -42,30 +39,15 @@ class Lane {
       this.arrivals.length = 0;
     }
     this.lastMs = sourceMs;
-    if (keyframe !== undefined) {
-      if (this.waitingForKeyframe && !keyframe) {
-        return;
-      }
-      this.waitingForKeyframe = false;
+    const offset = at - sourceMs;
+    while (this.arrivals.length > 0 && this.arrivals.at(-1)!.offset >= offset) {
+      this.arrivals.pop();
     }
-    this.arrivals.push({ at, offset: at - sourceMs });
+    this.arrivals.push({ at, offset });
     while (at - this.arrivals[0]!.at > ARRIVAL_WINDOW_MS) {
       this.arrivals.shift();
     }
-    const offset = this.arrivals.reduce((least, arrival) => Math.min(least, arrival.offset), Infinity);
-    const due = offset + sourceMs + this.delayMs;
-    if (this.queue.length > 0 && due - this.queue[0]!.due > MAX_HELD_MS) {
-      if (keyframe === undefined) {
-        this.queue.shift();
-      } else {
-        this.queue.length = 0;
-        if (!keyframe) {
-          this.waitingForKeyframe = true;
-          return;
-        }
-      }
-    }
-    this.queue.push({ due, write });
+    this.queue.push({ due: this.arrivals[0]!.offset + sourceMs + this.delayMs, write });
     this.run();
   }
 
@@ -87,10 +69,10 @@ class Lane {
   }
 
   private run(): void {
-    if (this.timer || this.paused) {
+    if (this.timer) {
       return;
     }
-    while (this.queue.length && !this.paused) {
+    while (this.queue.length > 0 && !this.paused) {
       const wait = this.queue[0]!.due - performance.now();
       if (wait > 1) {
         this.timer = setTimeout(() => {
@@ -107,21 +89,22 @@ class Lane {
 /**
  * Holds live video and audio frames for a fixed delay and releases each one spaced by its source time. Video is timed by
  * the source timestamp in ms, and ADTS audio by the samples it carries. A frame later than the delay is released at
- * once. A lane holds at most {@link MAX_HELD_MS} of frames and releases nothing while paused. With a delay of 0, every
- * frame is written as it is pushed.
+ * once. Nothing is dropped, so the source has to be held for as long as this is paused. With a delay of 0, every frame
+ * is written as it is pushed.
  */
 export class LivePlayout {
   private readonly video: Lane;
   private readonly audio: Lane;
   private audioMs = 0;
+  private paused = false;
 
   constructor(delayMs: number) {
     this.video = new Lane(delayMs);
     this.audio = new Lane(delayMs);
   }
 
-  pushVideo(frame: Pick<LiveVideoFrame, 'sourceTimestamp' | 'keyframe'>, write: () => void): void {
-    this.video.push(frame.sourceTimestamp ?? performance.now(), write, frame.keyframe);
+  pushVideo(frame: Pick<LiveVideoFrame, 'sourceTimestamp'>, write: () => void): void {
+    this.video.push(frame.sourceTimestamp ?? performance.now(), write);
   }
 
   /** ADTS audio is timed by counting its samples. Other formats don't say how long a frame is, so they use arrival time. */
@@ -133,13 +116,19 @@ export class LivePlayout {
   }
 
   pause(): void {
+    this.paused = true;
     this.video.pause();
     this.audio.pause();
   }
 
-  resume(): void {
+  /** Releases what is due. Writing those frames can fill FFmpeg and pause this again, so it answers whether it still runs. */
+  resume(): boolean {
+    this.paused = false;
     this.video.resume();
-    this.audio.resume();
+    if (!this.paused) {
+      this.audio.resume();
+    }
+    return !this.paused;
   }
 
   /** Drops any frames still waiting. */
