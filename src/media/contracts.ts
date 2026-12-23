@@ -316,12 +316,14 @@ export type LiveSessionRelease = 'requested' | 'failed';
  * What the controller was doing when a session ended, as its own acknowledgements state it.
  *
  * A constant-rate output keeps sending the last picture as duplicates, so a controller shown nothing new goes
- * on acknowledging a stream that has stopped advancing and neither side reports a fault. These two facts are
+ * on acknowledging a stream that has stopped advancing and neither side reports a fault. These facts are
  * what separate that from a controller that stopped listening: `reports` is whether it ever acknowledged at
- * all, and `sinceLastReportMs` is whether it still was at the end. Absent where it never sent one.
+ * all, `receiving` how many of those reports say it receives media, and `sinceLastReportMs` whether it still was
+ * reporting at the end, absent where it never sent one.
  */
 export interface ControllerLiveness {
   readonly reports: number;
+  readonly receiving: number;
   readonly sinceLastReportMs?: number;
 }
 

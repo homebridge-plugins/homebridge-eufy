@@ -120,6 +120,7 @@ let diagnosticsReviewedCaseId = '';
 /** The one fetch in flight, so a burst of renders does not assemble the archive several times over. */
 let diagnosticsReviewRequest;
 let diagnosticsReviewId = '';
+let diagnosticsGap = '';
 let panelReturn;
 /** The problem the dashboard last drew, which the dashboard's diagnostics action points at while there is one. */
 let dashboardAttention;
@@ -317,11 +318,15 @@ function renderDiagnostics(state) {
   diagnosticsHandoff.hidden = !diagnosticsArchiveDownloaded;
   diagnosticsHandoffNote.hidden = !diagnosticsArchiveDownloaded;
   if (!offering) diagnosticsResultStatus.textContent = '';
-  else if (!diagnosticsArchiveDownloaded && state.missingEvidence?.length) {
+  else if (reviewed && diagnosticsGap && !diagnosticsArchiveDownloaded) {
+    diagnosticsResultStatus.textContent = messages[diagnosticsGap] ?? '';
+  } else if (!diagnosticsArchiveDownloaded && state.missingEvidence?.length) {
     diagnosticsResultStatus.textContent =
       messages[nothingRecorded ? 'diagnosticsNothingRecorded' : 'diagnosticsMissingEvidence'] ?? '';
   }
   diagnosticsDownloadAgain.hidden = !diagnosticsArchiveDownloaded;
+  diagnosticsExport.textContent =
+    messages[reviewed && diagnosticsGap ? 'diagnosticsExportAnyway' : 'diagnosticsArchiveExport'] ?? '';
   if (!reviewed) {
     diagnosticsExport.disabled = true;
     diagnosticsReviewId = '';
@@ -737,6 +742,9 @@ function ensureArchiveReview(caseId) {
       diagnosticsReviewedCaseId = caseId;
       diagnosticsExport.hidden = false;
       diagnosticsExport.disabled = false;
+      const outdated = homebridge.plugin?.updateAvailable && homebridge.plugin.latestVersion;
+      diagnosticsGap = review.gap ?? (outdated ? 'diagnosticsOutdated' : '');
+      renderDiagnostics(diagnosticsState);
     } catch {
       diagnosticsResultStatus.textContent = messages.diagnosticsFailed ?? '';
     } finally {
@@ -906,7 +914,8 @@ async function finishDiagnosticsCapture() {
   }
   if (diagnosticsState.partialExportAvailable && !isNothingRecorded(diagnosticsState)) {
     diagnosticsResultHeading.focus?.();
-    await downloadDiagnosticsArchive();
+    await ensureArchiveReview(diagnosticsState.supportCaseId ?? '');
+    if (!diagnosticsGap) await downloadDiagnosticsArchive();
   }
 }
 
@@ -1463,6 +1472,7 @@ async function handleResult(result) {
   if (result.status === 'captcha') {
     challenge = 'captcha';
     authForm.hidden = true;
+    challengeAnswer.inputMode = 'text';
     challengeImage.src = result.image;
     challengeImage.hidden = false;
     challengeLabel.textContent = messages.captchaLabel ?? '';
@@ -1473,6 +1483,7 @@ async function handleResult(result) {
   if (result.status === 'two-factor') {
     challenge = 'two-factor';
     authForm.hidden = true;
+    challengeAnswer.inputMode = 'numeric';
     challengeImage.hidden = true;
     challengeLabel.textContent = messages.twoFactorLabel ?? '';
     challengeForm.hidden = false;

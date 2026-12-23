@@ -353,7 +353,7 @@ async function liveSession(
   const inputs: StallingAdaptationInput[] = [];
   const spawned: string[][] = [];
   const notices: AdaptationNotice[] = [];
-  let receiverReport: (() => void) | undefined;
+  let receiverReport: ((datagram: Buffer) => void) | undefined;
   const media = new FfmpegLiveMedia(
     '/synthetic/ffmpeg',
     { report: (notice) => notices.push(notice) },
@@ -415,7 +415,7 @@ async function liveSession(
     notices,
     start: (): Promise<void> =>
       prepared.start(source ?? { live: async () => stream }, { video, ...(audio ? { audio } : {}) }),
-    receiverReport: (): void => receiverReport?.(),
+    receiverReport: (datagram: Buffer): void => receiverReport?.(datagram),
   };
 }
 
@@ -1061,11 +1061,26 @@ describe('live media adaptation', () => {
     ]);
   });
 
+  it('counts the receiver reports that say the controller receives media', async () => {
+    const session = await liveSession();
+    await session.start();
+
+    session.receiverReport(Buffer.from([0x80, 201]));
+    session.receiverReport(Buffer.from([0x81, 201]));
+    session.receiverReport(Buffer.from([0x81, 205]));
+    session.prepared.stop();
+
+    expect(session.released).toHaveBeenCalledExactlyOnceWith(
+      'requested',
+      expect.objectContaining({ reports: 3, receiving: 1 }),
+    );
+  });
+
   it('does not let an early receiver report bound a session before its media starts', async () => {
     vi.useFakeTimers();
     const session = await liveSession();
     await session.start();
-    session.receiverReport();
+    session.receiverReport(Buffer.from([0x80, 201]));
 
     await vi.advanceTimersByTimeAsync(20_000);
 

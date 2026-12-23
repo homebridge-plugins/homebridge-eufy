@@ -1,8 +1,8 @@
 {
   "displayName": "Homebridge Eufy",
   "name": "@homebridge-plugins/homebridge-eufy",
-  "version": "5.1.0-beta.25",
-  "description": "Control Eufy Security from homebridge.",
+  "version": "5.1.0-beta.28",
+  "description": "Cameras, doorbells, locks, sensors, lights, baby monitors, even robot vacuums and mowers: every eufy device, one plugin.",
   "type": "module",
   "license": "Apache-2.0",
   "repository": {
@@ -35,6 +35,8 @@
   },
   "keywords": [
     "homebridge-plugin",
+    "supports-hap",
+    "supports-matter",
     "Eufy",
     "Eufy Security",
     "doorbell",
@@ -44,7 +46,7 @@
   ],
   "dependencies": {
     "@homebridge/plugin-ui-utils": "^2.3.0",
-    "@mega-yfue/eufy-sdk": "0.7.0-beta.63",
+    "@mega-yfue/eufy-sdk": "0.7.0-beta.77",
     "ffmpeg-for-homebridge": "2.2.2"
   },
   "devDependencies": {

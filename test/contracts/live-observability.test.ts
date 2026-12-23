@@ -281,6 +281,7 @@ describe('the controller evidence a release carries', () => {
         event: 'live-session-released',
         release: 'requested',
         reports: 14,
+        receiving: 9,
         sinceLastReportMs: 240,
       },
     );
@@ -288,6 +289,7 @@ describe('the controller evidence a release carries', () => {
       event: 'live-session-released',
       release: 'requested',
       reports: 14,
+      receiving: 9,
       sinceLastReportMs: 240,
     });
   });

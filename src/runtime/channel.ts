@@ -180,6 +180,7 @@ export interface RuntimeChannelAuthorization {
  * `updatedAt` is when the answering process stated the status, which for a live answer is when the reported
  * state was true. The complete device snapshot is not part of this contract. `conditions` is every diagnostic
  * condition active in the answering process, absent where it states none, and never an entry outside the catalog.
+ * `matter` is whether the answering bridge runs Matter, which decides whether a robot vacuum is represented at all.
  */
 export interface RuntimeChannelStatus {
   state: RuntimeState;
@@ -188,6 +189,7 @@ export interface RuntimeChannelStatus {
   complete: boolean;
   updatedAt: string;
   conditions?: ActiveCondition[];
+  matter?: boolean;
 }
 
 /**
@@ -360,6 +362,7 @@ export function answeredStatus(status: RuntimeChannelStatus): RuntimeChannelStat
     ...(status.conditions === undefined
       ? {}
       : { conditions: status.conditions.flatMap((condition) => knownCondition(condition) ?? []) }),
+    ...(status.matter === undefined ? {} : { matter: status.matter }),
   };
 }
 
@@ -525,7 +528,8 @@ export function isRuntimeChannelStatus(value: unknown): value is RuntimeChannelS
     typeof candidate.complete === 'boolean' &&
     typeof candidate.updatedAt === 'string' &&
     (candidate.generation === undefined || typeof candidate.generation === 'string') &&
-    (candidate.conditions === undefined || Array.isArray(candidate.conditions))
+    (candidate.conditions === undefined || Array.isArray(candidate.conditions)) &&
+    (candidate.matter === undefined || typeof candidate.matter === 'boolean')
   );
 }
 

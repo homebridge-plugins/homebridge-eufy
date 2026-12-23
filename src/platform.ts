@@ -7,6 +7,7 @@ import {
   guidedDevices,
   recordFleet,
   recordHostEnvironment,
+  describeHostInstall,
   reportAdaptationNotice,
   reportLivePreview,
   reportLiveVideoEncoders,
@@ -18,6 +19,7 @@ import {
 import { deviceSnapshotLabel } from './device/snapshot.js';
 import { HomeKitReconciler, type HomeKitAccessoryStore } from './homekit/reconciler.js';
 import { describeHomeKitRepresentation } from './homekit/representation.js';
+import { representVacuums } from './homekit/vacuum.js';
 import type { AdaptationDiagnostics } from './media/contracts.js';
 import { FfmpegLiveMedia, resolveFfmpegIdentity, SMALL_VIDEO_PACKET_SIZE } from './media/live-stream.js';
 import { PLAYOUT_DELAY_MS } from './media/playout.js';
@@ -50,6 +52,8 @@ interface PlatformApi {
   registerPlatformAccessories?: API['registerPlatformAccessories'];
   updatePlatformAccessories?: API['updatePlatformAccessories'];
   unregisterPlatformAccessories?: API['unregisterPlatformAccessories'];
+  isMatterEnabled?: API['isMatterEnabled'];
+  matter?: API['matter'];
 }
 
 interface EufyPlatformConstructor {
@@ -65,6 +69,7 @@ export function createEufyPlatform(
     private readonly runtime: RuntimeOwner;
     private readonly cachedAccessories: PlatformAccessory[] = [];
     private reconciler?: HomeKitReconciler;
+    private vacuums?: () => void;
     private fleet?: () => void;
 
     constructor(log: PlatformLogger, config: PlatformConfig, api: PlatformApi) {
@@ -114,10 +119,12 @@ export function createEufyPlatform(
       if (configuredConfig.discardedV4Settings.length > 0 && !configuredConfig.discardedV4Acknowledged) {
         reportRuntimeNotice(diagnosticLog, 'discarded-v4-settings-unacknowledged');
       }
+      const matterEnabled = api.isMatterEnabled?.() === true;
       this.runtime = new RuntimeOwner(diagnosticLog, configuredConfig, clientFactory, {
         storageRoot,
         shutdownTimeoutMs,
         conditions: () => diagnostics.current(),
+        matter: matterEnabled,
         livePreview: (device, adaptation, onPicture, onEnd) => {
           const camera = device.camera?.();
           const ffmpegPath = configuredConfig.ffmpegPath;
@@ -159,7 +166,7 @@ export function createEufyPlatform(
           recordFleet(
             storageRoot,
             view.snapshot.devices.map((manifest) => {
-              const admission = describeHomeKitRepresentation(manifest);
+              const admission = describeHomeKitRepresentation(manifest, matterEnabled);
               const device = view.registry.get(manifest.sn);
               const station = device?.stationSn;
               const firmware = fleetFirmware(device);
@@ -187,6 +194,7 @@ export function createEufyPlatform(
           }
         }
         this.reconciler?.stop();
+        this.vacuums?.();
         void this.runtime.stop().finally(() => diagnosticLog.flush?.());
       };
       for (const signal of signals) {
@@ -204,7 +212,10 @@ export function createEufyPlatform(
             : undefined;
         void qualification?.then((encoders) => reportLiveVideoEncoders(diagnosticLog, encoders));
         if (storageRoot) {
-          const homebridge = typeof api.serverVersion === 'string' ? { homebridge: api.serverVersion } : {};
+          const homebridge = {
+            ...(typeof api.serverVersion === 'string' ? { homebridge: api.serverVersion } : {}),
+            ...describeHostInstall(configuredConfig),
+          };
           recordHostEnvironment(storageRoot, homebridge);
           if (ffmpegPath) {
             void resolveFfmpegIdentity(ffmpegPath, ffmpegPathSource(ffmpegPath)).then(async (ffmpeg) => {
@@ -236,6 +247,19 @@ export function createEufyPlatform(
           );
           this.reconciler.start();
         }
+        const matter = matterEnabled ? api.matter : undefined;
+        this.vacuums ??= representVacuums(
+          this.runtime,
+          matter && {
+            deviceType: matter.deviceTypes.RoboticVacuumCleaner,
+            uuid: (serial) => matter.uuid.generate(`d1_${serial}`),
+            register: (accessory) => matter.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]),
+            unregister: (accessory) => matter.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]),
+            update: (uuid, cluster, state) => matter.updateAccessoryState(uuid, cluster, state),
+          },
+          (diagnostic, serials) => diagnostics.reportHomeKit(diagnostic, serials),
+          (serial) => configuredConfig.entityPreferences[serial]?.represented === false,
+        );
         void this.runtime.start();
       });
       api.on('shutdown', stop);

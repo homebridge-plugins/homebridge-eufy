@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { appendFile, chmod, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
+import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gunzip as gunzipCallback, gzip as gzipCallback } from 'node:zlib';
@@ -68,6 +69,7 @@ type HomeKitEventTrace = { adapter: string; serial?: string } & (
       event: 'live-session-released';
       release: string;
       reports?: number;
+      receiving?: number;
       sinceLastReportMs?: number;
       stage?: 'sdk-source-acquisition';
     }
@@ -422,6 +424,7 @@ interface SupportArchiveManifest {
 interface SupportArchiveReview {
   reviewId: string;
   manifest: SupportArchiveManifest;
+  gap?: 'diagnosticsNoLiveView';
 }
 
 interface EncryptedSupportArchive {
@@ -1018,6 +1021,98 @@ function hostEnvironmentPath(storageRoot: string): string {
 /** The longest host version string retained, which bounds a value this plugin does not choose. */
 const MAX_HOST_VERSION_LENGTH = 64;
 
+const INSTALL_KINDS = ['docker', 'podman', 'lxc', 'bare'] as const;
+const NETWORK_MODES = ['host', 'bridge'] as const;
+const VIRTUAL_VENDORS = ['QEMU', 'VMware', 'Microsoft', 'innotek', 'Xen', 'Parallels'] as const;
+const HOST_SETTINGS = [
+  'smallVideoPackets',
+  'liveVideoPassthrough',
+  'hardwareVideoEncoder',
+  'hdLiveVideo',
+  'ignoreHomeBitRate',
+] as const;
+const MAX_HOST_INTERFACES = 64;
+
+/** How the plugin is installed and the plugin-wide switches in effect: closed labels, booleans and a count. */
+interface HostInstall {
+  readonly install?: string;
+  readonly network?: string;
+  readonly virtual?: string;
+  readonly interfaces?: number;
+  readonly settings?: Readonly<Record<string, boolean>>;
+}
+
+/** What detection reads from the machine, so a specification can stand in another one. */
+interface HostProbe {
+  readonly read: (path: string) => string | undefined;
+  readonly interfaces: typeof networkInterfaces;
+}
+
+const RUNNING_HOST: HostProbe = {
+  read: (path) => {
+    try {
+      return readFileSync(path, 'utf8');
+    } catch {
+      return undefined;
+    }
+  },
+  interfaces: networkInterfaces,
+};
+
+/** Both the detection and the persisted record pass through here, so only these names and shapes are kept. */
+function narrowHostInstall(candidate: Record<string, unknown>): HostInstall {
+  const install = allowlistedLabel(candidate.install, INSTALL_KINDS);
+  const network = allowlistedLabel(candidate.network, NETWORK_MODES);
+  const virtual = allowlistedLabel(candidate.virtual, VIRTUAL_VENDORS);
+  const interfaces = boundedInteger(candidate.interfaces, MAX_HOST_INTERFACES);
+  const recorded = candidate.settings;
+  const settings = isRecord(recorded)
+    ? Object.fromEntries(
+        HOST_SETTINGS.flatMap((key) => (typeof recorded[key] === 'boolean' ? [[key, recorded[key]]] : [])),
+      )
+    : {};
+  return {
+    ...(install === undefined ? {} : { install }),
+    ...(network === undefined ? {} : { network }),
+    ...(virtual === undefined ? {} : { virtual }),
+    ...(interfaces === undefined ? {} : { interfaces }),
+    ...(Object.keys(settings).length === 0 ? {} : { settings }),
+  };
+}
+
+/**
+ * The install kind, the container's network mode, the hypervisor, the count of interfaces and the switches.
+ *
+ * Docker's own bridges and pairs are not counted. A container whose remaining addresses all sit in Docker's
+ * 172.16/12 is read as bridged, which is a heuristic: a bridge network given another range reads as `host`.
+ */
+export function describeHostInstall(config: object, probe: HostProbe = RUNNING_HOST): HostInstall {
+  const install =
+    probe.read('/.dockerenv') !== undefined
+      ? 'docker'
+      : probe.read('/run/.containerenv') !== undefined
+        ? 'podman'
+        : probe.read('/run/systemd/container')?.startsWith('lxc')
+          ? 'lxc'
+          : 'bare';
+  const vendor = probe.read('/sys/class/dmi/id/sys_vendor');
+  const facts = { install, virtual: VIRTUAL_VENDORS.find((name) => vendor?.startsWith(name)), settings: config };
+  try {
+    const addressed = Object.entries(probe.interfaces())
+      .filter(([name]) => !/^(docker|veth|br-)/.test(name))
+      .map(([, rows]) => (rows ?? []).filter((row) => !row.internal && row.family === 'IPv4'))
+      .filter((rows) => rows.length > 0);
+    const outsideDocker = addressed.flat().some(({ address }) => !/^172\.(1[6-9]|2\d|3[01])\./.test(address));
+    return narrowHostInstall({
+      ...facts,
+      interfaces: addressed.length,
+      ...(install === 'bare' ? {} : { network: outsideDocker ? 'host' : 'bridge' }),
+    });
+  } catch {
+    return narrowHostInstall(facts);
+  }
+}
+
 /**
  * What the running host is, as only the process that has Homebridge's API can state it.
  *
@@ -1025,7 +1120,7 @@ const MAX_HOST_VERSION_LENGTH = 64;
  * loads it and then fails in ways indistinguishable from a media fault. It is the host's own public version,
  * so it carries no device or account material.
  */
-interface PersistedHostEnvironment {
+interface PersistedHostEnvironment extends HostInstall {
   readonly homebridge?: string;
   readonly ffmpeg?: PersistedFfmpegEnvironment;
 }
@@ -1064,10 +1159,12 @@ function readHostEnvironment(storageRoot: string): PersistedHostEnvironment | un
     const homebridge =
       typeof candidate.homebridge === 'string' ? boundedText(candidate.homebridge, MAX_HOST_VERSION_LENGTH) : undefined;
     const ffmpeg = readFfmpegIdentity(candidate.ffmpeg);
-    if (homebridge === undefined && ffmpeg === undefined) {
+    const installed = narrowHostInstall(candidate);
+    if (homebridge === undefined && ffmpeg === undefined && Object.keys(installed).length === 0) {
       return undefined;
     }
     return {
+      ...installed,
       ...(homebridge === undefined ? {} : { homebridge }),
       ...(ffmpeg === undefined ? {} : { ffmpeg }),
     };
@@ -1164,6 +1261,14 @@ function missingEvidenceClasses(
   collected: readonly SupportArchiveEvidence[],
 ): DiagnosticEvidence[] {
   return selected.filter((evidence) => !collected.some((candidate) => candidate.evidence === evidence));
+}
+
+/** What a live media window lacks to be diagnosed from, as the dashboard message that says so. */
+function liveWindowGap(collected: readonly SupportArchiveEvidence[]): SupportArchiveReview['gap'] {
+  const selected = collected.some(
+    (row) => row.evidence === 'homekit-log' && row.content.includes('"event":"live-video-selected"'),
+  );
+  return selected ? undefined : 'diagnosticsNoLiveView';
 }
 
 /** The scopes whose records are only kept while a support profile that declares them is authorized. */
@@ -1387,7 +1492,8 @@ export class GuidedDiagnostics {
     };
     const reviewId = randomUUID();
     this.pendingSupportArchive = { reviewId, manifest, evidence: collected };
-    return { reviewId, manifest };
+    const gap = session.profile === 'live-media' ? liveWindowGap(collected) : undefined;
+    return { reviewId, manifest, ...(gap ? { gap } : {}) };
   }
 
   /**
@@ -1463,6 +1569,7 @@ export class GuidedDiagnostics {
 
   private async collectSupportEvidence(session: PersistedDiagnosticsSession): Promise<SupportArchiveEvidence[]> {
     const host = readHostEnvironment(this.storageRoot);
+    const { homebridge, ffmpeg, ...installed } = host ?? {};
     const fleet = readFleet(this.storageRoot);
     const evidence: SupportArchiveEvidence[] = [
       ...(session.affectedDevices === undefined
@@ -1510,7 +1617,7 @@ export class GuidedDiagnostics {
         evidence: 'environment',
         privacyClass: 'operational',
         contentType: 'application/json',
-        content: `${JSON.stringify({ version: 3, plugin: PLUGIN_VERSION, sdk: SDK_VERSION, node: process.version, ...(host?.homebridge ? { homebridge: host.homebridge } : {}), platform: process.platform, arch: process.arch, ...(host?.ffmpeg ? { ffmpeg: host.ffmpeg } : {}) })}\n`,
+        content: `${JSON.stringify({ version: 4, plugin: PLUGIN_VERSION, sdk: SDK_VERSION, node: process.version, ...(homebridge ? { homebridge } : {}), platform: process.platform, arch: process.arch, ...(ffmpeg ? { ffmpeg } : {}), ...installed })}\n`,
         /**
          * The record is operational and one field is classified above it: a resolved FFmpeg path is an
          * environment fact, but it can carry the home directory of the account Homebridge runs as, so it is
@@ -1524,8 +1631,9 @@ export class GuidedDiagnostics {
             field,
             privacyClass: 'operational' as const,
           })),
-          ...(host?.homebridge ? [{ field: 'homebridge', privacyClass: 'operational' as const }] : []),
-          ...(host?.ffmpeg ? [{ field: 'ffmpeg', privacyClass: 'diagnostic' as const }] : []),
+          ...(homebridge ? [{ field: 'homebridge', privacyClass: 'operational' as const }] : []),
+          ...(ffmpeg ? [{ field: 'ffmpeg', privacyClass: 'diagnostic' as const }] : []),
+          ...Object.keys(installed).map((field) => ({ field, privacyClass: 'operational' as const })),
         ],
       },
     ];
@@ -2560,6 +2668,7 @@ const REASONS = new Set([
   'no-retained-image',
   'no-video-within-backstop',
   'operation-failure',
+  'pair-separately',
   'primary-adapter-unavailable',
   'recovered',
   'rtcp-timeout',
@@ -2865,6 +2974,7 @@ const HOMEKIT_CONDITIONS = {
   ],
   'camera-talkback-failed': ['log.homekit.cameraTalkbackFailed', 'log.action.retryTalkback'],
   'camera-talkback-capability-unavailable': ['log.homekit.cameraTalkbackUnavailable', 'log.action.waitTalkback'],
+  'vacuum-matter': ['log.homekit.vacuumMatter', 'log.action.enableMatter'],
 } as const;
 
 type HomeKitConditionCode = keyof typeof HOMEKIT_CONDITIONS;
@@ -2892,6 +3002,7 @@ const HOMEKIT_REASON_ACTIONS: Readonly<Record<string, string>> = {
   'camera-live-session-failed:no-controller-rtcp': 'log.action.checkControllerNetwork',
   'camera-snapshot-unavailable:live-station-unreachable': 'log.action.checkStation',
   'camera-talkback-failed:no-controller-audio': 'log.action.checkTalkbackMicrophone',
+  'vacuum-matter:pair-separately': 'log.action.pairVacuum',
 };
 
 /**
@@ -2933,8 +3044,11 @@ export function knownCondition(value: unknown): ActiveCondition | undefined {
   return { code, summaryKey: summary, actionKey: action, ...(named.length === 0 ? {} : { serials: named }) };
 }
 
-/** HomeKit conditions that state a gap nothing in the user's setup closes, so an active one is not a warning. */
-const INFORMATIONAL_HOMEKIT_CONDITIONS = new Set<HomeKitConditionCode>(['recognized-device-not-represented']);
+/** HomeKit conditions, or `code:reason`, that state a gap nothing in the user's setup closes, so an active one is not a warning. */
+const INFORMATIONAL_HOMEKIT_CONDITIONS = new Set([
+  'recognized-device-not-represented',
+  'vacuum-matter:pair-separately',
+]);
 
 /** The level and action one HomeKit condition is written with, decided once for the console and the record. */
 function homeKitConditionPresentation(
@@ -2943,7 +3057,12 @@ function homeKitConditionPresentation(
   reason: string,
 ): { level: 'info' | 'warn'; actionKey: string } {
   return {
-    level: active && !INFORMATIONAL_HOMEKIT_CONDITIONS.has(code) ? 'warn' : 'info',
+    level:
+      active &&
+      !INFORMATIONAL_HOMEKIT_CONDITIONS.has(code) &&
+      !INFORMATIONAL_HOMEKIT_CONDITIONS.has(`${code}:${reason}`)
+        ? 'warn'
+        : 'info',
     actionKey: HOMEKIT_REASON_ACTIONS[`${code}:${reason}`] ?? HOMEKIT_CONDITIONS[code][1],
   };
 }
@@ -3510,12 +3629,14 @@ function sanitizeLiveSessionTrace(value: Record<string, unknown>): Record<string
       return undefined;
     }
     const reports = nonNegativeInteger(value.reports);
+    const receiving = nonNegativeInteger(value.receiving);
     const sinceLastReportMs = boundedInteger(value.sinceLastReportMs, MAX_STARTUP_WINDOW_MS);
     return {
       adapter: value.adapter,
       event: value.event,
       release,
       ...(reports === undefined ? {} : { reports }),
+      ...(receiving === undefined ? {} : { receiving }),
       ...(sinceLastReportMs === undefined ? {} : { sinceLastReportMs }),
       ...(value.stage === 'sdk-source-acquisition' ? { stage: value.stage } : {}),
       ...accessory,

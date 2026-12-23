@@ -15,8 +15,7 @@ name: Release
 #
 # package.json's committed version is never what ships and is not consulted. Releasing is creating a
 # release; there is no bump commit to remember and no way for the number on the release page to
-# disagree with the number on npm. Once a beta is on npm, `record` commits its number to its
-# `beta-X.Y.Z` branch, so the tree says what last shipped from it.
+# disagree with the number on npm.
 #
 # A prerelease tag must be flagged `prerelease` on the release, and a stable tag must not be: the flag
 # is what decides whether the Homebridge UI offers the version to everyone or only to the beta channel,
@@ -53,6 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       channel: ${{ steps.release.outputs.channel }}
+      version: ${{ steps.release.outputs.version }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -117,6 +117,7 @@ jobs:
           version="${TAG#v}"
           npm version "$version" --no-git-tag-version --allow-same-version >/dev/null
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "publishing $version to the $channel channel"
 
       - name: Install dependencies
@@ -144,41 +145,110 @@ jobs:
       - name: Publish to npm with OIDC
         run: npm publish --tag ${{ steps.release.outputs.channel }} --provenance --access public
 
-  # A beta's branch is named by the version's core (5.1.0-beta.3 ships from beta-5.1.0). Stable and alpha
-  # releases are not recorded: master takes changes only through a pull request.
-  record:
+  # After a prerelease, every pull request merged since the previous prerelease of the same core gets
+  # the X.Y.Z milestone and one "Released in" comment, and each open issue it closes the same comment
+  # and `resolved in beta`; the range starts at the gitHead npm recorded for that previous prerelease.
+  # After a stable release, the open `resolved in beta` issues the milestone's pull requests close get
+  # the comment and are closed, then the milestone is closed. The write permissions live here only.
+  announce:
     needs: publish
-    if: needs.publish.outputs.channel == 'beta'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+      V: ${{ needs.publish.outputs.version }}
+      PKG: '@homebridge-plugins/homebridge-eufy'
+    steps:
+      - if: needs.publish.outputs.channel != 'latest'
+        run: |
+          set -euo pipefail
+          body="Released in \`$V\`."
+          M="${V%%-*}"
+          m="$(gh api "repos/$R/milestones?state=all&per_page=100" --jq ".[] | select(.title == \"$M\") | .number")"
+          [ -n "$m" ] || m="$(gh api "repos/$R/milestones" -f title="$M" --jq .number)"
+          from=
+          for ((k = ${V##*.} - 1; k >= 0; k--)); do
+            from="$(npm view "$PKG@${V%.*}.$k" gitHead 2>/dev/null || true)"
+            [ -n "$from" ] && break
+          done
+          for sha in $(gh api "repos/$R/compare/${from:-$GITHUB_SHA}...$GITHUB_SHA" --jq '.commits[].sha'); do
+            gh api "repos/$R/commits/$sha/pulls" --jq '.[] | select(.merged_at) | .number'
+          done | sort -un | while read -r n; do
+            gh api -X PATCH "repos/$R/issues/$n" -F milestone="$m" >/dev/null
+            gh pr view "$n" -R "$R" --json comments --jq '.comments[].body' | grep -q '^Released in' && continue
+            gh pr comment "$n" -R "$R" --body "$body"
+            for i in $(gh pr view "$n" -R "$R" --json closingIssuesReferences --jq '.closingIssuesReferences[].number'); do
+              [ "$(gh issue view "$i" -R "$R" --json state --jq .state)" = OPEN ] || continue
+              gh issue edit "$i" -R "$R" --add-label "resolved in beta"
+              gh issue comment "$i" -R "$R" --body "$body"
+            done
+          done
+
+      - if: needs.publish.outputs.channel == 'latest'
+        run: |
+          set -euo pipefail
+          body="Released in \`$V\`."
+          for n in $(gh pr list -R "$R" --state merged -L 1000 --search "milestone:$V" --json number --jq '.[].number'); do
+            for i in $(gh pr view "$n" -R "$R" --json closingIssuesReferences --jq '.closingIssuesReferences[].number'); do
+              [ "$(gh issue view "$i" -R "$R" --json state,labels --jq '.state == "OPEN" and any(.labels[]; .name == "resolved in beta")')" = true ] || continue
+              gh issue comment "$i" -R "$R" --body "$body"
+              gh issue edit "$i" -R "$R" --remove-label "resolved in beta"
+              gh issue close "$i" -R "$R"
+            done
+          done
+          m="$(gh api "repos/$R/milestones?state=all&per_page=100" --jq ".[] | select(.title == \"$V\") | .number")"
+          [ -z "$m" ] || gh api -X PATCH "repos/$R/milestones/$m" -f state=closed >/dev/null
+
+  # Each release's notes go on top of CHANGELOG.md under `## <version> (<date>)`, their headings one
+  # level down and any `[!CAUTION]` or `[!WARNING]` block left out. The commit goes to the `beta-X.Y.Z`
+  # branch named by the version's core: master takes changes only through a pull request, so a stable
+  # release's entry reaches it with that branch. A version already listed is skipped.
+  changelog:
+    needs: publish
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      TAG: ${{ github.event.release.tag_name }}
+      V: ${{ needs.publish.outputs.version }}
     steps:
       - name: Name the branch
         id: branch
-        run: |
-          version="${TAG#v}"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "name=beta-${version%%-*}" >> "$GITHUB_OUTPUT"
+        run: echo "name=beta-${V%%-*}" >> "$GITHUB_OUTPUT"
 
       - name: Checkout the branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.branch.outputs.name }}
 
-      - name: Commit the released version
+      - name: Commit the release notes
         env:
-          VERSION: ${{ steps.branch.outputs.version }}
+          BODY: ${{ github.event.release.body }}
           BRANCH: ${{ steps.branch.outputs.name }}
         run: |
           set -euo pipefail
-          if [ "$(jq -r .version package.json)" = "$VERSION" ]; then
-            echo "$BRANCH already records $VERSION"
+          if grep -qF "## $V (" CHANGELOG.md; then
+            echo "CHANGELOG.md already lists $V"
             exit 0
           fi
-          npm version "$VERSION" --no-git-tag-version --allow-same-version >/dev/null
+          python3 - <<'PY'
+          import os, datetime
+          s = open('CHANGELOG.md').read()
+          lines, skip = [], False
+          for l in os.environ['BODY'].splitlines():
+              skip = l.startswith('>') and (skip or l.lstrip('> ').startswith(('[!CAUTION]', '[!WARNING]')))
+              if not skip:
+                  lines.append('#' + l if l.startswith('#') else l)
+          body = '\n'.join(lines).strip()
+          entry = f"## {os.environ['V']} ({datetime.date.today().isoformat()})\n\n{body}\n\n"
+          i = s.find('\n## ')
+          s = s.rstrip('\n') + '\n\n' + entry if i < 0 else s[:i + 1] + entry + s[i + 1:]
+          open('CHANGELOG.md', 'w').write(s.rstrip('\n') + '\n')
+          PY
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -qam "chore(release): record $VERSION as $BRANCH's version"
+          git commit -qam "docs(changelog): add $V"
           git push origin "HEAD:$BRANCH"
