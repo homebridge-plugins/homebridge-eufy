@@ -3,6 +3,35 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.1.1 (2026-12-24)
+
+### New devices
+
+- Robot vacuums in the Home app through Matter: start, pause, resume and send back to the dock.
+- Water sensor (T8920) as a Leak Sensor, smoke alarms (T8931, T90S0) as a Smoke Sensor.
+- Any lock the plugin can lock and unlock now shows in Home as a lock.
+
+### Cameras
+
+- Live view starts on many more cameras and HomeBase setups, including newer RTC cameras, battery cameras behind a station and a HomeBase running several cameras at once.
+- Talkback works on cameras behind a HomeBase and on more doorbells.
+- Recordings download from a HomeBase 3, and doorbell recordings from a HomeBase 2.
+- Floodlights and spotlights switch on and off on more models.
+
+### Security modes, locks and settings
+
+- Home and Away work with a guest or admin account, and HomeKit sets the mode of the whole house as the eufy app does.
+- Locks update their state and battery as soon as eufy reports a change.
+- A setting change waits for the device's answer and shows when the device refuses it.
+- Which features a device gets comes from what the device reports, not from its name or a model list. A control a device never had may disappear.
+
+### Diagnostics
+
+- "No picture" is now a guided repair: the page checks the camera, plays its video and walks you through the fix.
+- A new test finds why motion alerts don't reach the Home app.
+
+This is the 5.1 release. There is no 5.1.0 on npm. Built on mega-yfue/eufy-sdk 0.7.0. Every 5.1.0 beta's notes are in CHANGELOG.md.
+
 ## 5.1.0-beta.30 (2026-12-24)
 
 ### Cameras
