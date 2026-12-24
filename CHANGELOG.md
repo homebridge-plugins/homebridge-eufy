@@ -3,6 +3,28 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.1.0-beta.30 (2026-12-24)
+
+### Cameras
+
+- Live view works through a HomeBase that runs several cameras at once.
+- Live view signs in again on its own when eufy's server refuses a call.
+- PTZ cameras offer zoom and turn the way the eufy app shows them.
+- The RTSP switch and the speaker volume apply again.
+- Night-vision modes carry the names the eufy app uses.
+
+### Locks, vacuums and mowers
+
+- Lock battery level shows in Home, and a keypad that never answers is reported instead of left pending.
+- RoboVac basin and filter tray read correctly, and mowers report the values the eufy app shows.
+
+### All devices
+
+- Events keep arriving after eufy's server goes quiet, as in the eufy app.
+- Which features a device gets now comes from what the device itself reports, not a fixed model list. A feature a device never had may disappear.
+
+Built on mega-yfue/eufy-sdk 0.7.0.
+
 ## 5.1.0-beta.29 (2026-12-22)
 
 ### Robot vacuums
