@@ -128,6 +128,19 @@ describe('live preview', () => {
     ]);
   });
 
+  /** A camera-side decode that cannot run, or exits before its first picture, is reported as such. */
+  it('reports a camera-side decode that never ran', async () => {
+    const crashing = join(directory, 'crashing');
+    await writeFile(crashing, '#!/bin/sh\nexit 1\n');
+    await chmod(crashing, 0o755);
+    for (const executable of [crashing, join(directory, 'missing')]) {
+      const { live, notices } = watch(executable);
+      await vi.waitFor(() => expect(live.listenerCount('video')).toBe(1));
+      live.emit('video', frame([0xff, 0xd8, 0x01, 0xff, 0xd9], true));
+      await vi.waitFor(() => expect(notices).toContainEqual({ role: 'preview-raw', event: 'exited-before-output' }));
+    }
+  });
+
   /**
    * `adapt` ends the HomeKit run alone and starts the next with the new settings at the next keyframe: the source
    * and the camera side's FFmpeg are left as they are, and each run is reported with what it was coded with.

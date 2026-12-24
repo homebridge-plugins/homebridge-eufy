@@ -4,12 +4,14 @@ import { CAMERA_STREAMING_ADAPTER, CAMERA_STREAMING_ADAPTER_KEY } from './camera
 import { CONTACT_ADAPTER, CONTACT_ADAPTER_KEY } from './contact.js';
 import { DOORBELL_ADAPTER, DOORBELL_ADAPTER_KEY } from './doorbell.js';
 import { INFORMATION_ADAPTER, INFORMATION_ADAPTER_KEY } from './information.js';
+import { LEAK_ADAPTER, LEAK_ADAPTER_KEY } from './leak.js';
 import { LOCK_ADAPTER, LOCK_ADAPTER_KEY } from './lock.js';
 import { MOTION_ADAPTER, MOTION_ADAPTER_KEY } from './motion.js';
 import { PACKAGE_SENSOR_ADAPTER, PACKAGE_SENSOR_ADAPTER_KEY } from './package-sensor.js';
 import { SECURITY_SYSTEM_ADAPTER, SECURITY_SYSTEM_ADAPTER_KEY } from './security-system.js';
 import { SIREN_ADAPTER, SIREN_ADAPTER_KEY } from './siren.js';
 import { SMART_LIGHT_ADAPTER, SMART_LIGHT_ADAPTER_KEY } from './smart-light.js';
+import { SMOKE_ADAPTER, SMOKE_ADAPTER_KEY } from './smoke.js';
 import type { HomeKitAdapter } from '../adapter.js';
 
 /** The closed set of adapters permitted to create HomeKit representation. */
@@ -20,10 +22,12 @@ export const ADAPTER_REGISTRY = {
   [CONTACT_ADAPTER_KEY]: CONTACT_ADAPTER,
   [DOORBELL_ADAPTER_KEY]: DOORBELL_ADAPTER,
   [INFORMATION_ADAPTER_KEY]: INFORMATION_ADAPTER,
+  [LEAK_ADAPTER_KEY]: LEAK_ADAPTER,
   [LOCK_ADAPTER_KEY]: LOCK_ADAPTER,
   [MOTION_ADAPTER_KEY]: MOTION_ADAPTER,
   [PACKAGE_SENSOR_ADAPTER_KEY]: PACKAGE_SENSOR_ADAPTER,
   [SECURITY_SYSTEM_ADAPTER_KEY]: SECURITY_SYSTEM_ADAPTER,
   [SIREN_ADAPTER_KEY]: SIREN_ADAPTER,
   [SMART_LIGHT_ADAPTER_KEY]: SMART_LIGHT_ADAPTER,
+  [SMOKE_ADAPTER_KEY]: SMOKE_ADAPTER,
 } as const satisfies Readonly<Record<string, HomeKitAdapter>>;

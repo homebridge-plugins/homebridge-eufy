@@ -1,7 +1,7 @@
 import type { AnyDeviceEvent, ArmingMode, AvailabilityObservation, Device } from '@mega-yfue/eufy-sdk';
 import type { HAP, PlatformAccessory, Service, WithUUID } from 'homebridge';
 
-import type { DeviceMemberEvidence, DeviceProductRequirement } from '../device/member-evidence.js';
+import type { DeviceMemberEvidence } from '../device/member-evidence.js';
 import type {
   LiveMediaAdapter,
   LiveVideoSettings,
@@ -45,10 +45,14 @@ export interface AdapterDiagnostic {
   member: string;
   active: boolean;
   reason: string;
+  /** The SDK's typed failure, where the reason is an operation failure: a closed name, never a message. */
+  failure?: string;
+  /** The integer result code the device or cloud answered with. */
+  resultCode?: number;
 }
 
 /** A redacted account of one capability event handled in debug mode. */
-export interface AdapterEventTrace {
+export interface AdapterEventTrace extends Partial<GuidedDevice> {
   event: string;
   /** `ignored` is an announcement the adapter read and deliberately presents nothing for. */
   observation: 'valid' | 'missing' | 'malformed' | 'ignored';
@@ -78,15 +82,16 @@ type AdapterLiveVideoTrace = Pick<
   operation: 'start' | 'reconfigure';
   /** The family of address this selection's adapted output is sent to. The address itself is never recorded. */
   addressVersion: 'ipv4' | 'ipv6';
-} & Partial<LiveEncodeAttempt>;
+} & Partial<
+    GuidedDevice & {
+      /** Whether a guided start's address lies inside a subnet of this host. The address itself is never recorded. */
+      local: boolean;
+    }
+  >;
 
-/**
- * Where a guided live-media capture places one live start: the camera's position among the cameras the reporter
- * chose, and the encoder variant it is coded with while that camera has attempts left.
- */
-export interface LiveEncodeAttempt {
-  readonly camera: number;
-  readonly variant?: number;
+/** Where a guided capture places one record: the device's position among the devices the reporter chose. */
+export interface GuidedDevice {
+  readonly device: number;
 }
 
 /** An identity-free live-session failure or release milestone. */
@@ -131,6 +136,8 @@ export type AdapterTrace = AdapterEventTrace | AdapterLiveVideoTrace | AdapterLi
 export interface AdapterAttachmentContext {
   readonly device: Device;
   readonly evidence: ReadonlyMap<string, DeviceMemberEvidence>;
+  /** Whether the SDK budgets this device's live media as battery-powered, the same answer its egress uses. */
+  readonly batteryPowered?: () => boolean;
   readonly accessory: PlatformAccessory;
   readonly hap: HomeKitDefinitions;
   readonly liveMedia?: LiveMediaAdapter;
@@ -144,8 +151,8 @@ export interface AdapterAttachmentContext {
   readonly hdLiveVideo?: boolean;
   /** The live video settings this camera is coded with, its own override of each else the global one. */
   readonly liveVideoSettings?: LiveVideoSettings;
-  /** Counts one live start of this camera in a guided live-media capture, or nothing outside one. */
-  readonly liveEncodeAttempt?: () => LiveEncodeAttempt | undefined;
+  /** The position of this device in a guided capture that named it, or nothing outside one. */
+  readonly guidedDevice?: () => GuidedDevice | undefined;
   readonly audioEnabled?: boolean;
   readonly securitySystemEnabled?: boolean;
   readonly snapshotMode?: SnapshotMode;
@@ -156,7 +163,9 @@ export interface AdapterAttachmentContext {
    * unassigned state carries this adapter's own default, and `night` has none: no vendor mode is a night
    * posture, so HomeKit can set it only once a user says what it means.
    */
-  readonly armingModes?: Readonly<Partial<Record<'home' | 'away' | 'night' | 'off', ArmingMode>>>;
+  readonly armingModes?: Readonly<Partial<Record<'home' | 'away' | 'night' | 'off', string>>>;
+  /** Arms the house this device is in, which is the only mode write a station has. */
+  readonly setHouseMode?: (mode: ArmingMode) => Promise<void>;
   readonly availability?: () => AvailabilityObservation | undefined;
   diagnose(diagnostic: AdapterDiagnostic): void;
   observed(code: string): void;
@@ -177,7 +186,6 @@ export interface AttachedAdapter {
 export interface HomeKitAdapter {
   readonly key: string;
   readonly role: 'primary-purpose' | 'supplemental';
-  readonly requiresProduct?: DeviceProductRequirement;
   readonly requires: readonly DeviceMemberEvidence[];
   readonly requiresAny?: readonly DeviceMemberEvidence[];
   /** The stable evidence ids of every SDK member this adapter represents. */

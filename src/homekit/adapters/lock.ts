@@ -8,7 +8,7 @@ import {
   type AttachedAdapter,
   type HomeKitAdapter,
 } from '../adapter.js';
-import { PersistentMemberWrites } from '../device-control.js';
+import { PersistentMemberWrites, type OperationFailure } from '../device-control.js';
 
 export const LOCK_ADAPTER_KEY = 'lock.mechanism';
 
@@ -115,6 +115,7 @@ interface LockState {
     code: 'lock-operation-failed' | 'lock-reconciliation-expired',
     active: boolean,
     reason: LockDiagnostic['reason'],
+    detail?: OperationFailure,
   ) => void;
   writes?: PersistentMemberWrites<number>;
   /** The last state an announcement established, retained across the reconciliation that replaces a handle. */
@@ -154,18 +155,10 @@ export interface LockDiagnostic extends AdapterDiagnostic {
 
 const COVERAGE = [LOCK_ACTION.id, UNLOCK_ACTION.id, LOCK_STATE_EVENT_ROW, LOCKED_READ_ROW, LOCKED_WRITE_ROW];
 
-/**
- * Complete HomeKit policy for the evidenced lock-control boundary, one model at a time.
- *
- * The SDK's actuation covers the whole lock family, and a family is not evidence: a lock button that a wrong
- * frame leaves inert is worse on a door than no button, so a model is listed once the bolt has been seen to
- * move on it. `T8531` is confirmed. `T8506` and `T85L0` are listed to be confirmed by their owner, and come
- * off again if the bolt does not move.
- */
+/** A HomeKit lock on any device whose SDK surface offers both lock and unlock. */
 export const LOCK_ADAPTER = {
   key: LOCK_ADAPTER_KEY,
   role: 'primary-purpose',
-  requiresProduct: { models: ['T8531', 'T8506', 'T85L0'] },
   requires: [LOCK_ACTION, UNLOCK_ACTION],
   coverage: COVERAGE,
   attach: attachLock,
@@ -286,8 +279,9 @@ function attachLock(context: AdapterAttachmentContext): AttachedAdapter | undefi
     code: 'lock-operation-failed' | 'lock-reconciliation-expired',
     active: boolean,
     reason: LockDiagnostic['reason'],
+    detail?: OperationFailure,
   ): void => {
-    context.diagnose({ code, capability: 'lock', member: 'target', active, reason });
+    context.diagnose({ code, capability: 'lock', member: 'target', active, reason, ...detail });
     if (!active) {
       context.observed(code);
     }
@@ -297,11 +291,12 @@ function attachLock(context: AdapterAttachmentContext): AttachedAdapter | undefi
   state.writes ??= new PersistentMemberWrites<number>(
     hap,
     (value) => (value === hap.Characteristic.LockTargetState.SECURED ? state.actions.lock() : state.actions.unlock()),
-    (condition, active, reason) =>
+    (condition, active, reason, detail) =>
       state.diagnose(
         condition === 'operation' ? 'lock-operation-failed' : 'lock-reconciliation-expired',
         active,
         reason,
+        detail,
       ),
     (cause) => cause === 'late-completed' && target.updateValue(state.writes!.read()!),
     { holdAbandoned: true, supersedeOnly: true },

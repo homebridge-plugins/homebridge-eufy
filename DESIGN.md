@@ -100,15 +100,6 @@ components:
     rounded: '{rounded.control}'
     padding: '8px 12px'
     height: '44px'
-  status-chip:
-    backgroundColor: '{colors.accent}'
-    textColor: '{colors.accent-ink}'
-    rounded: '{rounded.pill}'
-    padding: '4px 8px'
-  panel:
-    backgroundColor: '{colors.panel}'
-    rounded: '{rounded.panel}'
-    padding: 'clamp(16px, 5vw, 32px)'
   device-tile:
     backgroundColor: '{colors.tile-bg}'
     textColor: '{colors.tile-ink}'
@@ -133,7 +124,7 @@ The interface is a catalogue of the household's devices. On the dashboard each d
 
 Controls are tactile and confident. Every primary target is 44px tall, the primary button is filled with the accent, a press scales it to 0.97, and every state can be read without color: an attention dot beside the alert ring, a word beside the capture icon, a dot beside a status label. The sheet holds itself to written scales and treats any value off them as a defect: spacing on a 4px grid, five radius tokens, four text levels, two edge intensities, one easing curve, and one overlay shadow.
 
-The layout is a single column of at most 720px, sized for the Homebridge settings modal. It reflows from a three-column device grid to two columns, then to a stack of 2:1 tiles on a phone.
+The layout is a single column that fills the Homebridge settings modal, which is already the frame. It reflows from a three-column device grid to two columns, then to a stack of 2:1 tiles on a phone.
 
 **Key Characteristics:**
 
@@ -150,7 +141,7 @@ The palette is cool slate neutrals with one saturated teal, plus three status se
 
 ### Primary
 
-- **Lagoon Teal** (`accent`): the one accent. Fills the primary button, the checked toggle, the selected segment, the current step's rule, and the edge of a hovered device tile (mixed 45% into `line-strong`). As `accent-soft` (12% over the panel, 18% in dark) it tints the first-setup callout, the handoff note, and the status chip.
+- **Lagoon Teal** (`accent`): the one accent. Fills the primary button, the checked toggle, the selected segment, the current step's rule, and the edge of a hovered device tile (mixed 45% into `line-strong`). As `accent-soft` (12% over the panel, 18% in dark) it tints the first-setup callout, and the handoff note.
 - **Deep Lagoon** (`accent-ink`, dark: `accent-ink-dark`): accent text on light grounds and the color of the focus ring. It exists because the bright teal fails contrast as text.
 - **Lagoon Shadow** (`on-accent`): text and icons on a filled accent. A dark teal rather than white, so the filled button reads as a single tinted object.
 
@@ -186,7 +177,7 @@ The palette is cool slate neutrals with one saturated teal, plus three status se
 
 **Display Font:** the system UI stack (`ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`)
 **Body Font:** the same stack
-**Label/Mono Font:** none. Numbers use `font-variant-numeric: tabular-nums` where they change: the status chip, step counters, and inputs.
+**Label/Mono Font:** none. Numbers use `font-variant-numeric: tabular-nums` where they change: step counters and inputs.
 
 **Character:** native and legible. The type matches the host platform so the plugin reads as part of Homebridge, and hierarchy comes from weight, tracking, and case rather than from a second family.
 
@@ -208,7 +199,7 @@ The palette is cool slate neutrals with one saturated teal, plus three status se
 
 ## Layout
 
-The page is one column, `min(100%, 720px)` wide and centered, with 4px top and 20px bottom padding. Panel padding scales with `clamp(16px, 5vw, 32px)`. All spacing sits on the 4px grid (`spacing` tokens); 2px appears only as an optical nudge, never as a gap.
+The page is one column as wide as the modal, with 4px top and 20px bottom padding. Page content sits on the modal directly, with no card around it. All spacing sits on the 4px grid (`spacing` tokens); 2px appears only as an optical nudge, never as a gap.
 
 The device grid is the signature layout. It is a container-query grid of three columns with 12px gaps, and its row height is half a column (`calc(((100cqw - 24px) / 3 - 12px) / 2)`). A camera spans two rows, so it is exactly square. Every other device spans one row, and `grid-auto-flow: row dense` packs two short tiles into the height of one camera.
 
@@ -221,7 +212,7 @@ Breakpoints:
 
 ## Elevation & Depth
 
-The system is flat. Borders carry structure: `line` encloses panels and tiles, `line-strong` marks controls. Exactly one shadow token exists, and it belongs only to a layer that floats over content it doesn't own: tooltips and the blocking dialog. In dark mode that shadow collapses to a 1px white ring at 9% opacity.
+The system is flat. Borders carry structure: `line` encloses callouts and tiles, `line-strong` marks controls. Exactly one shadow token exists, and it belongs only to a layer that floats over content it doesn't own: tooltips and the blocking dialog. In dark mode that shadow collapses to a 1px white ring at 9% opacity.
 
 ### Shadow Vocabulary
 
@@ -256,12 +247,10 @@ Tactile and confident: full-width, filled, and firm under the finger.
 
 ### Chips
 
-- **Status chip:** pill-shaped, `accent-soft` ground, `accent-ink` text, 11px / 600, tabular numerals.
-- **Device badges:** 32px pill plates on `tile-badge-bg` with a blur, holding a 16px icon. The battery gauge has no plate: an 18px glyph rotated -90° with a halo. A tooltip comes from `data-tooltip`.
+- **Device badges:** 32px pill plates on `tile-badge-bg` with a blur, holding a 16px icon. The battery gauge has no plate: an 18px glyph rotated -90° with a halo. A tooltip comes from its `aria-label`, drawn by the same rule as the icon actions.
 
 ### Cards / Containers
 
-- **Panel:** `rounded.panel`, `panel` ground, `line` edge, fluid padding.
 - **Surface / callout:** `rounded.card`. Callouts tint `accent-soft` and carry the 4px leading accent rule.
 - **Blocking dialog:** a native `<dialog>`, max 420px, 24px padding, the overlay shadow, and a backdrop of black at 30% with a 5px blur. Used when the user must act, such as a session that needs a new sign-in.
 

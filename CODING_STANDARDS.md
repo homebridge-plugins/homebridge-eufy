@@ -13,8 +13,7 @@ Setup, the development workflow, and the pull request process are in
   imports use explicit `.js` specifiers. The target is ES2024 and output goes to `dist/`.
 - Node.js 24.5.0 or newer and Homebridge 2 are required.
 - Runtime dependencies are `@mega-yfue/eufy-sdk`, `@homebridge/plugin-ui-utils`, and
-  `ffmpeg-for-homebridge`, plus the optional `node-datachannel` the SDK needs to drive a HomeBase S1 Pro (T9000).
-  Additions require an explicit maintenance and security justification.
+  `ffmpeg-for-homebridge`. Additions require an explicit maintenance and security justification.
 - Prettier is the formatting gate. There is no ESLint configuration. Vitest exercises hermetic
   contracts without account or network access.
 - `npm run verify` is the repository gate: formatting, the ECS dependency guard, the TypeScript
@@ -59,6 +58,10 @@ or dependency edge requires updating this section and the architecture contract 
   camera bundles share: issuing a bounded HomeKit-initiated SDK operation and reading an authoritative
   observation fail-closed, plus the coalescing write queue the persistent-write adapters share. Adapters
   keep their own policy.
+  `homekit/vacuum.ts` is the one representation outside the HAP reconciler: robot vacuums have no HAP
+  service, so it registers them through the Homebridge Matter API the composition root hands it, and adds
+  no module edge. It departs from capability withdrawal on purpose: a vacuum is its own Matter server, so it
+  is unregistered only when its serial leaves the registry or the user hides it, never on lost evidence.
 - `platform.ts` and `ui/server.ts` are composition roots. The UI server may consume diagnostics to
   manage explicitly initiated support sessions and media retention to clear account-bound images after
   successful account replacement, and the `ui/` dashboard projection may consume
@@ -210,8 +213,8 @@ Every one of these has already produced a false conclusion, so each is checked r
 - **`package.json` must not be committed with the `file:` dependency.** The contract suite passes on a linked
   checkout: the packed-entry-point contract skips while the specifier is `file:`, because a packed tarball
   cannot resolve a working copy, and continuous integration sets `CI`, which refuses that exemption.
-  Publication refuses the specifier too, because `prepublishOnly` builds and qualifies the release before it
-  verifies, and release qualification rejects a `file:` specifier and a symlinked install outright. So a local
+  Publication refuses the specifier too, because `prepublishOnly` qualifies the release after it verifies, and
+  release qualification rejects a `file:` specifier and a symlinked install outright. So a local
   run is green and a `file:` specifier that reaches a commit fails the
   gate instead of hiding in it. A failing local suite is a defect. What a linked checkout still
   cannot do is build against the published pin, so while the committed pin names an SDK older than the

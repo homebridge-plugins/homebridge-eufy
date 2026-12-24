@@ -27,25 +27,8 @@ export interface DeviceMemberEvidence {
   readonly labels?: Readonly<Record<string, string>>;
 }
 
-/** Product identity evidence retained without deriving capability meaning from presentation fields. */
-interface DeviceProductEvidence {
-  readonly model?: string;
-}
-
-/**
- * The models an adapter's evidence was established on, and the only ones it may attach to.
- *
- * A list rather than one model, because a wire confirmed on one product is confirmed for each product it was
- * pressed on and no others: what an adapter may serve grows one tested device at a time, and a family or a
- * prefix would claim the untested rest of it.
- */
-export interface DeviceProductRequirement {
-  readonly models: readonly string[];
-}
-
-/** One device's product and member evidence indexed from the same complete manifest. */
+/** One device's member evidence, indexed from its complete manifest. */
 export interface DeviceEvidenceIndex {
-  readonly product: DeviceProductEvidence;
   readonly members: ReadonlyMap<string, DeviceMemberEvidence>;
 }
 
@@ -104,20 +87,11 @@ function indexDeviceMemberEvidence(manifest: DeviceManifest): ReadonlyMap<string
   return evidence;
 }
 
-/** Indexes product identity and semantic members once from one complete SDK manifest. */
+/** Indexes the semantic members of one complete SDK manifest. */
 export function indexDeviceEvidence(manifest: DeviceManifest): DeviceEvidenceIndex {
   return {
-    product: { ...(manifest.model === undefined ? {} : { model: manifest.model }) },
     members: indexDeviceMemberEvidence(manifest),
   };
-}
-
-/** Matches one of an adapter's exact SDK product models, without consulting display or transport fields. */
-export function satisfiesProductRequirement(
-  evidence: DeviceProductEvidence,
-  requirement: DeviceProductRequirement | undefined,
-): boolean {
-  return requirement === undefined || (evidence.model !== undefined && requirement.models.includes(evidence.model));
 }
 
 /** Matches every required member plus at least one alternative when alternatives are declared. */

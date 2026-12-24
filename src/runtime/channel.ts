@@ -37,8 +37,8 @@ export const RUNTIME_CHANNEL_CONNECT_TIMEOUT_MS = 1_000;
 /** How long a client waits for one answer, after which the runtime is absent. */
 export const RUNTIME_CHANNEL_RESPONSE_TIMEOUT_MS = 5_000;
 
-/** How long a connection may say nothing before the server closes it. */
-export const RUNTIME_CHANNEL_IDLE_TIMEOUT_MS = 30_000;
+/** How long a connection may say nothing before the server closes it, past a pending write's own wait. */
+export const RUNTIME_CHANNEL_IDLE_TIMEOUT_MS = 40_000;
 
 /**
  * The largest unterminated frame either side accepts, matching the persisted tracker's own read cap.
@@ -152,10 +152,9 @@ export interface RuntimeChannelDeviceSettingWrite {
 /**
  * How long a client waits for a settings write, measured from the request.
  *
- * A write reaches the device over its station's session, which may first have to be connected, so it outlasts an
- * ordinary answer.
+ * It outlasts the SDK's own write answer bound (`WRITE_ANSWER`, 30 s), so the SDK's outcome arrives before this does.
  */
-export const RUNTIME_CHANNEL_WRITE_TIMEOUT_MS = 20_000;
+export const RUNTIME_CHANNEL_WRITE_TIMEOUT_MS = 35_000;
 
 /**
  * How long a client waits for a requested stand-down, measured from the request.
@@ -181,6 +180,7 @@ export interface RuntimeChannelAuthorization {
  * `updatedAt` is when the answering process stated the status, which for a live answer is when the reported
  * state was true. The complete device snapshot is not part of this contract. `conditions` is every diagnostic
  * condition active in the answering process, absent where it states none, and never an entry outside the catalog.
+ * `matter` is whether the answering bridge runs Matter, which decides whether a robot vacuum is represented at all.
  */
 export interface RuntimeChannelStatus {
   state: RuntimeState;
@@ -189,6 +189,7 @@ export interface RuntimeChannelStatus {
   complete: boolean;
   updatedAt: string;
   conditions?: ActiveCondition[];
+  matter?: boolean;
 }
 
 /**
@@ -361,6 +362,7 @@ export function answeredStatus(status: RuntimeChannelStatus): RuntimeChannelStat
     ...(status.conditions === undefined
       ? {}
       : { conditions: status.conditions.flatMap((condition) => knownCondition(condition) ?? []) }),
+    ...(status.matter === undefined ? {} : { matter: status.matter }),
   };
 }
 
@@ -526,7 +528,8 @@ export function isRuntimeChannelStatus(value: unknown): value is RuntimeChannelS
     typeof candidate.complete === 'boolean' &&
     typeof candidate.updatedAt === 'string' &&
     (candidate.generation === undefined || typeof candidate.generation === 'string') &&
-    (candidate.conditions === undefined || Array.isArray(candidate.conditions))
+    (candidate.conditions === undefined || Array.isArray(candidate.conditions)) &&
+    (candidate.matter === undefined || typeof candidate.matter === 'boolean')
   );
 }
 

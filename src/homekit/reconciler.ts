@@ -1,4 +1,4 @@
-import type { AnyDeviceEvent, ArmingMode, AvailabilityObservation, Device } from '@mega-yfue/eufy-sdk';
+import type { AnyDeviceEvent, ArmingMode, AvailabilityObservation, Device, DeviceManifest } from '@mega-yfue/eufy-sdk';
 import type { PlatformAccessory } from 'homebridge';
 
 import type { CompleteDeviceSnapshot } from '../device/snapshot.js';
@@ -18,9 +18,10 @@ import type {
   AdapterTrace,
   AttachedAdapter,
   HomeKitDefinitions,
-  LiveEncodeAttempt,
+  GuidedDevice,
 } from './adapter.js';
 import { admittedHomeKitAdapters } from './representation.js';
+import { admitsVacuum } from './vacuum.js';
 
 /** One complete canonical registry and snapshot published from the same discovery pass. */
 export interface HomeKitRegistryView {
@@ -38,6 +39,8 @@ export interface HomeKitRegistrySource {
   subscribeRegistry(listener: HomeKitRegistryListener): () => void;
   subscribeEvents(listener: (event: AnyDeviceEvent) => void): () => void;
   currentAvailability?(serial: string): AvailabilityObservation | undefined;
+  batteryPowered?(serial: string): boolean;
+  setHouseMode?(serial: string, mode: ArmingMode): Promise<void>;
 }
 
 /** Homebridge operations used to create and persist accessory containers. */
@@ -86,7 +89,7 @@ type HomeKitEntityPreferences = Readonly<
       audio?: boolean;
       securitySystem?: boolean;
       snapshotMode?: SnapshotMode;
-      armingModes?: Readonly<Partial<Record<'home' | 'away' | 'night' | 'off', ArmingMode>>>;
+      armingModes?: Readonly<Partial<Record<'home' | 'away' | 'night' | 'off', string>>>;
     }
   >
 >;
@@ -118,6 +121,8 @@ export class HomeKitReconciler {
   private unsubscribeRegistry?: () => void;
   private unsubscribeEvents?: () => void;
   private lastPublication?: string;
+  /** Conditions changed during one reconcile pass, published once at its end so N devices log one line. */
+  private pendingAdapterDiagnostics?: Map<string, AdapterDiagnostic>;
 
   constructor(
     private readonly source: HomeKitRegistrySource,
@@ -133,7 +138,7 @@ export class HomeKitReconciler {
     private readonly stationLiveSessions?: StationLiveSessionRegistry,
     private readonly hdLiveVideo = false,
     private readonly liveVideoSettings?: (serial: string) => LiveVideoSettings,
-    private readonly liveEncodeAttempt?: (serial: string) => LiveEncodeAttempt | undefined,
+    private readonly guidedDevice?: (serial: string) => GuidedDevice | undefined,
   ) {
     for (const accessory of cachedAccessories) {
       this.accessories.set(accessory.UUID, accessory);
@@ -184,7 +189,20 @@ export class HomeKitReconciler {
       throw new TypeError('HomeKit registry view does not match its complete snapshot');
     }
     this.snapshotMedia?.reconcile?.(manifests.keys());
+    this.pendingAdapterDiagnostics = new Map();
+    try {
+      this.reconcileDevices(view, manifests);
+    } finally {
+      const pending = this.pendingAdapterDiagnostics;
+      this.pendingAdapterDiagnostics = undefined;
+      for (const diagnostic of pending.values()) {
+        this.publishAdapterDiagnostic(diagnostic);
+      }
+    }
+    this.lastPublication = publication;
+  }
 
+  private reconcileDevices(view: HomeKitRegistryView, manifests: ReadonlyMap<string, DeviceManifest>): void {
     const nextRepresented = new Set<string>();
     for (const [serial, device] of view.registry) {
       const previousHandles = this.attachedAdapters.get(serial);
@@ -210,7 +228,8 @@ export class HomeKitReconciler {
         this.snapshotMedia?.discard?.(serial);
         this.detachHandles(previousHandles);
         this.attachedAdapters.delete(serial);
-        this.setRepresentationDiagnostic(serial, 'no-primary-purpose-member');
+        if (admitsVacuum(evidence.members)) this.clearRepresentationDiagnostic(serial);
+        else this.setRepresentationDiagnostic(serial, 'no-primary-purpose-member');
         continue;
       }
 
@@ -222,6 +241,7 @@ export class HomeKitReconciler {
         const handle = adapter.attach({
           device,
           evidence: evidence.members,
+          batteryPowered: () => this.source.batteryPowered?.(serial) === true,
           accessory,
           hap: this.store.hap,
           liveMedia: this.liveMedia,
@@ -231,13 +251,14 @@ export class HomeKitReconciler {
           ...(this.stationLiveSessions ? { stationLiveSessions: this.stationLiveSessions } : {}),
           ...(this.hdLiveVideo ? { hdLiveVideo: true } : {}),
           ...(this.liveVideoSettings ? { liveVideoSettings: this.liveVideoSettings(serial) } : {}),
-          ...(this.liveEncodeAttempt ? { liveEncodeAttempt: () => this.liveEncodeAttempt!(serial) } : {}),
+          ...(this.guidedDevice ? { guidedDevice: () => this.guidedDevice!(serial) } : {}),
           audioEnabled: this.entityPreferences[serial]?.audio !== false,
           securitySystemEnabled: this.entityPreferences[serial]?.securitySystem !== false,
           snapshotMode: this.entityPreferences[serial]?.snapshotMode ?? 'Refresh',
           ...(this.entityPreferences[serial]?.armingModes === undefined
             ? {}
             : { armingModes: this.entityPreferences[serial]!.armingModes }),
+          ...(this.source.setHouseMode ? { setHouseMode: (mode) => this.source.setHouseMode!(serial, mode) } : {}),
           availability: () => this.source.currentAvailability?.(serial),
           diagnose: (diagnostic) => this.setAdapterDiagnostic(serial, key, diagnostic),
           observed: (code) => this.clearAdapterDiagnostics(serial, code, key),
@@ -321,7 +342,6 @@ export class HomeKitReconciler {
       }
     }
     this.representedSerials = nextRepresented;
-    this.lastPublication = publication;
   }
 
   private observe(event: AnyDeviceEvent): void {
@@ -441,6 +461,10 @@ export class HomeKitReconciler {
   }
 
   private publishAdapterDiagnostic(changed: AdapterDiagnostic): void {
+    if (this.pendingAdapterDiagnostics) {
+      this.pendingAdapterDiagnostics.set(`${changed.code}:${changed.capability}:${changed.member}`, changed);
+      return;
+    }
     const remaining = [...this.adapterDiagnostics.values()]
       .map(({ diagnostic }) => diagnostic)
       .filter((diagnostic) => this.sameAdapterCondition(diagnostic, changed))

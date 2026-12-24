@@ -10,6 +10,7 @@ import {
   AdaptationStderr,
   commonArguments,
   type FfmpegLiveMedia,
+  keepX264OnNeon,
   stopProcess,
 } from './live-stream.js';
 
@@ -33,10 +34,11 @@ type LivePreviewSide = 'raw' | 'homekit';
 /**
  * How one run of a preview's HomeKit side ended, and what it was coded with: `picture` showed at least one
  * HomeKit picture, `stopped` was stopped or restarted before one, `unplayable` showed the camera but no HomeKit
- * picture, and `no-video` ended without even a camera picture.
+ * picture, `no-video` ended without even a camera picture, `unavailable` never started because the host has no
+ * FFmpeg or the camera no live source, and `busy` never started because the media budget was full.
  */
 interface LivePreviewResult extends LivePreviewAdaptation {
-  outcome: 'picture' | 'unplayable' | 'no-video' | 'stopped';
+  outcome: 'picture' | 'unplayable' | 'no-video' | 'stopped' | 'unavailable' | 'busy';
   selection: Pick<NegotiatedLiveVideo, 'profile' | 'level' | 'width' | 'height' | 'fps' | 'maxBitRate'>;
   encoder?: string;
   source?: LiveVideoFrame['codec'];
@@ -49,6 +51,15 @@ const IPHONE_ASKS: Record<LivePreviewAdaptation['ask'], NegotiatedLiveVideo> = {
   wifi: { ...IPHONE, width: 1280, height: 720, maxBitRate: 299 },
   cellular: { ...IPHONE, width: 640, height: 360, maxBitRate: 132 },
 };
+
+/** A preview run's outcome with the selection its iPhone ask codes for and the settings it was tried with. */
+export function livePreviewResult(
+  adaptation: LivePreviewAdaptation,
+  outcome: LivePreviewResult['outcome'],
+): LivePreviewResult {
+  const { profile, level, width, height, fps, maxBitRate } = IPHONE_ASKS[adaptation.ask];
+  return { outcome, selection: { profile, level, width, height, fps, maxBitRate }, ...adaptation };
+}
 
 /** One run of a preview's HomeKit side: its encoder and decoder, what it coded with, and the pictures it showed. */
 interface HomeKitRun {
@@ -79,7 +90,7 @@ interface HomeKitRun {
  * started. A codec change, a source or camera side failure, the time limit and `stop` end the whole preview, and
  * `onEnd` is called exactly once, saying whether the last run was unplayable. `diagnostics` receives each
  * process's `started` and `output` notices as a live session's do, under the `preview-raw`, `preview-encode` and
- * `preview-decode` roles.
+ * `preview-decode` roles, and a camera-side decode lost before its first picture as `exited-before-output`.
  */
 export function startLivePreview(
   executable: string,
@@ -107,11 +118,11 @@ export function startLivePreview(
     homekit = undefined;
     clearTimeout(run?.pictureless);
     run?.processes.forEach(stopProcess);
-    const { profile, level, width, height, fps, maxBitRate } = IPHONE_ASKS[adaptation.ask];
     last = {
-      outcome: run?.pictures ? 'picture' : stopped ? 'stopped' : rawPictures ? 'unplayable' : 'no-video',
-      selection: { profile, level, width, height, fps, maxBitRate },
-      ...adaptation,
+      ...livePreviewResult(
+        adaptation,
+        run?.pictures ? 'picture' : stopped ? 'stopped' : rawPictures ? 'unplayable' : 'no-video',
+      ),
       ...(run ? { encoder: run.coding.encoder } : {}),
       ...(codec ? { source: codec } : {}),
       ...(run?.coding.kbps === undefined ? {} : { kbps: run.coding.kbps }),
@@ -145,12 +156,15 @@ export function startLivePreview(
     const process = spawn(executable, args, { stdio: ['pipe', 'pipe', 'pipe'] });
     const stderr = new AdaptationStderr();
     const lost = (): void => {
-      if (process === raw) end();
-      else if (homekit?.processes.includes(process)) fail();
+      if (process === raw) {
+        if (!ended && !rawPictures) diagnostics?.report({ role, event: 'exited-before-output' });
+        end();
+      } else if (homekit?.processes.includes(process)) fail();
     };
     process.stderr!.on('data', (chunk: Buffer) => stderr.observe(chunk));
     process.once('error', lost);
     process.once('exit', (code, signal) => {
+      keepX264OnNeon(signal);
       report(role, 'output', stderr, code, signal);
       lost();
     });

@@ -2,8 +2,8 @@
 
 <!-- The suffix names the mode: logo-dark.svg is the white glyph for dark backgrounds. -->
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/homebridge-plugins/homebridge-eufy/beta-5.0.0/homebridge-ui/public/assets/logo-dark.svg">
-  <img src="https://raw.githubusercontent.com/homebridge-plugins/homebridge-eufy/beta-5.0.0/homebridge-ui/public/assets/logo.svg" alt="Homebridge Eufy" height="96">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/homebridge-plugins/homebridge-eufy/master/homebridge-ui/public/assets/logo-dark.svg">
+  <img src="https://raw.githubusercontent.com/homebridge-plugins/homebridge-eufy/master/homebridge-ui/public/assets/logo.svg" alt="Homebridge Eufy" height="96">
 </picture>
 
 **Bring verified eufy device capabilities into Apple Home through Homebridge.**
@@ -16,16 +16,6 @@
 </div>
 
 ---
-
-> [!IMPORTANT]
-> **V5 replaces V4.** Every capability area is implemented, covered by the contract suite, and exercised
-> against a real device fleet. 4.x is frozen at 4.7.2 and stays installable as
-> `@homebridge-plugins/homebridge-eufy-security@4.7.2`, with no further fixes.
->
-> **V5 does not adopt V4 HomeKit accessories.** It registers its own, so expect to remove the V4
-> accessories and reassign rooms, names, and automations once. A V4 configuration block is not loaded
-> either. A device the SDK recognizes is not automatically represented in HomeKit: representation requires
-> an explicit adapter for a primary-purpose member.
 
 ## What it is
 

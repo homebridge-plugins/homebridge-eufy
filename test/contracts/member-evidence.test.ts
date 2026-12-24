@@ -1,11 +1,7 @@
 import type { CapabilityDescriptor, DeviceManifest } from '@mega-yfue/eufy-sdk';
 import { describe, expect, it } from 'vitest';
 
-import {
-  indexDeviceEvidence,
-  satisfiesMemberRequirements,
-  satisfiesProductRequirement,
-} from '../../src/device/member-evidence.js';
+import { indexDeviceEvidence, satisfiesMemberRequirements } from '../../src/device/member-evidence.js';
 import { cameraEnablementReader, observesCameraEnablement } from '../../src/device/member-trust.js';
 
 function manifest(details: CapabilityDescriptor[]): DeviceManifest {
@@ -129,23 +125,6 @@ describe('device member evidence', () => {
         { id: 'doorbell.doorbellPress.event', kind: 'event' },
       ]),
     ).toBe(false);
-  });
-
-  it('indexes exact product evidence without inferring from display model or codec', () => {
-    const candidate = manifest([contactDetail()]);
-    candidate.model = 'T8531';
-    candidate.modelName = 'Synthetic unrelated display model';
-    candidate.codec = 'lock';
-
-    expect(satisfiesProductRequirement(indexDeviceEvidence(candidate).product, { models: ['T8531'] })).toBe(true);
-    expect(
-      satisfiesProductRequirement(indexDeviceEvidence(candidate).product, { models: ['T85D0', 'T8531'] }),
-      'a requirement lists the models it was established on, and any of them admits',
-    ).toBe(true);
-    expect(satisfiesProductRequirement(indexDeviceEvidence(candidate).product, { models: ['T85D0'] })).toBe(false);
-    delete candidate.model;
-    candidate.modelName = 'T8531';
-    expect(satisfiesProductRequirement(indexDeviceEvidence(candidate).product, { models: ['T8531'] })).toBe(false);
   });
 });
 

@@ -8,7 +8,12 @@ import {
   type AttachedAdapter,
   type HomeKitAdapter,
 } from '../adapter.js';
-import { OPERATION_DEADLINE_MS, observationReader, PersistentMemberWrites } from '../device-control.js';
+import {
+  ANSWER_DEADLINE_MS,
+  OPERATION_DEADLINE_MS,
+  observationReader,
+  PersistentMemberWrites,
+} from '../device-control.js';
 
 export const SMART_LIGHT_ADAPTER_KEY = 'smart-light.lightbulb';
 
@@ -100,7 +105,12 @@ interface ColorBatch {
   requests: ColorRequest[];
 }
 
-/** Coalesces HomeKit's split color characteristics into one RGB publication and retains its acknowledgement. */
+/**
+ * Coalesces HomeKit's split color characteristics into one RGB publication and retains its acknowledgement.
+ *
+ * A request is answered as accepted by {@link ANSWER_DEADLINE_MS} at the latest; a failure after that
+ * re-presents the acknowledged color.
+ */
 class AcknowledgedColorWrites {
   private pending?: ColorBatch;
   private active?: ColorBatch;
@@ -131,7 +141,10 @@ class AcknowledgedColorWrites {
         resolve,
         reject,
       };
-      request.deadline = setTimeout(() => this.timeout(request), OPERATION_DEADLINE_MS);
+      request.deadline = setTimeout(() => {
+        resolve();
+        request.deadline = setTimeout(() => this.timeout(request), OPERATION_DEADLINE_MS - ANSWER_DEADLINE_MS);
+      }, ANSWER_DEADLINE_MS);
       this.pending ??= { requests: [] };
       this.pending[component] = value;
       this.pending.requests.push(request);
@@ -212,6 +225,7 @@ class AcknowledgedColorWrites {
       this.settle(request, 'reject', error);
     }
     this.diagnose(true, 'operation-failure');
+    this.represent();
     this.active = undefined;
     this.schedule();
   }
@@ -222,11 +236,19 @@ class AcknowledgedColorWrites {
     }
     this.settle(request, 'reject', this.communicationFailure());
     this.diagnose(true, 'timeout');
+    this.represent();
     if (this.pending) {
       this.pending.requests = this.pending.requests.filter(({ settled }) => !settled);
       if (this.pending.requests.length === 0) {
         this.pending = undefined;
       }
+    }
+  }
+
+  /** Re-presents the last acknowledged color, which a write that failed after HomeKit was answered left behind. */
+  private represent(): void {
+    if (this.acknowledged) {
+      this.acknowledge(this.acknowledged);
     }
   }
 
@@ -484,7 +506,7 @@ function attachSmartLight(context: AdapterAttachmentContext): AttachedAdapter | 
     new PersistentMemberWrites(
       hap,
       issue,
-      (condition, active, reason) => {
+      (condition, active, reason, detail) => {
         const code =
           condition === 'reconciliation' ? 'smart-light-reconciliation-expired' : 'smart-light-operation-failed';
         if (condition === 'operation') {
@@ -495,7 +517,7 @@ function attachSmartLight(context: AdapterAttachmentContext): AttachedAdapter | 
             state[blocked] = false;
           }
         }
-        context.diagnose({ code, capability: 'smart_light', member, active, reason });
+        context.diagnose({ code, capability: 'smart_light', member, active, reason, ...detail });
         if (!active) {
           context.observed(code);
         }

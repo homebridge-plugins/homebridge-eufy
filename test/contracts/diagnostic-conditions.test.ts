@@ -16,7 +16,6 @@ import {
   GuidedDiagnostics,
   reportAdaptationNotice,
   reportHomeKitEvent,
-  unconfirmedWriteCondition,
   reportRuntimeNotice,
 } from '../../src/diagnostics.js';
 
@@ -52,44 +51,6 @@ describe('diagnostic conditions', () => {
     );
   });
 
-  it('names an unconfirmed write only for a member this plugin actually writes', () => {
-    expect(unconfirmedWriteCondition('enabled')).toEqual({
-      code: 'camera-control-operation-failed',
-      capability: 'camera',
-      member: 'enabled',
-      active: true,
-      reason: 'not-confirmed',
-    });
-    expect(unconfirmedWriteCondition('statusLed')?.member).toBe('statusLed');
-    expect(unconfirmedWriteCondition('nightVision')?.member).toBe('nightVision');
-    expect(
-      unconfirmedWriteCondition('watermark'),
-      'a property this plugin never writes belongs to another consumer of the same account',
-    ).toBeUndefined();
-    expect(unconfirmedWriteCondition('constructor')).toBeUndefined();
-  });
-
-  it('reports an unconfirmed write against the accessory it names, under its own reason', () => {
-    const warn = vi.fn();
-    const debug = vi.fn();
-    const conditions = new DiagnosticConditions({ debug, error: vi.fn(), info: vi.fn(), warn });
-
-    conditions.reportHomeKit(unconfirmedWriteCondition('enabled')!, ['T8170T10230000000']);
-
-    expect(warn, 'a write the camera ignored has to reach the console, not only the record').toHaveBeenCalledOnce();
-    const record = JSON.parse(debug.mock.calls[0]![0]);
-    expect(record).toMatchObject({
-      scope: 'diagnostic-condition',
-      code: 'camera-control-operation-failed',
-      capability: 'camera',
-      member: 'enabled',
-      active: true,
-      reason: 'not-confirmed',
-      affectedAccessoryCount: 1,
-    });
-    expect(JSON.stringify(record), 'the serial is never emitted').not.toContain('T8170T10230000000');
-  });
-
   /**
    * A condition names the cameras it is about, in the owner's own log.
    *
@@ -105,7 +66,16 @@ describe('diagnostic conditions', () => {
       serial === 'T8170T10230000000' ? 'Jardin' : undefined,
     );
 
-    conditions.reportHomeKit(unconfirmedWriteCondition('enabled')!, ['T8170T10230000000']);
+    conditions.reportHomeKit(
+      {
+        code: 'camera-control-operation-failed',
+        capability: 'camera',
+        member: 'enabled',
+        active: true,
+        reason: 'operation-failure',
+      },
+      ['T8170T10230000000'],
+    );
 
     const line = String(warn.mock.calls[0]![0]);
     const record = JSON.parse(debug.mock.calls[0]![0]);
@@ -120,7 +90,16 @@ describe('diagnostic conditions', () => {
     const warn = vi.fn();
     const conditions = new DiagnosticConditions({ debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn });
 
-    conditions.reportHomeKit(unconfirmedWriteCondition('enabled')!, ['T8170T10230000000']);
+    conditions.reportHomeKit(
+      {
+        code: 'camera-control-operation-failed',
+        capability: 'camera',
+        member: 'enabled',
+        active: true,
+        reason: 'operation-failure',
+      },
+      ['T8170T10230000000'],
+    );
 
     const line = String(warn.mock.calls[0]![0]);
     expect(line).toContain('1 accessory');
@@ -385,26 +364,6 @@ describe('diagnostic conditions', () => {
     expect(JSON.stringify(records)).not.toContain('synthetic-property');
   });
 
-  it('names a refused RTC sign by its HTTP status and cloud code, apart from a generic WebRTC failure', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-rtc-sign-'));
-    await new GuidedDiagnostics(root).authorize('live-media', 'now');
-    const logger = createDiagnosticLogger({ debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() }, root);
-
-    try {
-      createSdkLogger(logger)!.warn(
-        '[rtc-call] RTC sign for T8223P0000000000 refused: HTTP 401 code 26052 synthetic-close-error',
-      );
-      await logger.flush?.();
-
-      const written = readFileSync(join(root, 'logs', 'homebridge-eufy.jsonl'), 'utf8');
-      expect(JSON.parse(written)).toMatchObject({ event: 'rtc-sign-refused', httpStatus: 401, code: 26052 });
-      expect(written).not.toContain('T8223P0000000000');
-      expect(written).not.toContain('synthetic-close-error');
-    } finally {
-      rmSync(root, { force: true, recursive: true });
-    }
-  });
-
   /** A push that decoded into no event is the code a device sends that the library does not map yet. */
   it('records a received push by its event type, device knowledge and decoded count', () => {
     const debug = vi.fn();
@@ -433,9 +392,8 @@ describe('diagnostic conditions', () => {
 
     sdk.debug('[live] start trace', {
       phase: 'media-command',
-      topology: 'own',
-      action: 'start',
-      level2: true,
+      cmd: 1350,
+      key: 'ecc',
       signCode: 8,
       keyframe: false,
       serial: 'T8000P0000000000',
@@ -446,24 +404,13 @@ describe('diagnostic conditions', () => {
       subsystem: 'p2p',
       event: 'live-start-trace',
       phase: 'media-command',
-      topology: 'own',
-      action: 'start',
-      level2: true,
-      level: 'debug',
-    });
-
-    sdk.debug('[live] start trace', { phase: 'media-command-ack', action: 'start', serial: 'T8000P0000000000' });
-    expect(JSON.parse(debug.mock.calls[1]![0])).toEqual({
-      scope: 'sdk',
-      subsystem: 'p2p',
-      event: 'live-start-trace',
-      phase: 'media-command-ack',
-      action: 'start',
+      cmd: 1350,
+      key: 'ecc',
       level: 'debug',
     });
 
     sdk.debug('[live] start trace', { phase: 'datagram-gap', dataType: 1, payload: 'must-not-survive' });
-    expect(JSON.parse(debug.mock.calls[2]![0])).toEqual({
+    expect(JSON.parse(debug.mock.calls[1]![0])).toEqual({
       scope: 'sdk',
       subsystem: 'p2p',
       event: 'live-start-trace',
@@ -471,13 +418,6 @@ describe('diagnostic conditions', () => {
       dataType: 1,
       level: 'debug',
     });
-
-    sdk.debug('[live] start trace', { phase: 'media-command-retry', action: 'start' });
-    sdk.debug('[live] start trace', { phase: 'media-command-unacknowledged', action: 'start' });
-    expect(debug.mock.calls.slice(3).map(([message]) => JSON.parse(message).phase)).toEqual([
-      'media-command-retry',
-      'media-command-unacknowledged',
-    ]);
   });
 
   /**
@@ -493,10 +433,7 @@ describe('diagnostic conditions', () => {
     const debug = vi.fn();
     const sdk = createSdkLogger({ debug, error: vi.fn(), info: vi.fn(), warn: vi.fn() })!;
     const traces = {
-      'media-command': { topology: 'own', action: 'start', level2: false },
-      'media-command-ack': { action: 'start' },
-      'media-command-retry': { action: 'start' },
-      'media-command-unacknowledged': { action: 'start' },
+      'media-command': { cmd: 1350, key: 'rsa' },
       'first-video-command': { signCode: 8, accepted: true },
       'first-video-unit': { keyframe: true },
       'first-keyframe': {},
@@ -504,23 +441,17 @@ describe('diagnostic conditions', () => {
       'video-decode-empty': { signCode: 3 },
       'datagram-gap': { dataType: 1 },
       'sequence-restart': { dataType: 1 },
-      'level2-wait': { waitMs: 7599 },
       'level2-ready': { cipherId: 209 },
-      'level2-set-payload-only': { cipherId: 196 },
       'session-connect-wait': { waitMs: 5000 },
       'session-connected': { waitedMs: 320 },
       'session-unreachable': { waitedMs: 25000 },
-      'level2-unavailable': { reason: 'grace-elapsed', waitedMs: 8000 },
-      'cipher-fallback': { cipherId: 209, answeredCipherId: 196 },
-      'level2-negotiating': { cipherId: 209 },
+      'level2-unavailable': { reason: 'derivation-failed', cipherId: 209 },
+      'level2-negotiating': { cipherId: 209, version: 1 },
       'lookup-channels': { local: true, cloud: false, cloudMissing: 'dsk-key' },
       'station-resolved': { topology: 'attached', channel: 2, stationAdmin: 'self', stationModel: 'T8030' },
       'station-channel-unresolved': { issue: 'shared' },
-      warming: { retryMs: 2000, deadlineMs: 20000 },
-      'media-command-unsent': { reason: 'level2-key' },
-      'path-stale': { silentMs: 15000 },
-      'channel-silent': { silentMs: 6000, outcome: 'reasserted' },
-      'start-failed': { reason: 'source-error', stage: 'awaiting-first-frame', attempts: 3, errorName: 'TypeError' },
+      warming: { deadlineMs: 25000 },
+      'start-failed': { reason: 'source-error', stage: 'awaiting-first-frame', errorName: 'TypeError' },
     } satisfies { [P in LiveTrace['phase']]: Omit<Extract<LiveTrace, { phase: P }>, 'phase'> };
 
     const phases = Object.keys(traces);
@@ -542,6 +473,14 @@ describe('diagnostic conditions', () => {
       'a base this SDK reaches differently reads like a base switched off unless its model is retained',
     ).toBe('T8030');
 
+    const negotiating = debug.mock.calls
+      .map(([message]) => JSON.parse(message))
+      .find((record) => record.phase === 'level2-negotiating');
+    expect(
+      negotiating?.version,
+      'a derivation that fails reads the same on either key branch unless the gateway info version is retained',
+    ).toBe(1);
+
     const lookup = debug.mock.calls
       .map(([message]) => JSON.parse(message))
       .find((record) => record.phase === 'lookup-channels');
@@ -550,7 +489,7 @@ describe('diagnostic conditions', () => {
     const failed = debug.mock.calls
       .map(([message]) => JSON.parse(message))
       .find((record) => record.phase === 'start-failed');
-    expect(failed).toMatchObject({ reason: 'source-error', stage: 'awaiting-first-frame', attempts: 3 });
+    expect(failed).toMatchObject({ reason: 'source-error', stage: 'awaiting-first-frame' });
     expect(failed, 'an upstream error class name is not retained').not.toHaveProperty('errorName');
   });
 
@@ -563,18 +502,17 @@ describe('diagnostic conditions', () => {
     const debug = vi.fn();
     const sdk = createSdkLogger({ debug, error: vi.fn(), info: vi.fn(), warn: vi.fn() })!;
 
-    sdk.debug(LIVE_TRACE_MESSAGE, { phase: 'level2-wait', waitMs: 7599 });
-    sdk.debug(LIVE_TRACE_MESSAGE, { phase: 'warming', retryMs: 2000, deadlineMs: 20000 });
+    sdk.debug(LIVE_TRACE_MESSAGE, { phase: 'session-connect-wait', waitMs: 7599 });
+    sdk.debug(LIVE_TRACE_MESSAGE, { phase: 'warming', deadlineMs: 25000 });
     sdk.debug(LIVE_TRACE_MESSAGE, { phase: 'level2-ready', cipherId: 209 });
-    sdk.debug(LIVE_TRACE_MESSAGE, { phase: 'level2-wait', waitMs: 999_999 });
+    sdk.debug(LIVE_TRACE_MESSAGE, { phase: 'session-connect-wait', waitMs: 999_999 });
 
     const records = debug.mock.calls.map(([message]) => JSON.parse(message as string));
-    expect(records.map((r) => [r.event, r.waitMs ?? r.retryMs, r.cipherId])).toEqual([
+    expect(records.map((r) => [r.event, r.waitMs ?? r.deadlineMs, r.cipherId])).toEqual([
       ['live-start-trace', 7599, undefined],
-      ['live-start-trace', 2000, undefined],
+      ['live-start-trace', 25000, undefined],
       ['live-start-trace', undefined, 209],
     ]);
-    expect(records[1]!.deadlineMs).toBe(20000);
   });
 
   it('persists an SDK live startup trace only during authorized live diagnostics', async () => {
@@ -1072,13 +1010,6 @@ describe('diagnostic conditions', () => {
       [
         'camera-live-session-failed',
         { capability: 'camera', member: 'live' },
-        'station-key-unavailable',
-        'warn',
-        'log.action.reportStationKey',
-      ],
-      [
-        'camera-live-session-failed',
-        { capability: 'camera', member: 'live' },
         'no-controller-rtcp',
         'warn',
         'log.action.checkControllerNetwork',
@@ -1117,6 +1048,33 @@ describe('diagnostic conditions', () => {
       ]);
       expect(info.mock.calls[0]![0]).toContain('No action is needed');
       expect(warn).toHaveBeenCalledTimes(cases.length - 1);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  /** A control that failed says why in the record, by a closed name and the device's own integer, never a message. */
+  it('retains the typed failure of a control and drops one outside the closed set', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-failure-'));
+    const logger = createDiagnosticLogger({ debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() }, root);
+    const conditions = new DiagnosticConditions(logger);
+    const base = { code: 'arming-operation-failed', capability: 'arming', member: 'mode', active: true };
+    try {
+      conditions.reportHomeKit({ ...base, reason: 'operation-failure', failure: 'device-refused', resultCode: -104 }, [
+        'T8000P0000000000',
+      ]);
+      conditions.reportHomeKit({ ...base, reason: 'timeout', failure: 'T8000P0000000000 refused', resultCode: 1.5 }, [
+        'T8000P0000000000',
+      ]);
+      await logger.flush?.();
+      const records = readFileSync(join(root, 'logs', 'homebridge-eufy.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(records[0]).toMatchObject({ failure: 'device-refused', resultCode: -104 });
+      expect(records[1]).not.toHaveProperty('failure');
+      expect(records[1]).not.toHaveProperty('resultCode');
+      expect(JSON.stringify(records)).not.toContain('T8000P0000000000');
     } finally {
       rmSync(root, { force: true, recursive: true });
     }
@@ -1827,6 +1785,41 @@ describe('diagnostic conditions', () => {
       rmSync(root, { force: true, recursive: true });
     }
   }, 30_000);
+
+  /** Each process that logs into a running reproduction first names its build, so a restart onto another version divides the records. */
+  it('opens each process share of a reproduction with one build-loaded record', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-build-loaded-'));
+    const diagnostics = new GuidedDiagnostics(root);
+    await diagnostics.authorize('other', 'now');
+    await diagnostics.startReproduction();
+    const event = JSON.stringify({ scope: 'sdk', level: 'warn', subsystem: 'p2p', event: 'connection-retrying' });
+
+    try {
+      for (const logger of [0, 1].map(() =>
+        createDiagnosticLogger({ error: vi.fn(), info: vi.fn(), warn: vi.fn() }, root),
+      )) {
+        logger.debug?.(event);
+        logger.debug?.(event);
+        await logger.flush?.();
+      }
+
+      const events = readFileSync(join(root, 'logs', 'homebridge-eufy.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(events.map(({ event }) => event)).toEqual([
+        'build-loaded',
+        'connection-retrying',
+        'connection-retrying',
+        'build-loaded',
+        'connection-retrying',
+        'connection-retrying',
+      ]);
+      expect(events[0]).toMatchObject({ scope: 'sdk', plugin: expect.any(String), sdk: expect.any(String) });
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
 
   it('reconstructs file records from allowlisted fields and excludes FFmpeg', async () => {
     const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-diagnostics-'));

@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { appendFile, chmod, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
+import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gunzip as gunzipCallback, gzip as gzipCallback } from 'node:zlib';
@@ -24,41 +25,8 @@ interface HomeKitCondition {
   member?: string;
   active: boolean;
   reason: string;
-}
-
-/** One write the device acknowledged and never applied, as the SDK reports it. */
-export interface UnconfirmedWrite {
-  serial: string;
-  /** The SDK property the write targeted, which is its vocabulary and not this plugin's. */
-  property: string;
-}
-
-/**
- * The SDK properties whose unconfirmed write this plugin can name, and what it calls them.
- *
- * A write is acknowledged when the transport carried it, and the SDK reports separately where the device
- * never applied it. Only a member this plugin actually writes is translated: anything else is a property
- * some other consumer of the same account asked for, and claiming it would report a condition against an
- * accessory this plugin never touched.
- */
-const UNCONFIRMED_WRITE_MEMBERS: Readonly<Record<string, { capability: string; member: string }>> = {
-  enabled: { capability: 'camera', member: 'enabled' },
-  statusLed: { capability: 'camera', member: 'statusLed' },
-  nightVision: { capability: 'camera', member: 'nightVision' },
-};
-
-/**
- * The condition an unconfirmed write is reported under, or nothing where this plugin did not write it.
- *
- * It shares the code a failed control operation already uses, because the user's situation is the same one —
- * a control that did not take — and differs only in how it was learnt: no error was raised, the device simply
- * never reported the value. The reason names that distinction so a support case can tell the two apart.
- */
-export function unconfirmedWriteCondition(property: string): HomeKitCondition | undefined {
-  const named = Object.hasOwn(UNCONFIRMED_WRITE_MEMBERS, property) ? UNCONFIRMED_WRITE_MEMBERS[property] : undefined;
-  return named === undefined
-    ? undefined
-    : { code: 'camera-control-operation-failed', ...named, active: true, reason: 'not-confirmed' };
+  failure?: string;
+  resultCode?: number;
 }
 
 /**
@@ -68,7 +36,7 @@ export function unconfirmedWriteCondition(property: string): HomeKitCondition | 
  * which is what names one camera of a household in a record that names no device.
  */
 type HomeKitEventTrace = { adapter: string; serial?: string } & (
-  | { event: string; observation: string; announcedBy?: string }
+  | { event: string; observation: string; announcedBy?: string; device?: number }
   | {
       event: 'live-video-selected';
       operation: (typeof HOMEKIT_LIVE_VIDEO_OPERATIONS)[number];
@@ -80,8 +48,8 @@ type HomeKitEventTrace = { adapter: string; serial?: string } & (
       mtu: number;
       maxBitRate: number;
       addressVersion: (typeof HOMEKIT_LIVE_ADDRESS_VERSIONS)[number];
-      camera?: number;
-      variant?: number;
+      device?: number;
+      local?: boolean;
     }
   | {
       event: 'live-session-failed';
@@ -101,6 +69,7 @@ type HomeKitEventTrace = { adapter: string; serial?: string } & (
       event: 'live-session-released';
       release: string;
       reports?: number;
+      receiving?: number;
       sinceLastReportMs?: number;
       stage?: 'sdk-source-acquisition';
     }
@@ -205,7 +174,6 @@ const SDK_ERROR_TYPES = [
   'Error',
   'RangeError',
   'SessionExpiredError',
-  'StationKeyUnavailableError',
   'StationUnreachableError',
   'TypeError',
 ] as const;
@@ -339,7 +307,6 @@ const SDK_EVENT_KEYS = new Set([
   'protocol-unhandled',
   'push-received',
   'realtime-readiness',
-  'rtc-sign-refused',
   'session-connecting',
   'session-idle',
   'session-resumed',
@@ -398,10 +365,33 @@ const DIAGNOSTICS_UI_EVENTS = [
   'authentication-commit-failed',
   'authentication-timed-out',
   'authentication-closed',
-  'live-picture-seen',
-  'live-picture-not-seen',
+  'update-skipped',
   'live-preview-seen',
   'live-preview-not-seen',
+  'eufy-picture-seen',
+  'eufy-picture-not-seen',
+  'repair-restart',
+  'repair-access',
+  'repair-camera',
+  'repair-hd-live-video',
+  'repair-ignore-home-bit-rate',
+  'repair-small-video-packets',
+  'repair-live-video-passthrough',
+  'repair-hardware-video-encoder',
+  'repair-better',
+  'repair-not-better',
+  'repair-exhausted',
+  'home-silent',
+  'home-picture-good',
+  'home-picture-blurry',
+  'home-picture-blocks',
+  'home-picture-stutter',
+  'home-picture-slow',
+  'home-picture-none',
+  'home-picture-away',
+  'cellular-picture-seen',
+  'cellular-picture-not-seen',
+  'motion-not-seen',
 ] as const;
 
 export type DiagnosticsUiEvent = (typeof DIAGNOSTICS_UI_EVENTS)[number];
@@ -434,6 +424,7 @@ interface SupportArchiveManifest {
 interface SupportArchiveReview {
   reviewId: string;
   manifest: SupportArchiveManifest;
+  gap?: 'diagnosticsNoLiveView';
 }
 
 interface EncryptedSupportArchive {
@@ -564,16 +555,19 @@ const DIAGNOSTICS_PROFILES: Readonly<Record<DiagnosticsProfile, readonly Diagnos
   other: ['plugin-log', 'sdk-log', 'homekit-log', 'ffmpeg-log'],
 };
 
+/** The profiles whose capture of named devices is a guide, the live picture repair and the motion test. */
+const GUIDED_PROFILES = new Set<DiagnosticsProfile>(['live-media', 'control-state']);
+
 /**
- * The evidence a session collects: its profile's, and the UI log too for a live-media capture that named cameras,
- * whose guided encoder attempts record the reporter's picture answers.
+ * The evidence a session collects: its profile's, and the UI log too for a guided capture that named devices, whose
+ * steps record the reporter's answers.
  */
 function selectedEvidence(session: {
   profile: DiagnosticsProfile;
   affectedDevices?: AffectedDevices;
 }): readonly DiagnosticEvidence[] {
   const evidence = DIAGNOSTICS_PROFILES[session.profile];
-  return session.profile === 'live-media' &&
+  return GUIDED_PROFILES.has(session.profile) &&
     Array.isArray(session.affectedDevices) &&
     session.affectedDevices.length > 0
     ? [...evidence, 'ui-log']
@@ -621,12 +615,8 @@ interface GuidedDiagnosticsStatus {
   partialExportAvailable: boolean;
   affectedDevices?: AffectedDevices;
   issueUrl?: string;
-  /**
-   * The guided encoder attempts of a reproducing live-media capture that named cameras: how many each camera
-   * makes, every live start recorded so far in order, how many picture answers were given, and, in camera order,
-   * whether the reporter saw each camera's own video in the page before its attempts.
-   */
-  liveEncode?: { attempts: number; starts: readonly LiveEncodeStart[]; answers: number; previews: readonly boolean[] };
+  /** Where the guide of a reproducing capture that named a device stands. */
+  guided?: GuidedLive | GuidedMotion;
 }
 
 function diagnosticsSessionPath(storageRoot: string): string {
@@ -672,47 +662,190 @@ function activeDiagnosticsSession(storageRoot: string, now: number): PersistedDi
   return session && Date.parse(session.expiresAt) > now ? session : undefined;
 }
 
-/** How many live starts of each named camera a guided live-media capture codes with an encoder variant. */
-const LIVE_ENCODE_ATTEMPTS = 6;
-
 /**
- * Counts each live start of a camera that a reproducing live-media capture named, and returns where it falls: the
- * camera's position among the named ones, and the start's index while it is below {@link LIVE_ENCODE_ATTEMPTS}.
- * Counting restarts with each reproduction. Outside one, and for a camera it did not name, it counts nothing.
+ * Places a record of a device that a reproducing capture named: its position among the named ones. Outside a
+ * reproduction, and for a device it did not name, it places nothing.
  */
-export function liveEncodeAttempts(
+export function guidedDevices(
   storageRoot: string,
   now: () => number = Date.now,
-): (serial: string) => { camera: number; variant?: number } | undefined {
-  let reproduction: string | undefined;
-  const starts = new Map<string, number>();
+): (serial: string) => { device: number } | undefined {
   return (serial) => {
     const session = activeDiagnosticsSession(storageRoot, now());
     const named = session?.affectedDevices;
-    const camera = named === undefined || named === 'all' ? -1 : named.indexOf(serial);
-    if (
-      session?.profile !== 'live-media' ||
-      !session.reproductionStartedAt ||
-      session.reproductionEndedAt ||
-      camera < 0
-    ) {
-      return undefined;
-    }
-    if (reproduction !== `${session.supportCaseId}@${session.reproductionStartedAt}`) {
-      reproduction = `${session.supportCaseId}@${session.reproductionStartedAt}`;
-      starts.clear();
-    }
-    const started = starts.get(serial) ?? 0;
-    starts.set(serial, started + 1);
-    return { camera, ...(started < LIVE_ENCODE_ATTEMPTS ? { variant: started } : {}) };
+    const device = named === undefined || named === 'all' ? -1 : named.indexOf(serial);
+    return session?.reproductionStartedAt && !session.reproductionEndedAt && device >= 0 ? { device } : undefined;
   };
 }
 
-/** One live start a reproducing live-media capture recorded, as far as its own records have followed it. */
-interface LiveEncodeStart {
-  camera?: number;
-  variant?: number;
+/**
+ * One HomeKit live start of the named camera, as far as its own records have followed it: the picture size and
+ * rate HomeKit asked for, and how long the first adapted output took to leave, which is the wait a viewer had.
+ */
+interface GuidedLiveStart {
+  width?: number;
+  height?: number;
+  maxBitRate?: number;
+  firstMs?: number;
+  /** Whether HomeKit asked for the video at an address inside a subnet of this host. */
+  local?: boolean;
   state: 'started' | 'streaming' | 'ended';
+}
+
+/** A setting the guided repair may switch on for one try, by the UI event that records the try. */
+const REPAIR_SETTINGS = {
+  'repair-hd-live-video': 'hdLiveVideo',
+  'repair-ignore-home-bit-rate': 'ignoreHomeBitRate',
+  'repair-small-video-packets': 'smallVideoPackets',
+  'repair-live-video-passthrough': 'liveVideoPassthrough',
+  'repair-hardware-video-encoder': 'hardwareVideoEncoder',
+} as const;
+
+type RepairSetting = (typeof REPAIR_SETTINGS)[keyof typeof REPAIR_SETTINGS];
+
+/** The longest first output a mains camera takes; one slower than this is a camera waking from sleep. */
+const CAMERA_WAKE_MS = 5000;
+
+/** The most settings one guided repair tries before it hands over to the report. */
+const MAX_REPAIR_SETTINGS = 2;
+
+/**
+ * Where the guided repair of one camera stands, read from what the capture recorded and nothing else, so a page
+ * that was reloaded or left for another app resumes on the step the reporter really reached.
+ *
+ * `symptom` is the last picture the reporter chose, `tried` every setting switched on for a try in order,
+ * `applied` the one still on, `measure` the last HomeKit start of the camera, and `updateSkipped` whether the
+ * reporter went on without the newer plugin version offered.
+ */
+export interface GuidedLive {
+  step:
+    | 'preview'
+    | 'eufy'
+    | 'repair-restart'
+    | 'repair-access'
+    | 'camera-advice'
+    | 'eufy-support'
+    | 'home'
+    | 'home-silent'
+    | 'home-answer'
+    | 'repair-setting'
+    | 'repair-wait'
+    | 'repair-answer'
+    | 'cellular'
+    | 'cellular-answer'
+    | 'success'
+    | 'remote'
+    | 'kept'
+    | 'slow'
+    | 'report';
+  symptom?: string;
+  tried: RepairSetting[];
+  applied?: RepairSetting;
+  measure?: GuidedLiveStart;
+  updateSkipped?: true;
+}
+
+/** Folds a capture's UI events and HomeKit starts, in the order they happened, into the step its repair reached. */
+export function guidedLive(entries: readonly (DiagnosticsUiEvent | GuidedLiveStart)[]): GuidedLive {
+  const state: GuidedLive = { step: 'preview', tried: [] };
+  const repairs = new Set<string>();
+  for (const entry of entries) {
+    if (typeof entry !== 'string') {
+      state.measure = entry;
+      const answering = {
+        home: 'home-answer',
+        'home-silent': 'home-answer',
+        'repair-wait': 'repair-answer',
+        cellular: entry.local === false && state.symptom === 'away' ? 'remote' : 'cellular-answer',
+      } as const;
+      state.step = answering[state.step as keyof typeof answering] ?? state.step;
+      continue;
+    }
+    if (entry in REPAIR_SETTINGS) {
+      state.applied = REPAIR_SETTINGS[entry as keyof typeof REPAIR_SETTINGS];
+      state.tried.push(state.applied);
+      state.step = 'repair-wait';
+      continue;
+    }
+    if (entry.startsWith('home-picture-') && entry !== 'home-picture-good' && entry !== 'home-picture-none') {
+      state.symptom = entry.slice('home-picture-'.length);
+      state.step =
+        state.symptom === 'away'
+          ? 'cellular'
+          : state.symptom === 'slow' && (state.measure?.firstMs ?? 0) >= CAMERA_WAKE_MS
+            ? 'slow'
+            : 'repair-setting';
+      continue;
+    }
+    switch (entry) {
+      case 'update-skipped':
+        state.updateSkipped = true;
+        break;
+      case 'live-preview-seen':
+        state.step = 'home';
+        break;
+      case 'live-preview-not-seen':
+        state.step = 'eufy';
+        break;
+      case 'eufy-picture-seen':
+        state.step = !repairs.has('restart') ? 'repair-restart' : !repairs.has('access') ? 'repair-access' : 'report';
+        break;
+      case 'eufy-picture-not-seen':
+        state.step = repairs.has('camera') ? 'eufy-support' : 'camera-advice';
+        break;
+      case 'repair-restart':
+      case 'repair-access':
+      case 'repair-camera':
+        repairs.add(entry.slice('repair-'.length));
+        state.step = 'preview';
+        break;
+      case 'home-silent':
+        state.step = state.step === 'home-silent' ? 'report' : 'home-silent';
+        break;
+      case 'home-picture-good':
+        state.step = 'success';
+        break;
+      case 'home-picture-none':
+        state.step = state.measure?.firstMs === undefined ? 'report' : 'cellular';
+        break;
+      case 'repair-better':
+        state.step = 'kept';
+        break;
+      case 'repair-not-better':
+        state.applied = undefined;
+        state.step = state.tried.length >= MAX_REPAIR_SETTINGS ? 'report' : 'repair-setting';
+        break;
+      case 'repair-exhausted':
+        state.step = 'report';
+        break;
+      case 'cellular-picture-seen':
+        state.step = state.symptom === 'away' ? 'success' : 'report';
+        break;
+      case 'cellular-picture-not-seen':
+        state.step = state.symptom === 'away' && state.step === 'cellular' ? 'remote' : 'report';
+        break;
+    }
+  }
+  return state;
+}
+
+/** Where the motion test of one device stands: walk in front of it, then eufy notifications, then the report. */
+export interface GuidedMotion {
+  step: 'motion-walk' | 'motion-eufy' | 'motion-home' | 'report';
+}
+
+/**
+ * Folds a capture's UI events and the named device's HomeKit motion, in the order they happened, into the step its
+ * motion test reached. Motion that reached HomeKit leaves only the Home app's own notification setting to check, and
+ * a miss after it is the report.
+ */
+export function guidedMotion(entries: readonly (DiagnosticsUiEvent | GuidedLiveStart | 'motion')[]): GuidedMotion {
+  let step: GuidedMotion['step'] = 'motion-walk';
+  for (const entry of entries) {
+    if (entry === 'motion' && step !== 'report') step = 'motion-home';
+    else if (entry === 'motion-not-seen') step = step === 'motion-walk' ? 'motion-eufy' : 'report';
+  }
+  return { step };
 }
 
 /**
@@ -776,16 +909,28 @@ interface PersistedFfmpegEnvironment {
  * carries the support-case alias every other record about that accessory carries, so a failing session is
  * attributable to what the device actually is.
  *
- * `attached` is what decides what a media failure means, because a camera behind a HomeBase reaches its media
- * over that base and a standalone one does not. `services` is empty for a device nothing represents, and names
+ * `station` is what decides what a media failure means, because a camera behind a HomeBase reaches its media
+ * over that base and a standalone one does not; it is the base's own alias, so devices sharing a base read as
+ * such. The file states the plugin and SDK that wrote it, and when, because it is rewritten only on a complete discovery
+ * and an archive taken while discovery hangs would otherwise pass an older build's fleet off as the current one. `services` is empty for a device nothing represents, and names
  * what a partially represented one does become — which is the difference between unsupported and incomplete.
+ * `firmware` is the version the device reports, a HomeBase's included, because a protocol a station speaks
+ * depends on it.
  */
 interface PersistedFleetEntry {
   readonly accessory: string;
   readonly model?: string;
+  readonly firmware?: string;
   readonly represented: boolean;
-  readonly attached: boolean;
+  readonly station?: string;
   readonly services: readonly string[];
+}
+
+interface PersistedFleet {
+  readonly plugin: string;
+  readonly sdk: string;
+  readonly recordedAt: string;
+  readonly devices: readonly PersistedFleetEntry[];
 }
 
 function fleetPath(storageRoot: string): string {
@@ -800,28 +945,49 @@ function fleetPath(storageRoot: string): string {
  * cannot be reported as still present. A write that fails is dropped: an archive then declares no fleet, which
  * is honest, whereas failing over a diagnostic file would cost the user their cameras.
  */
-export function recordFleet(storageRoot: string, fleet: readonly PersistedFleetEntry[]): void {
+export function recordFleet(storageRoot: string, fleet: readonly PersistedFleetEntry[], now = Date.now()): void {
   try {
     const path = fleetPath(storageRoot);
     mkdirSync(dirname(path), { mode: 0o700, recursive: true });
-    writeFileSync(path, `${JSON.stringify({ version: 1, devices: fleet })}\n`, { mode: 0o600 });
+    writeFileSync(
+      path,
+      `${JSON.stringify({ version: 2, plugin: PLUGIN_VERSION, sdk: SDK_VERSION, recordedAt: new Date(now).toISOString(), devices: fleet })}\n`,
+      { mode: 0o600 },
+    );
   } catch {}
 }
 
 /** Reads the recorded fleet, keeping each entry whose own fields narrow and dropping each that does not. */
-function readFleet(storageRoot: string): PersistedFleetEntry[] | undefined {
+function readFleet(storageRoot: string): PersistedFleet | undefined {
   try {
     const candidate = JSON.parse(readFileSync(fleetPath(storageRoot), 'utf8')) as Record<string, unknown>;
-    if (candidate.version !== 1 || !Array.isArray(candidate.devices)) {
+    if (candidate.version !== 2 || !Array.isArray(candidate.devices)) {
+      return undefined;
+    }
+    const plugin =
+      typeof candidate.plugin === 'string' ? boundedText(candidate.plugin, MAX_HOST_VERSION_LENGTH) : undefined;
+    const sdk = typeof candidate.sdk === 'string' ? boundedText(candidate.sdk, MAX_HOST_VERSION_LENGTH) : undefined;
+    const recordedAt =
+      typeof candidate.recordedAt === 'string' && Number.isFinite(Date.parse(candidate.recordedAt))
+        ? new Date(candidate.recordedAt).toISOString()
+        : undefined;
+    if (plugin === undefined || sdk === undefined || recordedAt === undefined) {
       return undefined;
     }
     const devices = candidate.devices.flatMap((row: unknown) => {
       if (!isRecord(row)) return [];
       const accessory = opaqueAccessoryAlias(row.accessory);
-      if (accessory === undefined || typeof row.represented !== 'boolean' || typeof row.attached !== 'boolean') {
+      const station = row.station === undefined ? undefined : opaqueAccessoryAlias(row.station);
+      if (
+        accessory === undefined ||
+        typeof row.represented !== 'boolean' ||
+        (row.station !== undefined && station === undefined)
+      ) {
         return [];
       }
       const model = typeof row.model === 'string' ? boundedText(row.model, MAX_DEVICE_MODEL_LENGTH) : undefined;
+      const firmware =
+        typeof row.firmware === 'string' ? boundedText(row.firmware, MAX_DEVICE_MODEL_LENGTH) : undefined;
       const services = (Array.isArray(row.services) ? row.services : [])
         .filter((service): service is string => typeof service === 'string')
         .slice(0, MAX_FLEET_SERVICES)
@@ -833,13 +999,16 @@ function readFleet(storageRoot: string): PersistedFleetEntry[] | undefined {
         {
           accessory,
           ...(model === undefined ? {} : { model }),
+          ...(firmware === undefined ? {} : { firmware }),
           represented: row.represented,
-          attached: row.attached,
+          ...(station === undefined ? {} : { station }),
           services,
         } satisfies PersistedFleetEntry,
       ];
     });
-    return devices.length === 0 ? undefined : devices.slice(0, MAX_ACCESSORY_ALIASES);
+    return devices.length === 0
+      ? undefined
+      : { plugin, sdk, recordedAt, devices: devices.slice(0, MAX_ACCESSORY_ALIASES) };
   } catch {
     return undefined;
   }
@@ -852,6 +1021,98 @@ function hostEnvironmentPath(storageRoot: string): string {
 /** The longest host version string retained, which bounds a value this plugin does not choose. */
 const MAX_HOST_VERSION_LENGTH = 64;
 
+const INSTALL_KINDS = ['docker', 'podman', 'lxc', 'bare'] as const;
+const NETWORK_MODES = ['host', 'bridge'] as const;
+const VIRTUAL_VENDORS = ['QEMU', 'VMware', 'Microsoft', 'innotek', 'Xen', 'Parallels'] as const;
+const HOST_SETTINGS = [
+  'smallVideoPackets',
+  'liveVideoPassthrough',
+  'hardwareVideoEncoder',
+  'hdLiveVideo',
+  'ignoreHomeBitRate',
+] as const;
+const MAX_HOST_INTERFACES = 64;
+
+/** How the plugin is installed and the plugin-wide switches in effect: closed labels, booleans and a count. */
+interface HostInstall {
+  readonly install?: string;
+  readonly network?: string;
+  readonly virtual?: string;
+  readonly interfaces?: number;
+  readonly settings?: Readonly<Record<string, boolean>>;
+}
+
+/** What detection reads from the machine, so a specification can stand in another one. */
+interface HostProbe {
+  readonly read: (path: string) => string | undefined;
+  readonly interfaces: typeof networkInterfaces;
+}
+
+const RUNNING_HOST: HostProbe = {
+  read: (path) => {
+    try {
+      return readFileSync(path, 'utf8');
+    } catch {
+      return undefined;
+    }
+  },
+  interfaces: networkInterfaces,
+};
+
+/** Both the detection and the persisted record pass through here, so only these names and shapes are kept. */
+function narrowHostInstall(candidate: Record<string, unknown>): HostInstall {
+  const install = allowlistedLabel(candidate.install, INSTALL_KINDS);
+  const network = allowlistedLabel(candidate.network, NETWORK_MODES);
+  const virtual = allowlistedLabel(candidate.virtual, VIRTUAL_VENDORS);
+  const interfaces = boundedInteger(candidate.interfaces, MAX_HOST_INTERFACES);
+  const recorded = candidate.settings;
+  const settings = isRecord(recorded)
+    ? Object.fromEntries(
+        HOST_SETTINGS.flatMap((key) => (typeof recorded[key] === 'boolean' ? [[key, recorded[key]]] : [])),
+      )
+    : {};
+  return {
+    ...(install === undefined ? {} : { install }),
+    ...(network === undefined ? {} : { network }),
+    ...(virtual === undefined ? {} : { virtual }),
+    ...(interfaces === undefined ? {} : { interfaces }),
+    ...(Object.keys(settings).length === 0 ? {} : { settings }),
+  };
+}
+
+/**
+ * The install kind, the container's network mode, the hypervisor, the count of interfaces and the switches.
+ *
+ * Docker's own bridges and pairs are not counted. A container whose remaining addresses all sit in Docker's
+ * 172.16/12 is read as bridged, which is a heuristic: a bridge network given another range reads as `host`.
+ */
+export function describeHostInstall(config: object, probe: HostProbe = RUNNING_HOST): HostInstall {
+  const install =
+    probe.read('/.dockerenv') !== undefined
+      ? 'docker'
+      : probe.read('/run/.containerenv') !== undefined
+        ? 'podman'
+        : probe.read('/run/systemd/container')?.startsWith('lxc')
+          ? 'lxc'
+          : 'bare';
+  const vendor = probe.read('/sys/class/dmi/id/sys_vendor');
+  const facts = { install, virtual: VIRTUAL_VENDORS.find((name) => vendor?.startsWith(name)), settings: config };
+  try {
+    const addressed = Object.entries(probe.interfaces())
+      .filter(([name]) => !/^(docker|veth|br-)/.test(name))
+      .map(([, rows]) => (rows ?? []).filter((row) => !row.internal && row.family === 'IPv4'))
+      .filter((rows) => rows.length > 0);
+    const outsideDocker = addressed.flat().some(({ address }) => !/^172\.(1[6-9]|2\d|3[01])\./.test(address));
+    return narrowHostInstall({
+      ...facts,
+      interfaces: addressed.length,
+      ...(install === 'bare' ? {} : { network: outsideDocker ? 'host' : 'bridge' }),
+    });
+  } catch {
+    return narrowHostInstall(facts);
+  }
+}
+
 /**
  * What the running host is, as only the process that has Homebridge's API can state it.
  *
@@ -859,7 +1120,7 @@ const MAX_HOST_VERSION_LENGTH = 64;
  * loads it and then fails in ways indistinguishable from a media fault. It is the host's own public version,
  * so it carries no device or account material.
  */
-interface PersistedHostEnvironment {
+interface PersistedHostEnvironment extends HostInstall {
   readonly homebridge?: string;
   readonly ffmpeg?: PersistedFfmpegEnvironment;
 }
@@ -898,10 +1159,12 @@ function readHostEnvironment(storageRoot: string): PersistedHostEnvironment | un
     const homebridge =
       typeof candidate.homebridge === 'string' ? boundedText(candidate.homebridge, MAX_HOST_VERSION_LENGTH) : undefined;
     const ffmpeg = readFfmpegIdentity(candidate.ffmpeg);
-    if (homebridge === undefined && ffmpeg === undefined) {
+    const installed = narrowHostInstall(candidate);
+    if (homebridge === undefined && ffmpeg === undefined && Object.keys(installed).length === 0) {
       return undefined;
     }
     return {
+      ...installed,
       ...(homebridge === undefined ? {} : { homebridge }),
       ...(ffmpeg === undefined ? {} : { ffmpeg }),
     };
@@ -998,6 +1261,14 @@ function missingEvidenceClasses(
   collected: readonly SupportArchiveEvidence[],
 ): DiagnosticEvidence[] {
   return selected.filter((evidence) => !collected.some((candidate) => candidate.evidence === evidence));
+}
+
+/** What a live media window lacks to be diagnosed from, as the dashboard message that says so. */
+function liveWindowGap(collected: readonly SupportArchiveEvidence[]): SupportArchiveReview['gap'] {
+  const selected = collected.some(
+    (row) => row.evidence === 'homekit-log' && row.content.includes('"event":"live-video-selected"'),
+  );
+  return selected ? undefined : 'diagnosticsNoLiveView';
 }
 
 /** The scopes whose records are only kept while a support profile that declares them is authorized. */
@@ -1221,7 +1492,8 @@ export class GuidedDiagnostics {
     };
     const reviewId = randomUUID();
     this.pendingSupportArchive = { reviewId, manifest, evidence: collected };
-    return { reviewId, manifest };
+    const gap = session.profile === 'live-media' ? liveWindowGap(collected) : undefined;
+    return { reviewId, manifest, ...(gap ? { gap } : {}) };
   }
 
   /**
@@ -1297,6 +1569,7 @@ export class GuidedDiagnostics {
 
   private async collectSupportEvidence(session: PersistedDiagnosticsSession): Promise<SupportArchiveEvidence[]> {
     const host = readHostEnvironment(this.storageRoot);
+    const { homebridge, ffmpeg, ...installed } = host ?? {};
     const fleet = readFleet(this.storageRoot);
     const evidence: SupportArchiveEvidence[] = [
       ...(session.affectedDevices === undefined
@@ -1325,7 +1598,7 @@ export class GuidedDiagnostics {
               evidence: 'fleet' as const,
               privacyClass: 'operational' as const,
               contentType: 'application/json' as const,
-              content: `${JSON.stringify({ version: 1, devices: fleet })}\n`,
+              content: `${JSON.stringify({ version: 2, ...fleet })}\n`,
               /**
                * What each device is and becomes, against the alias every other record about it carries. A model
                * and an admission outcome are product facts rather than device identity; the alias is what makes
@@ -1333,6 +1606,9 @@ export class GuidedDiagnostics {
                */
               fields: [
                 { field: 'version', privacyClass: 'operational' as const },
+                { field: 'plugin', privacyClass: 'operational' as const },
+                { field: 'sdk', privacyClass: 'operational' as const },
+                { field: 'recordedAt', privacyClass: 'operational' as const },
                 { field: 'devices', privacyClass: 'pseudonymous' as const },
               ],
             },
@@ -1341,7 +1617,7 @@ export class GuidedDiagnostics {
         evidence: 'environment',
         privacyClass: 'operational',
         contentType: 'application/json',
-        content: `${JSON.stringify({ version: 3, plugin: PLUGIN_VERSION, sdk: SDK_VERSION, node: process.version, ...(host?.homebridge ? { homebridge: host.homebridge } : {}), platform: process.platform, arch: process.arch, ...(host?.ffmpeg ? { ffmpeg: host.ffmpeg } : {}) })}\n`,
+        content: `${JSON.stringify({ version: 4, plugin: PLUGIN_VERSION, sdk: SDK_VERSION, node: process.version, ...(homebridge ? { homebridge } : {}), platform: process.platform, arch: process.arch, ...(ffmpeg ? { ffmpeg } : {}), ...installed })}\n`,
         /**
          * The record is operational and one field is classified above it: a resolved FFmpeg path is an
          * environment fact, but it can carry the home directory of the account Homebridge runs as, so it is
@@ -1355,8 +1631,9 @@ export class GuidedDiagnostics {
             field,
             privacyClass: 'operational' as const,
           })),
-          ...(host?.homebridge ? [{ field: 'homebridge', privacyClass: 'operational' as const }] : []),
-          ...(host?.ffmpeg ? [{ field: 'ffmpeg', privacyClass: 'diagnostic' as const }] : []),
+          ...(homebridge ? [{ field: 'homebridge', privacyClass: 'operational' as const }] : []),
+          ...(ffmpeg ? [{ field: 'ffmpeg', privacyClass: 'diagnostic' as const }] : []),
+          ...Object.keys(installed).map((field) => ({ field, privacyClass: 'operational' as const })),
         ],
       },
     ];
@@ -1607,31 +1884,34 @@ export class GuidedDiagnostics {
       partialExportAvailable: exportable,
       ...(session.affectedDevices === undefined ? {} : { affectedDevices: session.affectedDevices }),
       issueUrl: bugReportUrl(session, missingEvidence, readHostEnvironment(this.storageRoot)),
-      ...(status === 'reproducing' && session.profile === 'live-media' && Array.isArray(session.affectedDevices)
-        ? { liveEncode: await this.liveEncode(session) }
+      ...(status === 'reproducing' &&
+      GUIDED_PROFILES.has(session.profile) &&
+      session.reproductionMode === 'now' &&
+      Array.isArray(session.affectedDevices)
+        ? { guided: await this.guided(session) }
         : {}),
     };
   }
 
-  /** What {@link liveEncodeAttempts} was followed through so far, for one reproduction of one capture. */
-  private liveEncodeScan?: {
+  /** The named device's HomeKit starts and motion followed so far, with when each happened, for one reproduction. */
+  private guidedScan?: {
     reproduction: string;
     offset: number;
-    starts: LiveEncodeStart[];
-    byAccessory: Map<unknown, LiveEncodeStart>;
+    starts: { at: number; start: GuidedLiveStart | 'motion' }[];
+    byAccessory: Map<unknown, { at: number; start: GuidedLiveStart }>;
   };
 
   /**
-   * Follows the live starts a reproducing live-media capture recorded, reading only what the current plugin log
-   * gained since the last read. The starts are kept across a rotation; a process that restarts after one follows
-   * only what the new file holds.
+   * Where the guide of a reproducing capture stands: its UI events and the named device's HomeKit starts and
+   * motion, merged in time. The starts are read from what the current plugin log gained since the last
+   * read, and kept across a rotation; a process that restarts after one follows only what the new file holds.
    */
-  private async liveEncode(session: PersistedDiagnosticsSession): Promise<GuidedDiagnosticsStatus['liveEncode']> {
+  private async guided(session: PersistedDiagnosticsSession): Promise<GuidedLive | GuidedMotion> {
     const reproduction = `${session.supportCaseId}@${session.reproductionStartedAt}`;
-    if (this.liveEncodeScan?.reproduction !== reproduction) {
-      this.liveEncodeScan = { reproduction, offset: 0, starts: [], byAccessory: new Map() };
+    if (this.guidedScan?.reproduction !== reproduction) {
+      this.guidedScan = { reproduction, offset: 0, starts: [], byAccessory: new Map() };
     }
-    const scan = this.liveEncodeScan;
+    const scan = this.guidedScan;
     const startedAt = Date.parse(session.reproductionStartedAt!);
     try {
       const file = await open(join(this.storageRoot, LOG_DIRECTORY, LOG_FILE), 'r');
@@ -1649,20 +1929,35 @@ export class GuidedDiagnostics {
           } catch {
             continue;
           }
-          if (record.adapter !== 'camera.streaming' || !(Date.parse(String(record.timestamp)) >= startedAt)) continue;
+          const at = Date.parse(String(record.timestamp));
+          if (!(at >= startedAt)) continue;
+          if (record.event === 'motion-detection' && typeof record.device === 'number') {
+            scan.starts.push({ at, start: 'motion' });
+          }
+          if (record.adapter !== 'camera.streaming') continue;
           const known = scan.byAccessory.get(record.accessory);
-          if (record.event === 'live-video-selected' && record.operation === 'start') {
-            const start: LiveEncodeStart = {
-              ...(typeof record.camera === 'number' ? { camera: record.camera } : {}),
-              ...(typeof record.variant === 'number' ? { variant: record.variant } : {}),
-              state: 'started',
+          if (
+            record.event === 'live-video-selected' &&
+            record.operation === 'start' &&
+            typeof record.device === 'number'
+          ) {
+            const followed = {
+              at,
+              start: {
+                ...(typeof record.width === 'number' ? { width: record.width } : {}),
+                ...(typeof record.height === 'number' ? { height: record.height } : {}),
+                ...(typeof record.maxBitRate === 'number' ? { maxBitRate: record.maxBitRate } : {}),
+                ...(typeof record.local === 'boolean' ? { local: record.local } : {}),
+                state: 'started' as const,
+              },
             };
-            scan.starts.push(start);
-            scan.byAccessory.set(record.accessory, start);
-          } else if (record.event === 'live-session-streaming' && known?.state === 'started') {
-            known.state = 'streaming';
+            scan.starts.push(followed);
+            scan.byAccessory.set(record.accessory, followed);
+          } else if (record.event === 'live-session-streaming' && known?.start.state === 'started') {
+            known.start.state = 'streaming';
+            known.start.firstMs = Math.max(0, at - known.at);
           } else if (record.event === 'live-session-released' && known) {
-            known.state = 'ended';
+            known.start.state = 'ended';
           }
         }
       } finally {
@@ -1671,10 +1966,21 @@ export class GuidedDiagnostics {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
-    const events = (await this.readUiEvents(session)).match(/"event":"live-(?:picture|preview)-[a-z-]+"/g) ?? [];
-    const answers = events.filter((event) => event.includes('picture')).length;
-    const previews = events.filter((event) => event.includes('preview')).map((event) => !event.includes('not-seen'));
-    return { attempts: LIVE_ENCODE_ATTEMPTS, starts: scan.starts, answers, previews };
+    const events = (await this.readUiEvents(session))
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { timestamp: string; event: DiagnosticsUiEvent })
+      .map(({ timestamp, event }) => ({
+        at: Date.parse(timestamp),
+        entry: event as DiagnosticsUiEvent | GuidedLiveStart | 'motion',
+      }));
+    const timeline = [...events, ...scan.starts.map(({ at, start }) => ({ at, entry: start }))].sort(
+      (a, b) => a.at - b.at,
+    );
+    const entries = timeline.map(({ entry }) => entry);
+    return session.profile === 'live-media'
+      ? guidedLive(entries.filter((entry) => entry !== 'motion'))
+      : guidedMotion(entries);
   }
 
   /**
@@ -1855,6 +2161,9 @@ class JsonLineLog {
 /**
  * Routes human messages to Homebridge and structured events to the plugin JSONL log.
  * File writes preserve accepted order; records beyond the bounded pending queue are counted and reported.
+ * The first record this process writes into a running reproduction is preceded by one `build-loaded` record of
+ * the same scope naming the plugin and SDK versions, so the records of a capture that spans an update or a
+ * rollback divide at it, and a class with no evidence of its own stays missing.
  */
 export function createDiagnosticLogger(
   target: PlatformLogger,
@@ -1869,6 +2178,7 @@ export function createDiagnosticLogger(
     }
   };
   const file = storageRoot ? new JsonLineLog(storageRoot, reportFileFailure, now) : undefined;
+  let loadedFor: string | undefined;
   const debug = file
     ? (message: string): void => {
         const event = sanitizeStructuredEvent(message);
@@ -1877,6 +2187,16 @@ export function createDiagnosticLogger(
         const verbose = VERBOSE_SCOPES.has(String(event.scope));
         if (verbose && (!session || !selectedEvidence(session).includes(evidenceClassOf(event)))) {
           return;
+        }
+        if (session?.reproductionStartedAt && !session.reproductionEndedAt && session.supportCaseId !== loadedFor) {
+          loadedFor = session.supportCaseId;
+          file.write({
+            scope: event.scope,
+            level: 'info',
+            event: 'build-loaded',
+            plugin: PLUGIN_VERSION,
+            sdk: SDK_VERSION,
+          });
         }
         file.write(event);
       }
@@ -1894,7 +2214,6 @@ export function createDiagnosticLogger(
 /** The class an SDK message belongs to, or nothing when its text matches none of them. */
 function classifySdkEvent(message: string): string | undefined {
   const normalized = message.toLowerCase();
-  if (normalized.includes('rtc sign for') && normalized.includes('refused')) return 'rtc-sign-refused';
   if (normalized.includes('restored persisted session')) return 'session-restored';
   if (normalized.includes('retrying') || normalized.includes('reconnecting')) return 'connection-retrying';
   if (normalized.includes('close') || normalized.includes('disconnect')) return 'connection-closed';
@@ -1978,17 +2297,7 @@ function allowlistedLabel(value: unknown, allowed: readonly string[]): string | 
 const MAX_STARTUP_WINDOW_MS = 60_000;
 
 /** Why a level-2 wait ended without a key, which is the whole of what such an ending states. */
-const LEVEL2_UNAVAILABLE_REASONS = [
-  'no-cipher-key',
-  'derivation-failed',
-  'not-negotiating',
-  'session-closed',
-  'grace-elapsed',
-] as const;
-
-/** The three phases whose only field is the action they report, which the union fixes at `start`. */
-const retainedStart = (candidate: Record<string, unknown>): Record<string, unknown> | undefined =>
-  candidate.action === 'start' ? { action: 'start' } : undefined;
+const LEVEL2_UNAVAILABLE_REASONS = ['no-cipher-key', 'derivation-failed'] as const;
 
 /** A phase whose only field is one bounded integer, retained under the name the SDK declares for it. */
 const retainedInteger =
@@ -2014,13 +2323,10 @@ const retainedInteger =
  */
 const LIVE_TRACE_PHASES = {
   'media-command': (c) => {
-    const topology = allowlistedLabel(c.topology, ['attached', 'own']);
-    const action = allowlistedLabel(c.action, ['keepalive', 'start']);
-    return topology && action && typeof c.level2 === 'boolean' ? { topology, action, level2: c.level2 } : undefined;
+    const cmd = boundedInteger(c.cmd, 0xffff);
+    const key = allowlistedLabel(c.key, ['ecc', 'rsa']);
+    return cmd !== undefined && key ? { cmd, key } : undefined;
   },
-  'media-command-ack': retainedStart,
-  'media-command-retry': retainedStart,
-  'media-command-unacknowledged': retainedStart,
   'first-video-command': (c) => {
     const signCode = boundedInteger(c.signCode, 255);
     return signCode !== undefined && typeof c.accepted === 'boolean' ? { signCode, accepted: c.accepted } : undefined;
@@ -2034,39 +2340,30 @@ const LIVE_TRACE_PHASES = {
   'video-decode-empty': retainedInteger('signCode', 255),
   'datagram-gap': retainedInteger('dataType', 3),
   'sequence-restart': retainedInteger('dataType', 3),
-  'level2-wait': retainedInteger('waitMs', MAX_STARTUP_WINDOW_MS),
   'level2-ready': retainedInteger('cipherId', 65535),
-  'level2-set-payload-only': retainedInteger('cipherId', 65535),
   'session-connect-wait': retainedInteger('waitMs', MAX_STARTUP_WINDOW_MS),
   'session-connected': retainedInteger('waitedMs', MAX_STARTUP_WINDOW_MS),
   'session-unreachable': retainedInteger('waitedMs', MAX_STARTUP_WINDOW_MS),
-  /**
-   * Why a level-2 wait ended without a key, and what it had to name.
-   *
-   * The reason is the record: a wait that ran out states how long it waited, and one answered without waiting
-   * states nothing more, because the negotiation is one-shot per connection. Only a reason reached under a
-   * negotiation has a cipher to name, so both durations are optional and each is retained where it is stated.
-   */
+  'rtc-call': (c) => {
+    const step = allowlistedLabel(c.step, ['placed', 'answered', 'relay']);
+    return step ? { step } : undefined;
+  },
+  /** Why a gateway info's key step ended without a key, and the cipher where the station named one. */
   'level2-unavailable': (c) => {
     const reason = allowlistedLabel(c.reason, LEVEL2_UNAVAILABLE_REASONS);
     if (!reason) {
       return undefined;
     }
     const cipherId = boundedInteger(c.cipherId, 65535);
-    const waitedMs = boundedInteger(c.waitedMs, MAX_STARTUP_WINDOW_MS);
-    return {
-      reason,
-      ...(cipherId === undefined ? {} : { cipherId }),
-      ...(waitedMs === undefined ? {} : { waitedMs }),
-    };
+    return { reason, ...(cipherId === undefined ? {} : { cipherId }) };
   },
-  /** The cipher a station asked for, beside the one whose material answered it. */
-  'cipher-fallback': (c) => {
+
+  /** The cipher a negotiation began under, and the gateway info's header version that picked its key branch. */
+  'level2-negotiating': (c) => {
     const cipherId = boundedInteger(c.cipherId, 65535);
-    const answeredCipherId = boundedInteger(c.answeredCipherId, 65535);
-    return cipherId === undefined || answeredCipherId === undefined ? undefined : { cipherId, answeredCipherId };
+    const version = boundedInteger(c.version, 255);
+    return cipherId === undefined ? undefined : { cipherId, ...(version === undefined ? {} : { version }) };
   },
-  'level2-negotiating': retainedInteger('cipherId', 65535),
   /**
    * What a call resolved a station as, which decides what its failure means.
    *
@@ -2104,42 +2401,13 @@ const LIVE_TRACE_PHASES = {
     const issue = allowlistedLabel(c.issue, ['missing', 'shared']);
     return issue ? { issue } : undefined;
   },
-  /**
-   * How long a connection's path has answered nothing, which is the station stating the path is gone.
-   *
-   * A duration, so it is retained as a bounded tally. Its bound is the warm-up window a start is given: a
-   * silence longer than that belongs to a session nothing is waiting on.
-   */
-  'path-stale': retainedInteger('silentMs', MAX_STARTUP_WINDOW_MS),
-  /**
-   * How long a camera's own channel delivered nothing, and whether the station was asked to serve it again.
-   *
-   * Both halves are the record: a station re-tasked to a sibling is repaired by the re-assert, and a pull
-   * nothing is attached to declines it so the station is left with the camera someone is watching. A picture
-   * that stopped advancing while no such record exists stopped for a reason the station's attention does not
-   * reach.
-   */
-  'channel-silent': (c) => {
-    const silentMs = boundedInteger(c.silentMs, MAX_STARTUP_WINDOW_MS);
-    const outcome = allowlistedLabel(c.outcome, ['declined', 'reasserted']);
-    return silentMs !== undefined && outcome ? { silentMs, outcome } : undefined;
-  },
-  'media-command-unsent': (c) => {
-    const reason = allowlistedLabel(c.reason, ['level2-key', 'address']);
-    return reason ? { reason } : undefined;
-  },
   /** `errorName` is an upstream class name, so it stays out of the archive; reason and stage say enough. */
   'start-failed': (c) => {
     const reason = allowlistedLabel(c.reason, ['warm-timeout', 'source-error', 'source-ended']);
     const stage = allowlistedLabel(c.stage, ['awaiting-first-frame', 'audio-only', 'awaiting-keyframe']);
-    const attempts = boundedInteger(c.attempts, 1000);
-    return reason && stage && attempts !== undefined ? { reason, stage, attempts } : undefined;
+    return reason && stage ? { reason, stage } : undefined;
   },
-  warming: (c) => {
-    const retryMs = boundedInteger(c.retryMs, MAX_STARTUP_WINDOW_MS);
-    const deadlineMs = boundedInteger(c.deadlineMs, MAX_STARTUP_WINDOW_MS);
-    return retryMs === undefined || deadlineMs === undefined ? undefined : { retryMs, deadlineMs };
-  },
+  warming: retainedInteger('deadlineMs', MAX_STARTUP_WINDOW_MS),
 } satisfies Record<LiveTrace['phase'], (candidate: Record<string, unknown>) => Record<string, unknown> | undefined>;
 
 /**
@@ -2153,13 +2421,6 @@ function sanitizeSdkPush(value: Record<string, unknown>): Record<string, unknown
   return eventType === undefined || !device || events === undefined
     ? undefined
     : { scope: 'sdk', level: 'debug', subsystem: 'push', event: 'push-received', eventType, device, events };
-}
-
-/** A refused RTC sign's HTTP status and cloud code: a shard 401 apart from any other refusal. */
-function sanitizeSignRefusal(value: Record<string, unknown>): Record<string, number> {
-  const httpStatus = boundedInteger(value.httpStatus, 599, 100);
-  const code = nonNegativeInteger(value.code);
-  return { ...(httpStatus === undefined ? {} : { httpStatus }), ...(code === undefined ? {} : { code }) };
 }
 
 function sanitizeSdkLiveStartTrace(candidate: unknown): Record<string, unknown> | undefined {
@@ -2290,12 +2551,10 @@ export function createSdkLogger(target: Partial<PlatformLogger> | undefined): Lo
       }
       return { type: typeof value };
     });
-    const sign = event === 'rtc-sign-refused' ? / HTTP (\d+) code (\d+)?/.exec(message) : null;
     return {
       scope: 'sdk',
       subsystem,
       event,
-      ...(sign ? sanitizeSignRefusal({ httpStatus: Number(sign[1]), code: Number(sign[2]) }) : {}),
       ...(details.length ? { details } : {}),
       ...(args.length > MAX_SDK_DETAILS ? { detailsTruncated: true } : {}),
     };
@@ -2368,6 +2627,16 @@ const MEMBERS = new Set([
   'test',
   'volume',
 ]);
+/** The names `operationFailure` in the HomeKit device control gives an SDK failure, which is all a record carries of one. */
+const OPERATION_FAILURES = new Set([
+  'channel-unresolved',
+  'cloud-refused',
+  'device-refused',
+  'device-unanswered',
+  'session-expired',
+  'station-unreachable',
+  'unclassified',
+]);
 const REASONS = new Set([
   'adaptation-exited-before-output',
   'adaptation-exited-while-streaming',
@@ -2397,9 +2666,9 @@ const REASONS = new Set([
   'no-output-within-backstop',
   'no-primary-purpose-member',
   'no-retained-image',
-  'not-confirmed',
   'no-video-within-backstop',
   'operation-failure',
+  'pair-separately',
   'primary-adapter-unavailable',
   'recovered',
   'rtcp-timeout',
@@ -2412,7 +2681,6 @@ const REASONS = new Set([
   'source-stopped',
   'source-unavailable',
   'source-warm-timeout',
-  'station-key-unavailable',
   'station-unreachable',
   'stored-download-failed',
   'stored-failed',
@@ -2432,6 +2700,8 @@ const MAX_ACCESSORY_ALIASES = 32;
 const HOMEKIT_EVENT_ROUTES: Readonly<Record<string, ReadonlySet<string>>> = {
   'battery.status': new Set(['battery-alert', 'battery-level']),
   'contact.sensor': new Set(['contact-state']),
+  'leak.sensor': new Set(['leak-state']),
+  'smoke.sensor': new Set(['smoke-state']),
   'doorbell.press': new Set(['doorbell-press']),
   'doorbell.package': new Set(['package-presence']),
   'lock.mechanism': new Set(['lock-state']),
@@ -2512,7 +2782,7 @@ const ADAPTATION_EVENTS = new Set([
   'output',
 ]);
 /** How a settings-page live preview ended. */
-const PREVIEW_OUTCOMES = ['picture', 'unplayable', 'no-video', 'stopped'] as const;
+const PREVIEW_OUTCOMES = ['picture', 'unplayable', 'no-video', 'stopped', 'unavailable', 'busy'] as const;
 /** The iPhone asks a live preview codes for, and the live video settings it may try. */
 const PREVIEW_ASKS = ['wifi', 'cellular'] as const;
 const PREVIEW_SETTINGS = [
@@ -2614,6 +2884,9 @@ const RUNTIME_NOTICES = {
   'stand-down-account-replaced': ['warn', 'log.notice.standDownAccountReplaced'],
   'camera-snapshot-cache-invalid': ['warn', 'log.snapshotCacheInvalid'],
   'discarded-v4-settings-unacknowledged': ['warn', 'log.discardedSettings'],
+  'owner-account': ['warn', 'log.notice.ownerAccount'],
+  'camera-asleep': ['info', 'log.notice.cameraAsleep'],
+  'discovery-incomplete': ['warn', 'log.notice.discoveryIncomplete'],
 } as const satisfies Record<string, NoticeRow>;
 
 type NoticeRow = readonly ['info' | 'warn' | 'error', string, string?];
@@ -2658,6 +2931,8 @@ const HOMEKIT_CONDITIONS = {
   'battery-temperature-alert': ['log.homekit.batteryTemperatureAlert', 'log.action.allowBatteryCooling'],
   'contact-capability-unavailable': ['log.homekit.contactCapabilityUnavailable', 'log.action.waitContact'],
   'invalid-contact-observation': ['log.homekit.invalidContactObservation', 'log.action.waitContactObservation'],
+  'invalid-leak-observation': ['log.homekit.invalidLeakObservation', 'log.action.waitLeakObservation'],
+  'invalid-smoke-observation': ['log.homekit.invalidSmokeObservation', 'log.action.waitSmokeObservation'],
   'siren-capability-unavailable': ['log.homekit.sirenCapabilityUnavailable', 'log.action.waitSiren'],
   'invalid-siren-active-observation': ['log.homekit.invalidSirenObservation', 'log.action.waitSirenObservation'],
   'smart-light-capability-unavailable': ['log.homekit.lightCapabilityUnavailable', 'log.action.waitLight'],
@@ -2666,6 +2941,7 @@ const HOMEKIT_CONDITIONS = {
   'smart-light-reconciliation-expired': ['log.homekit.lightReconciliationExpired', 'log.action.checkPhysicalLight'],
   'arming-capability-unavailable': ['log.homekit.armingCapabilityUnavailable', 'log.action.waitArming'],
   'unsupported-arming-mode': ['log.homekit.unsupportedArmingMode', 'log.action.mapArmingMode'],
+  'unsettable-arming-mode': ['log.homekit.unsettableArmingMode', 'log.action.reassignArmingMode'],
   'arming-operation-failed': ['log.homekit.armingOperationFailed', 'log.action.retryArming'],
   'arming-reconciliation-expired': ['log.homekit.armingReconciliationExpired', 'log.action.checkPhysicalArmingMode'],
   'lock-capability-unavailable': ['log.homekit.lockCapabilityUnavailable', 'log.action.waitLock'],
@@ -2698,6 +2974,7 @@ const HOMEKIT_CONDITIONS = {
   ],
   'camera-talkback-failed': ['log.homekit.cameraTalkbackFailed', 'log.action.retryTalkback'],
   'camera-talkback-capability-unavailable': ['log.homekit.cameraTalkbackUnavailable', 'log.action.waitTalkback'],
+  'vacuum-matter': ['log.homekit.vacuumMatter', 'log.action.enableMatter'],
 } as const;
 
 type HomeKitConditionCode = keyof typeof HOMEKIT_CONDITIONS;
@@ -2722,10 +2999,10 @@ const HOMEKIT_REASON_ACTIONS: Readonly<Record<string, string>> = {
   'camera-control-operation-failed:timeout': 'log.action.controlTimedOut',
   'camera-live-session-failed:station-unreachable': 'log.action.checkStation',
   'camera-live-session-failed:source-warm-timeout': 'log.action.retryLiveViewNoPicture',
-  'camera-live-session-failed:station-key-unavailable': 'log.action.reportStationKey',
   'camera-live-session-failed:no-controller-rtcp': 'log.action.checkControllerNetwork',
   'camera-snapshot-unavailable:live-station-unreachable': 'log.action.checkStation',
   'camera-talkback-failed:no-controller-audio': 'log.action.checkTalkbackMicrophone',
+  'vacuum-matter:pair-separately': 'log.action.pairVacuum',
 };
 
 /**
@@ -2767,8 +3044,11 @@ export function knownCondition(value: unknown): ActiveCondition | undefined {
   return { code, summaryKey: summary, actionKey: action, ...(named.length === 0 ? {} : { serials: named }) };
 }
 
-/** HomeKit conditions that state a gap nothing in the user's setup closes, so an active one is not a warning. */
-const INFORMATIONAL_HOMEKIT_CONDITIONS = new Set<HomeKitConditionCode>(['recognized-device-not-represented']);
+/** HomeKit conditions, or `code:reason`, that state a gap nothing in the user's setup closes, so an active one is not a warning. */
+const INFORMATIONAL_HOMEKIT_CONDITIONS = new Set([
+  'recognized-device-not-represented',
+  'vacuum-matter:pair-separately',
+]);
 
 /** The level and action one HomeKit condition is written with, decided once for the console and the record. */
 function homeKitConditionPresentation(
@@ -2777,7 +3057,12 @@ function homeKitConditionPresentation(
   reason: string,
 ): { level: 'info' | 'warn'; actionKey: string } {
   return {
-    level: active && !INFORMATIONAL_HOMEKIT_CONDITIONS.has(code) ? 'warn' : 'info',
+    level:
+      active &&
+      !INFORMATIONAL_HOMEKIT_CONDITIONS.has(code) &&
+      !INFORMATIONAL_HOMEKIT_CONDITIONS.has(`${code}:${reason}`)
+        ? 'warn'
+        : 'info',
     actionKey: HOMEKIT_REASON_ACTIONS[`${code}:${reason}`] ?? HOMEKIT_CONDITIONS[code][1],
   };
 }
@@ -2832,7 +3117,6 @@ function sanitizeStructuredEvent(message: string): Record<string, unknown> | und
       level,
       subsystem: value.subsystem,
       event: value.event,
-      ...(value.event === 'rtc-sign-refused' ? sanitizeSignRefusal(value) : {}),
       ...(details.length ? { details } : {}),
       ...(value.detailsTruncated === true ? { detailsTruncated: true } : {}),
     };
@@ -2916,6 +3200,8 @@ function sanitizeStructuredEvent(message: string): Record<string, unknown> | und
         ? { capability: value.capability }
         : {}),
       ...(typeof value.member === 'string' && MEMBERS.has(value.member) ? { member: value.member } : {}),
+      ...(typeof value.failure === 'string' && OPERATION_FAILURES.has(value.failure) ? { failure: value.failure } : {}),
+      ...(Number.isInteger(value.resultCode) ? { resultCode: value.resultCode } : {}),
       ...(affectedAccessoryCount === undefined ? {} : { affectedAccessoryCount }),
       ...(accessoryAliases.length ? { accessoryAliases } : {}),
       ...(value.aliasesTruncated === true ? { aliasesTruncated: true } : {}),
@@ -2937,18 +3223,22 @@ function runtimeNoticeRecord(code: RuntimeNoticeCode, durationMs: number | undef
   };
 }
 
-/** Emits one fixed-shape operational notice selected by its allowlisted code. */
+/**
+ * Emits one fixed-shape operational notice selected by its allowlisted code.
+ *
+ * `device` names a device on the console line only; the record never carries it.
+ */
 export function reportRuntimeNotice(
-  target: Pick<PlatformLogger, 'error' | 'warn'> & Partial<Pick<PlatformLogger, 'debug' | 'info'>>,
+  target: Partial<PlatformLogger>,
   code: RuntimeNoticeCode,
-  fields: { durationMs?: number; finishBy?: string } = {},
+  fields: { durationMs?: number; finishBy?: string; device?: string } = {},
 ): void {
   const record = runtimeNoticeRecord(
     code,
     fields.durationMs === undefined ? undefined : Math.max(0, Math.trunc(fields.durationMs)),
   );
   target[record.level]?.(
-    `[${code}] ${localize(target, record.messageKey, { durationMs: record.durationMs ?? 0, finishBy: fields.finishBy ?? '' })}`,
+    `[${code}] ${localize(target, record.messageKey, { durationMs: record.durationMs ?? 0, finishBy: fields.finishBy ?? '', device: fields.device ?? '' })}`,
   );
   target.debug?.(JSON.stringify(record));
 }
@@ -3070,12 +3360,14 @@ function sanitizeHomeKitEvent(value: Record<string, unknown>): Record<string, un
     return undefined;
   }
   const alias = opaqueAccessoryAlias(value.accessory);
+  const device = boundedInteger(value.device, MAX_ACCESSORY_ALIASES);
   return {
     scope: 'homekit',
     level: 'debug',
     adapter: value.adapter,
     event: value.event,
     observation: value.observation,
+    ...(device === undefined ? {} : { device }),
     ...(typeof value.announcedBy === 'string' && HOMEKIT_ANNOUNCEMENTS.has(value.announcedBy)
       ? { announcedBy: value.announcedBy }
       : {}),
@@ -3118,8 +3410,6 @@ interface AdaptationTrace {
   cause?: string;
   /** The encoder a live video process codes with. */
   encoder?: string;
-  /** The guided capture attempt whose encoder arguments it codes with. */
-  variant?: number;
   code?: number;
   signal?: string;
   /**
@@ -3238,7 +3528,6 @@ function sanitizeAdaptationNotice(value: Record<string, unknown>, level: string)
   const sourceHeight = nonNegativeInteger(value.sourceHeight);
   const cause = allowlistedLabel(value.cause, ADAPTATION_CAUSES);
   const encoder = allowlistedLabel(value.encoder, LIVE_VIDEO_ENCODERS);
-  const variant = boundedInteger(value.variant, LIVE_ENCODE_ATTEMPTS - 1);
   const source = allowlistedLabel(value.source, LIVE_VIDEO_SOURCES);
   return {
     scope: 'ffmpeg',
@@ -3247,7 +3536,6 @@ function sanitizeAdaptationNotice(value: Record<string, unknown>, level: string)
     event: value.event,
     ...(cause === undefined ? {} : { cause }),
     ...(encoder === undefined ? {} : { encoder }),
-    ...(variant === undefined ? {} : { variant }),
     ...(source === undefined ? {} : { source }),
     ...(sourceWidth === undefined || sourceHeight === undefined ? {} : { sourceWidth, sourceHeight }),
     ...(code === undefined ? {} : { code }),
@@ -3341,12 +3629,14 @@ function sanitizeLiveSessionTrace(value: Record<string, unknown>): Record<string
       return undefined;
     }
     const reports = nonNegativeInteger(value.reports);
+    const receiving = nonNegativeInteger(value.receiving);
     const sinceLastReportMs = boundedInteger(value.sinceLastReportMs, MAX_STARTUP_WINDOW_MS);
     return {
       adapter: value.adapter,
       event: value.event,
       release,
       ...(reports === undefined ? {} : { reports }),
+      ...(receiving === undefined ? {} : { receiving }),
       ...(sinceLastReportMs === undefined ? {} : { sinceLastReportMs }),
       ...(value.stage === 'sdk-source-acquisition' ? { stage: value.stage } : {}),
       ...accessory,
@@ -3401,8 +3691,7 @@ function sanitizeLiveVideoSelection(value: Record<string, unknown>): Record<stri
   const mtu = boundedInteger(value.mtu, MAX_LIVE_VIDEO_MTU, MIN_LIVE_VIDEO_MTU);
   const maxBitRate = boundedInteger(value.maxBitRate, MAX_LIVE_VIDEO_BIT_RATE, 0);
   const addressVersion = allowlistedLabel(value.addressVersion, HOMEKIT_LIVE_ADDRESS_VERSIONS);
-  const camera = boundedInteger(value.camera, MAX_ACCESSORY_ALIASES);
-  const variant = boundedInteger(value.variant, LIVE_ENCODE_ATTEMPTS - 1);
+  const device = boundedInteger(value.device, MAX_ACCESSORY_ALIASES);
   if (
     !operation ||
     !profile ||
@@ -3428,8 +3717,8 @@ function sanitizeLiveVideoSelection(value: Record<string, unknown>): Record<stri
     mtu,
     ...(maxBitRate === undefined ? {} : { maxBitRate }),
     addressVersion,
-    ...(camera === undefined ? {} : { camera }),
-    ...(variant === undefined ? {} : { variant }),
+    ...(device === undefined ? {} : { device }),
+    ...(typeof value.local === 'boolean' ? { local: value.local } : {}),
     ...(alias === undefined ? {} : { accessory: alias }),
   };
 }
@@ -3517,6 +3806,10 @@ export class DiagnosticConditions {
       {
         ...(condition.capability === undefined ? {} : { capability: condition.capability }),
         ...(condition.member === undefined ? {} : { member: condition.member }),
+        ...(condition.failure !== undefined && OPERATION_FAILURES.has(condition.failure)
+          ? { failure: condition.failure }
+          : {}),
+        ...(Number.isInteger(condition.resultCode) ? { resultCode: condition.resultCode } : {}),
         affectedAccessoryCount: uniqueDeviceIds.length,
         ...(accessoryAliases.length === 0 ? {} : { accessoryAliases }),
         ...(accessoryAliases.length === uniqueDeviceIds.length ? {} : { aliasesTruncated: true }),

@@ -205,8 +205,8 @@ function armingManifest(serial: string): DeviceManifest {
       {
         capability: 'arming',
         accessor: 'arming',
-        reads: [{ accessor: 'mode', property: 'synthetic_arming_mode', type: 'enum', writable: true }],
-        actions: [{ name: 'setMode', form: 'stateful', reflects: 'mode' }],
+        reads: [{ accessor: 'mode', property: 'synthetic_arming_mode', type: 'enum', writable: false }],
+        actions: [],
         undescribedActions: [],
         events: ['armingModeChanged', 'alarm'],
       },
@@ -214,7 +214,7 @@ function armingManifest(serial: string): DeviceManifest {
   };
 }
 
-function lockManifest(serial: string, model = 'T8531'): DeviceManifest {
+function lockManifest(serial: string, model = 'T8530'): DeviceManifest {
   return {
     sn: serial,
     name: 'Synthetic lock',
@@ -330,7 +330,7 @@ function cameraControlsDevice(enabled = true): Device {
 
 function armingDevice(mode = 1): Device {
   return {
-    arming: () => ({ mode, setMode: vi.fn(async () => undefined) }),
+    arming: () => ({ mode }),
   } as unknown as Device;
 }
 
@@ -351,6 +351,7 @@ class RegistrySource implements HomeKitRegistrySource {
   private listener?: HomeKitRegistryListener;
   private eventListener?: (event: AnyDeviceEvent) => void;
   private current?: HomeKitRegistryView;
+  readonly setHouseMode = vi.fn(async () => undefined);
 
   currentRegistry(): HomeKitRegistryView | undefined {
     return this.current;
@@ -842,7 +843,7 @@ describe('HomeKit registry reconciliation', () => {
     expect(recording.unregisterPlatformAccessories).not.toHaveBeenCalled();
   });
 
-  it('represents lock targets only for the exact evidenced T8531 boundary', async () => {
+  it('represents a lock on any device offering lock and unlock, and none on one offering only unlock', async () => {
     const serial = 'synthetic-video-lock';
     const source = new RegistrySource();
     const recording = recordingApi();
@@ -865,24 +866,13 @@ describe('HomeKit registry reconciliation', () => {
     source.publishEvent({ eventName: 'lockState', deviceSn: serial, eventType: LockPushEvent.MANUAL_UNLOCK });
     expect(current.value).toBe(Characteristic.LockCurrentState.UNSECURED);
 
-    for (const [suffix, model] of [
-      ['garage-family', 'T85D0'],
-      ['other-family', 'T0000'],
-    ] as const) {
-      const nearMissSource = new RegistrySource();
-      const nearMissRecording = recordingApi();
-      new HomeKitReconciler(nearMissSource, nearMissRecording.api, vi.fn()).start();
-      const nearMiss = lockManifest(`synthetic-${suffix}`, model);
-      nearMissSource.publish(registryView(1, new Map([[nearMiss.sn, lockDevice()]]), snapshot(nearMiss)));
-      expect(nearMissRecording.registerPlatformAccessories, suffix).not.toHaveBeenCalled();
-    }
-    const missingModelSource = new RegistrySource();
-    const missingModelRecording = recordingApi();
-    new HomeKitReconciler(missingModelSource, missingModelRecording.api, vi.fn()).start();
-    const missingModel = lockManifest('synthetic-missing-model');
-    delete missingModel.model;
-    missingModelSource.publish(registryView(1, new Map([[missingModel.sn, lockDevice()]]), snapshot(missingModel)));
-    expect(missingModelRecording.registerPlatformAccessories).not.toHaveBeenCalled();
+    const unlockOnlySource = new RegistrySource();
+    const unlockOnlyRecording = recordingApi();
+    new HomeKitReconciler(unlockOnlySource, unlockOnlyRecording.api, vi.fn()).start();
+    const unlockOnly = lockManifest('synthetic-unlock-only', 'T8790');
+    unlockOnly.details[0]!.actions = [{ name: 'unlock', form: 'momentary' }];
+    unlockOnlySource.publish(registryView(1, new Map([[unlockOnly.sn, lockDevice()]]), snapshot(unlockOnly)));
+    expect(unlockOnlyRecording.registerPlatformAccessories).not.toHaveBeenCalled();
   });
 
   it('withdraws and recreates only the affected service while another primary member remains', () => {
@@ -1189,6 +1179,36 @@ describe('HomeKit registry reconciliation', () => {
       diagnostic: { code: 'invalid-contact-observation', reason: 'missing', active: true },
       affectedDeviceIds: [missingSerial],
     });
+  });
+
+  it('publishes one aggregated condition per snapshot, not one per attaching device', () => {
+    const source = new RegistrySource();
+    const recording = recordingApi();
+    const diagnostics: Array<{ diagnostic: HomeKitDiagnostic; affectedDeviceIds: readonly string[] }> = [];
+    const serials = ['synthetic-camera-a', 'synthetic-camera-b', 'synthetic-camera-c'];
+    new HomeKitReconciler(
+      source,
+      recording.api,
+      (diagnostic, affectedDeviceIds) => diagnostics.push({ diagnostic, affectedDeviceIds }),
+      [],
+      undefined,
+      {},
+      { prepare: vi.fn() } as never,
+    ).start();
+
+    source.publish(
+      registryView(
+        1,
+        new Map(serials.map((serial) => [serial, cameraLiveDevice()])),
+        snapshot(...serials.map(cameraLiveManifest)),
+      ),
+    );
+
+    const recordingUnavailable = diagnostics.filter(
+      ({ diagnostic }) => diagnostic.code === 'camera-recording-unavailable',
+    );
+    expect(recordingUnavailable).toHaveLength(1);
+    expect(recordingUnavailable[0]).toMatchObject({ diagnostic: { active: true }, affectedDeviceIds: serials });
   });
 
   it('clears an unavailable primary adapter diagnostic after complete capability withdrawal', () => {

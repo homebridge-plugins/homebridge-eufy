@@ -256,10 +256,8 @@ describe('smart-light capability adapter', () => {
     const service = target.getServiceById(Service.Lightbulb, SMART_LIGHT_ADAPTER_KEY)!;
     const hue = service.getCharacteristic(Characteristic.Hue);
     const saturation = service.getCharacteristic(Characteristic.Saturation);
-    const hueFailure = expect(hue.handleSetRequest(60)).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
-    const saturationFailure = expect(saturation.handleSetRequest(100)).rejects.toBe(
-      HAPStatus.SERVICE_COMMUNICATION_FAILURE,
-    );
+    const hueFailure = expect(hue.handleSetRequest(60)).resolves.toBeUndefined();
+    const saturationFailure = expect(saturation.handleSetRequest(100)).resolves.toBeUndefined();
     await vi.advanceTimersByTimeAsync(8_000);
     await Promise.all([hueFailure, saturationFailure]);
 
@@ -269,6 +267,40 @@ describe('smart-light capability adapter', () => {
     await expect(hue.handleGetRequest()).resolves.toBe(60);
     await expect(saturation.handleGetRequest()).resolves.toBe(100);
     expect(persist).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+  });
+
+  /** A color publication that fails after HomeKit was answered re-presents the acknowledged color. */
+  it('re-presents the acknowledged color when a publication fails after HomeKit was answered', async () => {
+    vi.useFakeTimers();
+    const target = accessory();
+    target.context = { homebridgeEufySmartLightColor: { version: 1, hue: 210, saturation: 75 } };
+    const publication = deferred();
+    const diagnostics: SmartLightDiagnostic[] = [];
+    attach(
+      lightDevice({
+        power: true,
+        brightness: 50,
+        set: vi.fn(),
+        setBrightness: vi.fn(),
+        setColor: vi.fn(() => publication.promise),
+      }),
+      target,
+      (diagnostic) => diagnostics.push(diagnostic),
+      SMART_LIGHT_COLOR_EVIDENCE,
+    );
+    const hue = target
+      .getServiceById(Service.Lightbulb, SMART_LIGHT_ADAPTER_KEY)!
+      .getCharacteristic(Characteristic.Hue);
+    const write = hue.handleSetRequest(60);
+    await vi.advanceTimersByTimeAsync(2_500);
+    await expect(write).resolves.toBeUndefined();
+    expect(diagnostics.some(({ active }) => active)).toBe(false);
+
+    publication.reject(new Error('synthetic publication failure'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(diagnostics).toContainEqual(expect.objectContaining({ active: true, reason: 'operation-failure' }));
+    expect(hue.value).toBe(210);
     vi.useRealTimers();
   });
 
@@ -387,23 +419,21 @@ describe('smart-light capability adapter', () => {
       .getCharacteristic(Characteristic.On);
 
     const older = power.handleSetRequest(true);
-    const olderRejection = expect(older).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    const olderRejection = expect(older).resolves.toBeUndefined();
     await vi.advanceTimersByTimeAsync(1_000);
     const newer = power.handleSetRequest(false);
-    let newerSettled = false;
-    void newer.finally(() => {
-      newerSettled = true;
-    });
     await vi.advanceTimersByTimeAsync(7_000);
     await olderRejection;
     expect(set.mock.calls).toEqual([[true], [false]]);
 
     operations[0]!.resolve();
     await vi.advanceTimersByTimeAsync(0);
-    expect(newerSettled).toBe(false);
+    const operation = () => diagnostics.filter(({ code }) => code === 'smart-light-operation-failed').at(-1);
+    expect(operation()).toMatchObject({ active: true, reason: 'timeout' });
     operations[1]!.resolve();
     await newer;
-    expect(newerSettled).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(operation()).toMatchObject({ active: false });
     vi.useRealTimers();
   });
 
@@ -434,10 +464,10 @@ describe('smart-light capability adapter', () => {
       .getCharacteristic(Characteristic.On);
 
     const first = power.handleSetRequest(true);
-    const firstRejection = expect(first).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    const firstRejection = expect(first).resolves.toBeUndefined();
     await vi.advanceTimersByTimeAsync(1_000);
     const queued = power.handleSetRequest(false);
-    const queuedRejection = expect(queued).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    const queuedRejection = expect(queued).resolves.toBeUndefined();
     await vi.advanceTimersByTimeAsync(7_000);
     await firstRejection;
     expect(set.mock.calls).toEqual([[true], [false]]);
@@ -494,7 +524,7 @@ describe('smart-light capability adapter', () => {
       .getCharacteristic(Characteristic.On);
 
     const write = power.handleSetRequest(true);
-    const rejectedWrite = expect(write).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    const rejectedWrite = expect(write).resolves.toBeUndefined();
     await vi.advanceTimersByTimeAsync(7_999);
     expect(set).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(1);

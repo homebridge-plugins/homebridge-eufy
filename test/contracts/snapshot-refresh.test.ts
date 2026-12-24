@@ -248,13 +248,13 @@ describe('a still asked to yield the station', () => {
 
 /**
  * A push thumbnail the SDK retained after a motion event is newer than the image a `Refresh` camera kept, so it
- * replaces that image instead of waiting behind the next live refresh. The request that offers it is still answered
- * at once with the image already retained, so the thumbnail answers the request after it. The same thumbnail
- * offered again after a later live refresh is no longer new, so it never takes that live image's place.
+ * replaces that image instead of waiting behind the next live refresh, and answers the request that offered it
+ * once the live refresh that request started has not landed in time. The same thumbnail offered again after a
+ * later live refresh is no longer new, so it never takes that live image's place.
  */
 describe('push thumbnail under refresh', () => {
   it('replaces the retained image with a new thumbnail and never with one already superseded', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout'] });
     const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-refresh-'));
     try {
       const images = new PersistedLastSuccessfulImages(root);
@@ -273,20 +273,57 @@ describe('push thumbnail under refresh', () => {
       await images.write(scope.serial, jpeg('earlier live'), 'live');
 
       vi.setSystemTime(Date.now() + 150_000);
-      expect((await acquisition.acquire(scope, source, 'Refresh')).equals(jpeg('earlier live'))).toBe(true);
-      await vi.waitFor(async () =>
-        expect((await images.read(scope.serial))?.equals(jpeg('motion thumbnail'))).toBe(true),
-      );
+      const waited = acquisition.acquire(scope, source, 'Refresh');
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect((await waited).equals(jpeg('motion thumbnail'))).toBe(true);
       expect((await acquisition.acquire(scope, source, 'Refresh')).equals(jpeg('motion thumbnail'))).toBe(true);
 
       live(jpeg('later live'));
       await vi.waitFor(async () => expect((await images.read(scope.serial))?.equals(jpeg('later live'))).toBe(true));
 
       vi.setSystemTime(Date.now() + 150_000);
-      expect((await acquisition.acquire(scope, source, 'Refresh')).equals(jpeg('later live'))).toBe(true);
+      const later = acquisition.acquire(scope, source, 'Refresh');
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect((await later).equals(jpeg('later live'))).toBe(true);
     } finally {
       vi.useRealTimers();
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+/** A still the SDK answers from its retained image instead of a fresh capture is kept as stored-only, never as live. */
+describe('retained live still', () => {
+  it('keeps a still the SDK marks retained with stored-only provenance', async () => {
+    const images = retainedImages([]);
+    const acquisition = new SnapshotAcquisition(images, NO_CEILING, undefined, () => 0);
+    const source = {
+      snapshotLive: vi.fn(async () => ({
+        jpeg: jpeg('retained still'),
+        width: 1280,
+        height: 720,
+        retained: true as const,
+      })),
+    };
+
+    await acquisition.acquire({ identity: {}, serial: 'SYNTHETIC0000000E' }, source, 'Live');
+
+    await vi.waitFor(() =>
+      expect(images.write).toHaveBeenCalledWith('SYNTHETIC0000000E', expect.any(Buffer), 'stored-only'),
+    );
+  });
+});
+
+/**
+ * The request that starts a due refresh waits a moment for it, because that request is often the only one the
+ * Home app makes after opening, and answering the image the refresh is replacing would show it until the next.
+ */
+describe('due refresh answer', () => {
+  it('answers the request that started a refresh with its still when it lands in time', async () => {
+    const scope = { identity: {}, serial: 'SYNTHETIC0000000F' };
+    const images = retainedImages([[scope.serial, jpeg('earlier live')]]);
+    const acquisition = new SnapshotAcquisition(images, NO_CEILING);
+
+    expect((await acquisition.acquire(scope, camera('fresh live'), 'Refresh')).equals(jpeg('fresh live'))).toBe(true);
   });
 });

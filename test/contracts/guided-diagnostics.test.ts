@@ -20,9 +20,11 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   armDiagnosticsAuthorization,
   createDiagnosticLogger,
+  describeHostInstall,
   type DiagnosticsProfile,
   GuidedDiagnostics,
-  liveEncodeAttempts,
+  guidedLive,
+  guidedDevices,
   recordFleet,
   recordHostEnvironment,
   reportAdaptationNotice,
@@ -117,6 +119,45 @@ function encryptSupportPayload(payload: Record<string, unknown>, publicKey: stri
 }
 
 describe('guided diagnostics session', () => {
+  it('names what a live media window lacks before it is exported', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-guided-'));
+    const diagnostics = new GuidedDiagnostics(root);
+
+    try {
+      await diagnostics.authorize('live-media', 'now');
+      await diagnostics.startReproduction();
+      const logger = createDiagnosticLogger({ error: vi.fn(), info: vi.fn(), warn: vi.fn() }, root);
+      const gap = async () => {
+        await logger.flush?.();
+        await diagnostics.endReproduction();
+        return (await diagnostics.reviewSupportArchive()).gap;
+      };
+      const resume = async () => {
+        await diagnostics.startReproduction();
+      };
+
+      expect(await gap()).toBe('diagnosticsNoLiveView');
+
+      await resume();
+      reportHomeKitEvent(logger, {
+        adapter: 'camera.streaming',
+        event: 'live-video-selected',
+        operation: 'start',
+        profile: 'high',
+        level: '4.0',
+        width: 1600,
+        height: 1200,
+        fps: 30,
+        mtu: 1378,
+        maxBitRate: 299,
+        addressVersion: 'ipv4',
+      });
+      expect(await gap()).toBeUndefined();
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
   it('accepts UI events only while a dashboard reproduction is active', async () => {
     const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-guided-'));
     const diagnostics = new GuidedDiagnostics(root);
@@ -144,57 +185,233 @@ describe('guided diagnostics session', () => {
     }
   });
 
-  /**
-   * A reproducing live-media capture codes the first six live starts of each camera it named with encoder variants
-   * 0 to 5, counted per camera from the reproduction's start, and follows each start and the picture answers.
-   */
-  it('counts guided live encode attempts per named camera', async () => {
+  /** A record is placed only for a device the reproducing capture named, by its position there. */
+  it('places records of the named devices only', async () => {
     const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-guided-'));
     const diagnostics = new GuidedDiagnostics(root);
-    const attempt = liveEncodeAttempts(root);
+    const place = guidedDevices(root);
 
     try {
       await diagnostics.authorize('live-media', 'now', ['T0000000000000A1', 'T0000000000000B2']);
-      expect(attempt('T0000000000000A1'), 'a start before the capture began is not an attempt').toBeUndefined();
+      expect(place('T0000000000000A1'), 'a start before the capture began is not placed').toBeUndefined();
       await diagnostics.startReproduction();
-      const first = Array.from({ length: 7 }, () => attempt('T0000000000000A1'));
-      expect(first).toEqual([0, 1, 2, 3, 4, 5].map((variant) => ({ camera: 0, variant })).concat({ camera: 0 }));
-      expect(attempt('T0000000000000B2')).toEqual({ camera: 1, variant: 0 });
-      expect(attempt('T0000000000000C3'), 'an unnamed camera is not counted').toBeUndefined();
+      expect([place('T0000000000000A1'), place('T0000000000000A1')]).toEqual([{ device: 0 }, { device: 0 }]);
+      expect(place('T0000000000000B2')).toEqual({ device: 1 });
+      expect(place('T0000000000000C3'), 'an unnamed device is not placed').toBeUndefined();
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
 
-      const logger = createDiagnosticLogger({ error: vi.fn(), info: vi.fn(), warn: vi.fn() }, root);
+  /**
+   * The guided repair resumes from what the capture recorded: a seen preview waits for HomeKit, the camera's
+   * HomeKit start carries what HomeKit asked for and how long its first output took, and the reporter's picture
+   * and a setting's try move it on.
+   */
+  it('follows the guided repair from its UI events and the camera HomeKit starts', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-guided-'));
+    const diagnostics = new GuidedDiagnostics(root);
+    const logger = createDiagnosticLogger({ error: vi.fn(), info: vi.fn(), warn: vi.fn() }, root);
+    const start = async () => {
       reportHomeKitEvent(logger, {
         adapter: 'camera.streaming',
         event: 'live-video-selected',
         operation: 'start',
         profile: 'main',
         level: '3.1',
-        width: 1280,
-        height: 720,
+        width: 640,
+        height: 360,
         fps: 30,
         mtu: 1378,
-        maxBitRate: 299,
+        maxBitRate: 132,
         addressVersion: 'ipv4',
-        camera: 1,
-        variant: 0,
+        device: 0,
+        local: false,
       });
       reportHomeKitEvent(logger, { adapter: 'camera.streaming', event: 'live-session-streaming' });
-      reportHomeKitEvent(logger, { adapter: 'camera.streaming', event: 'live-session-released', release: 'requested' });
       await logger.flush?.();
-      await diagnostics.recordUiEvent('live-preview-seen');
-      await diagnostics.recordUiEvent('live-picture-not-seen');
-      await diagnostics.recordUiEvent('live-preview-not-seen');
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    };
 
-      expect((await diagnostics.status()).liveEncode).toEqual({
-        attempts: 6,
-        starts: [{ camera: 1, variant: 0, state: 'ended' }],
-        answers: 1,
-        previews: [true, false],
+    try {
+      await diagnostics.authorize('live-media', 'now', ['T0000000000000A1']);
+      await diagnostics.startReproduction();
+      expect((await diagnostics.status()).guided).toEqual({ step: 'preview', tried: [] });
+      await diagnostics.recordUiEvent('live-preview-seen');
+      expect((await diagnostics.status()).guided?.step).toBe('home');
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await start();
+      const answering = (await diagnostics.status()).guided;
+      expect(answering).toMatchObject({
+        step: 'home-answer',
+        measure: { width: 640, height: 360, maxBitRate: 132, local: false, state: 'streaming' },
       });
+      expect(answering?.measure?.firstMs).toBeGreaterThanOrEqual(0);
+      await diagnostics.recordUiEvent('home-picture-blurry');
+      expect((await diagnostics.status()).guided).toMatchObject({ step: 'repair-setting', symptom: 'blurry' });
+      await diagnostics.recordUiEvent('repair-ignore-home-bit-rate');
+      expect((await diagnostics.status()).guided).toMatchObject({ step: 'repair-wait', applied: 'ignoreHomeBitRate' });
+      await start();
+      expect((await diagnostics.status()).guided?.step).toBe('repair-answer');
+      await diagnostics.recordUiEvent('repair-better');
+      expect((await diagnostics.status()).guided).toMatchObject({ step: 'kept', tried: ['ignoreHomeBitRate'] });
       expect((await diagnostics.endReproduction()).missingEvidence).not.toContain('ui-log');
+      await diagnostics.cancel();
+      await diagnostics.authorize('live-media', 'intermittent', ['T0000000000000A1']);
+      await diagnostics.startReproduction();
+      expect(
+        (await diagnostics.status()).guided,
+        'a capture left running for the problem to return guides nothing',
+      ).toBe(undefined);
     } finally {
       rmSync(root, { force: true, recursive: true });
     }
+  });
+
+  /**
+   * The motion test waits for the named device's HomeKit motion: none sends the reporter to eufy's notifications
+   * and then to the report, and motion from the named device, not another, sends them to the Home app, whose
+   * settings already on end on the report.
+   */
+  it('follows the motion test from its UI events and the named device HomeKit motion', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-guided-'));
+    const diagnostics = new GuidedDiagnostics(root);
+    const logger = createDiagnosticLogger({ error: vi.fn(), info: vi.fn(), warn: vi.fn() }, root);
+    const motion = async (device?: number) => {
+      reportHomeKitEvent(logger, {
+        adapter: 'motion.sensor',
+        event: 'motion-detection',
+        observation: 'valid',
+        ...(device === undefined ? {} : { device }),
+      });
+      await logger.flush?.();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    };
+
+    try {
+      await diagnostics.authorize('control-state', 'now', ['T0000000000000A1']);
+      await diagnostics.startReproduction();
+      expect((await diagnostics.status()).guided).toEqual({ step: 'motion-walk' });
+      await motion();
+      expect((await diagnostics.status()).guided, 'motion of an unnamed device').toEqual({ step: 'motion-walk' });
+      await diagnostics.recordUiEvent('motion-not-seen');
+      expect((await diagnostics.status()).guided).toEqual({ step: 'motion-eufy' });
+      await motion(0);
+      expect((await diagnostics.status()).guided).toEqual({ step: 'motion-home' });
+      await diagnostics.recordUiEvent('motion-not-seen');
+      await motion(0);
+      expect((await diagnostics.status()).guided, 'Home notifications already on').toEqual({ step: 'report' });
+      await diagnostics.cancel();
+      await diagnostics.authorize('control-state', 'now', ['T0000000000000A1']);
+      await diagnostics.startReproduction();
+      await diagnostics.recordUiEvent('motion-not-seen');
+      await diagnostics.recordUiEvent('motion-not-seen');
+      expect((await diagnostics.status()).guided).toEqual({ step: 'report' });
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  /** Each answer leads where the repair can still help, and to the report only once nothing is left to try. */
+  it('decides each guided repair step from the answers and measures', () => {
+    const streamed = { firstMs: 800, state: 'streaming' as const };
+    const sleepy = { firstMs: 9000, state: 'streaming' as const };
+    const silent = { state: 'ended' as const };
+    expect(guidedLive(['update-skipped'])).toEqual({ step: 'preview', tried: [], updateSkipped: true });
+    expect(guidedLive(['live-preview-not-seen', 'eufy-picture-seen']).step).toBe('repair-restart');
+    expect(
+      guidedLive([
+        'live-preview-not-seen',
+        'eufy-picture-seen',
+        'repair-restart',
+        'live-preview-not-seen',
+        'eufy-picture-seen',
+      ]).step,
+    ).toBe('repair-access');
+    expect(
+      guidedLive([
+        'live-preview-not-seen',
+        'eufy-picture-seen',
+        'repair-restart',
+        'live-preview-not-seen',
+        'eufy-picture-seen',
+        'repair-access',
+        'live-preview-not-seen',
+        'eufy-picture-seen',
+      ]).step,
+      'two repairs that changed nothing hand over to the report',
+    ).toBe('report');
+    expect(
+      guidedLive([
+        'live-preview-not-seen',
+        'eufy-picture-not-seen',
+        'repair-camera',
+        'live-preview-not-seen',
+        'eufy-picture-not-seen',
+      ]).step,
+      'a camera dark in its own app is eufy support, not a report',
+    ).toBe('eufy-support');
+    expect(guidedLive(['live-preview-seen', 'home-silent']).step).toBe('home-silent');
+    expect(guidedLive(['live-preview-seen', 'home-silent', 'home-silent']).step).toBe('report');
+    expect(guidedLive(['live-preview-seen', 'home-silent', silent]).step, 'a start after silence is answered').toBe(
+      'home-answer',
+    );
+    expect(guidedLive(['live-preview-seen', streamed, 'home-picture-good']).step).toBe('success');
+    const away = ['live-preview-seen', streamed, 'home-picture-away'] as const;
+    expect(guidedLive(away).step, 'a picture that fails only away from home is tested on mobile data').toBe('cellular');
+    expect(
+      guidedLive([...away, 'cellular-picture-not-seen']).step,
+      'no start on mobile data is a Home hub that never reached Homebridge',
+    ).toBe('remote');
+    expect(guidedLive([...away, 'cellular-picture-not-seen', 'home-picture-away']).step).toBe('cellular');
+    expect(
+      guidedLive([...away, { ...streamed, local: false }]).step,
+      'a start from outside the host network is a Home hub on another network',
+    ).toBe('remote');
+    expect(guidedLive([...away, { ...streamed, local: true }]).step).toBe('cellular-answer');
+    expect(guidedLive([...away, { ...streamed, local: true }, 'cellular-picture-not-seen']).step).toBe('report');
+    expect(guidedLive([...away, 'cellular-picture-seen']).step, 'a picture seen away from home now works').toBe(
+      'success',
+    );
+    expect(
+      guidedLive(['live-preview-seen', streamed, 'home-picture-none', 'cellular-picture-not-seen']).step,
+      'no start on mobile data after video that left at home is still reported',
+    ).toBe('report');
+    expect(guidedLive(['live-preview-seen', streamed, 'home-picture-none', { ...streamed, local: false }]).step).toBe(
+      'cellular-answer',
+    );
+    expect(
+      guidedLive(['live-preview-seen', streamed, 'home-picture-none']).step,
+      'video that left but was not seen is the network',
+    ).toBe('cellular');
+    expect(guidedLive(['live-preview-seen', silent, 'home-picture-none']).step).toBe('report');
+    expect(
+      guidedLive(['live-preview-seen', streamed, 'home-picture-none', 'cellular-picture-seen']).step,
+      'a picture seen away from home is still reported',
+    ).toBe('report');
+    expect(
+      guidedLive(['live-preview-seen', sleepy, 'home-picture-slow']).step,
+      'a camera waking up is explained, not repaired',
+    ).toBe('slow');
+    expect(guidedLive(['live-preview-seen', streamed, 'home-picture-slow']).step).toBe('repair-setting');
+    const twice = guidedLive([
+      'live-preview-seen',
+      streamed,
+      'home-picture-blocks',
+      'repair-small-video-packets',
+      streamed,
+      'repair-not-better',
+      'repair-live-video-passthrough',
+      streamed,
+      'repair-not-better',
+    ]);
+    expect(twice, 'two settings that did not help hand over to the report with none left on').toEqual({
+      step: 'report',
+      symptom: 'blocks',
+      tried: ['smallVideoPackets', 'liveVideoPassthrough'],
+      measure: streamed,
+    });
+    expect(guidedLive(['live-preview-seen', streamed, 'home-picture-stutter', 'repair-exhausted']).step).toBe('report');
   });
 
   it('collects settings-page sign-in steps in a startup-authentication session', async () => {
@@ -690,7 +907,7 @@ describe('guided diagnostics session', () => {
    * The result of a settings-page live preview is kept with no capture open, as one record of allowlisted labels
    * and bounded numbers per HomeKit run, with the ask and the settings it was coded with; a field outside its
    * allowlist is dropped, and a record whose outcome is not one
-   * is dropped whole. The preview's FFmpeg records stay gated like a live session's, kept only under a profile
+   * is dropped whole. A preview the runtime refuses to start is kept the same way, as `unavailable` or `busy`. The preview's FFmpeg records stay gated like a live session's, kept only under a profile
    * that declares FFmpeg evidence.
    */
   it('keeps every live preview result, and its FFmpeg records only inside a live media capture', async () => {
@@ -726,6 +943,7 @@ describe('guided diagnostics session', () => {
       const rogue = { ...tried, ask: 'satellite', smallVideoPackets: 'yes' } as never as typeof tried;
       reportLivePreview(logger, { outcome: 'unplayable', selection, ...rogue, encoder: 'h264_rogue', source: 'h264' });
       reportLivePreview(logger, { outcome: 'exploded', selection, ...tried, encoder: 'libx264' });
+      reportLivePreview(logger, { outcome: 'busy', selection, ...tried, accessory });
       reportAdaptationNotice(logger, { role: 'preview-encode', event: 'started', encoder: 'libx264' });
       await logger.flush?.();
       expect(read()).toEqual([
@@ -750,6 +968,7 @@ describe('guided diagnostics session', () => {
           source: 'h264',
           outcome: 'unplayable',
         },
+        { scope: 'live-preview', level: 'info', ...recorded, ...tried, outcome: 'busy', accessory },
       ]);
 
       const diagnostics = new GuidedDiagnostics(root);
@@ -757,7 +976,7 @@ describe('guided diagnostics session', () => {
       reportAdaptationNotice(logger, { role: 'preview-encode', event: 'started', encoder: 'libx264' });
       reportAdaptationNotice(logger, { role: 'preview-decode', event: 'output', stderr: ['bitrate= 287.0kbits/s'] });
       await logger.flush?.();
-      expect(read().slice(2)).toEqual([
+      expect(read().slice(3)).toEqual([
         { scope: 'ffmpeg', level: 'debug', role: 'preview-encode', event: 'started', encoder: 'libx264' },
         { scope: 'ffmpeg', level: 'debug', role: 'preview-decode', event: 'output', stderr: ['bitrate= 287.0kbits/s'] },
       ]);
@@ -1104,7 +1323,7 @@ describe('guided diagnostics session', () => {
         JSON.parse(payload.evidence[0]!.content),
         'an archive names the builds that produced it, so a reader can see a fault is already fixed',
       ).toMatchObject({
-        version: 3,
+        version: 4,
         plugin: ownManifest.version,
         sdk: installedSdk.version,
       });
@@ -1459,6 +1678,7 @@ describe('guided diagnostics session', () => {
           });
 
       expect(retained('homekit-log')).toEqual([
+        { scope: 'homekit', level: 'info', event: 'build-loaded', plugin: expect.any(String), sdk: expect.any(String) },
         {
           scope: 'homekit',
           level: 'debug',
@@ -1659,6 +1879,85 @@ describe('guided diagnostics session', () => {
         (await diagnostics.reviewSupportArchive()).manifest.evidence[0]!.fields,
         'a record stating neither fact is no record at all',
       ).toHaveLength(6);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it('states the install, its network and the switches in effect, and nothing that names the host', async () => {
+    const machine = (files: Record<string, string>, addresses: Record<string, string>) => ({
+      read: (path: string) => files[path],
+      interfaces: () =>
+        Object.fromEntries(
+          Object.entries(addresses).map(([name, address]) => [
+            name,
+            [{ address, family: 'IPv4' as const, internal: name === 'lo', netmask: '', mac: '', cidr: null }],
+          ]),
+        ),
+    });
+    const config = { hdLiveVideo: true, ignoreHomeBitRate: false, password: 'synthetic-secret' };
+    const settings = { hdLiveVideo: true, ignoreHomeBitRate: false };
+    const lan = { lo: '127.0.0.1', eth0: '192.0.2.10', docker0: '172.17.0.1' };
+
+    expect(describeHostInstall(config, machine({ '/.dockerenv': '' }, lan))).toEqual({
+      install: 'docker',
+      network: 'host',
+      interfaces: 1,
+      settings,
+    });
+    expect(describeHostInstall(config, machine({ '/.dockerenv': '' }, { eth0: '172.18.0.2' }))).toMatchObject({
+      network: 'bridge',
+    });
+    expect(describeHostInstall({}, machine({ '/sys/class/dmi/id/sys_vendor': 'QEMU\n' }, lan))).toEqual({
+      install: 'bare',
+      virtual: 'QEMU',
+      interfaces: 1,
+    });
+    expect(describeHostInstall({}, machine({ '/run/systemd/container': 'lxc\n' }, lan))).toMatchObject({
+      install: 'lxc',
+    });
+
+    const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-guided-'));
+    const { publicKey, privateKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    });
+    let now = Date.parse('2026-08-17T08:00:00.000Z');
+    const diagnostics = new GuidedDiagnostics(root, () => now, {
+      keyId: 'test-support-key',
+      publicKey,
+      sha256: createHash('sha256').update(publicKey.trim()).digest('hex'),
+    });
+    try {
+      mkdirSync(join(root, 'diagnostics'), { recursive: true });
+      writeFileSync(
+        join(root, 'diagnostics', 'host.json'),
+        `${JSON.stringify({
+          version: 2,
+          install: 'podman',
+          network: 'synthetic-network',
+          virtual: 'synthetic-vendor',
+          interfaces: 1_000,
+          settings: { hdLiveVideo: true, smallVideoPackets: 'yes', synthetic: true },
+        })}\n`,
+      );
+      await diagnostics.authorize('live-media', 'now');
+      await diagnostics.startReproduction();
+      now += 5_000;
+      await diagnostics.endReproduction();
+      const review = await diagnostics.reviewSupportArchive();
+      const exported = await diagnostics.exportSupportArchive(review.reviewId);
+      const payload = decryptSupportArchive(exported.archive, privateKey) as {
+        evidence: readonly { evidence: string; content: string }[];
+      };
+      const environment = JSON.parse(payload.evidence.find((row) => row.evidence === 'environment')!.content);
+
+      expect(environment).toMatchObject({ version: 4, install: 'podman', settings: { hdLiveVideo: true } });
+      expect(Object.keys(environment.settings)).toEqual(['hdLiveVideo']);
+      expect(environment).not.toHaveProperty('network');
+      expect(environment).not.toHaveProperty('virtual');
+      expect(environment).not.toHaveProperty('interfaces');
     } finally {
       rmSync(root, { force: true, recursive: true });
     }
@@ -2033,8 +2332,9 @@ describe('guided diagnostics issue handoff', () => {
    * Neither the reporter nor a reader can tell them apart without the fleet: an investigation was spent twice
    * over on a device the plugin does not fully support, which its reporter found by chance in the interface.
    * Each entry carries the alias every other record about that accessory carries, so a failing session is
-   * attributable to what the device actually is — and `attached` is what decides what a media failure means,
-   * because a camera behind a HomeBase reaches its media over that base and a standalone one does not.
+   * attributable to what the device actually is — and `station`, the base's alias, is what decides what a media
+   * failure means, because a camera behind a HomeBase reaches its media over that base and a standalone one does
+   * not. The plugin and SDK that wrote the fleet, and when, travel with it, so a fleet left by an older build reads as one.
    *
    * The entries are narrowed one by one: an entry that does not carry a support-case alias names a device
    * rather than standing for one, so it is dropped while its siblings are kept.
@@ -2043,12 +2343,25 @@ describe('guided diagnostics issue handoff', () => {
     const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-fleet-'));
     const diagnostics = new GuidedDiagnostics(root, () => Date.parse('2026-09-13T08:00:00.000Z'));
     const alias = 'accessory-1a3abd19-1355-416e-a698-ed95767be1cb';
+    const base = 'accessory-2b4bce2a-2466-427f-b7a9-fe06878cf2dc';
 
     try {
-      recordFleet(root, [
-        { accessory: alias, model: 'T8410', represented: true, attached: false, services: ['camera.streaming'] },
-        { accessory: 'T8410P0000000000', model: 'T8410', represented: true, attached: true, services: [] },
-      ]);
+      recordFleet(
+        root,
+        [
+          {
+            accessory: alias,
+            model: 'T8410',
+            firmware: '1.2.3.4',
+            represented: true,
+            station: base,
+            services: ['camera.streaming'],
+          },
+          { accessory: 'T8410P0000000000', model: 'T8410', represented: true, services: [] },
+          { accessory: base, model: 'T8410', represented: true, station: 'T8010P0000000000', services: [] },
+        ],
+        Date.parse('2026-09-13T07:59:00.000Z'),
+      );
       await diagnostics.authorize('live-media', 'now');
       await diagnostics.startReproduction();
       await diagnostics.endReproduction();
@@ -2061,18 +2374,35 @@ describe('guided diagnostics issue handoff', () => {
         status: 'included',
         fields: [
           { field: 'version', privacyClass: 'operational' },
+          { field: 'plugin', privacyClass: 'operational' },
+          { field: 'sdk', privacyClass: 'operational' },
+          { field: 'recordedAt', privacyClass: 'operational' },
           { field: 'devices', privacyClass: 'pseudonymous' },
         ],
       });
+      const written = JSON.parse(readFileSync(join(root, 'diagnostics', 'fleet.json'), 'utf8')) as Record<
+        string,
+        unknown
+      >;
       expect(
         record?.bytes,
-        'an entry naming a device rather than standing for one is dropped, and its siblings are kept',
+        'an entry naming a device, as itself or as its station, is dropped, and its siblings are kept',
       ).toBe(
         Buffer.byteLength(
           `${JSON.stringify({
-            version: 1,
+            version: 2,
+            plugin: written.plugin,
+            sdk: written.sdk,
+            recordedAt: '2026-09-13T07:59:00.000Z',
             devices: [
-              { accessory: alias, model: 'T8410', represented: true, attached: false, services: ['camera.streaming'] },
+              {
+                accessory: alias,
+                model: 'T8410',
+                firmware: '1.2.3.4',
+                represented: true,
+                station: base,
+                services: ['camera.streaming'],
+              },
             ],
           })}\n`,
         ),
@@ -2082,12 +2412,20 @@ describe('guided diagnostics issue handoff', () => {
     }
   });
 
-  /** An archive from a host that published no inventory declares no fleet, rather than an empty one. */
-  it('declares no fleet where none was recorded', async () => {
+  /**
+   * An archive from a host that published no inventory declares no fleet, rather than an empty one; so does one
+   * holding a fleet that names no build, as an older plugin left it, since it cannot say it is current.
+   */
+  it('declares no fleet where none was recorded, or none this build can date', async () => {
     const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-fleetless-'));
     const diagnostics = new GuidedDiagnostics(root, () => Date.parse('2026-09-13T08:00:00.000Z'));
 
     try {
+      mkdirSync(join(root, 'diagnostics'), { recursive: true });
+      writeFileSync(
+        join(root, 'diagnostics', 'fleet.json'),
+        `${JSON.stringify({ version: 1, devices: [{ accessory: 'accessory-1a3abd19-1355-416e-a698-ed95767be1cb', represented: true, attached: false, services: [] }] })}\n`,
+      );
       await diagnostics.authorize('live-media', 'now');
       await diagnostics.startReproduction();
       await diagnostics.endReproduction();

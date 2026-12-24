@@ -48,8 +48,6 @@ export interface NegotiatedLiveAudio {
 export interface NegotiatedLiveMedia {
   readonly video: NegotiatedLiveVideo;
   readonly audio?: NegotiatedLiveAudio;
-  /** The guided live-media capture attempt a `libx264` session codes for, which changes its encoder arguments. */
-  readonly encodeVariant?: number;
 }
 
 /**
@@ -78,14 +76,6 @@ export type LiveSessionFailure =
    * next step is that base or the network to it, not the camera a viewer happened to open.
    */
   | 'station-unreachable'
-  /**
-   * The station did not provide the session key its media start has to be sealed with.
-   *
-   * A camera reached over a HomeBase has no unencrypted start form, so this is a refusal rather than a
-   * timeout, and it does not resolve by retrying the same camera. What the key was missing FOR is the SDK's
-   * own trace vocabulary; this states which of its outcomes the session ended on.
-   */
-  | 'station-key-unavailable'
   | 'source-acquisition-timeout'
   | 'no-video-within-backstop'
   | 'source-audio-only'
@@ -218,8 +208,6 @@ export interface AdaptationNotice {
   readonly cause?: AdaptationCause;
   /** The encoder a live video process codes with, `copy` where it codes nothing, on `started` and `encoder-disqualified`. */
   readonly encoder?: string;
-  /** The guided capture attempt whose encoder arguments a `libx264` live video process codes with, on `started`. */
-  readonly variant?: number;
   /** The codec the source delivers to a live video process, on `started`. */
   readonly source?: VideoCodec;
   /** The picture size the source announced to a live video process, on `started`. */
@@ -328,12 +316,14 @@ export type LiveSessionRelease = 'requested' | 'failed';
  * What the controller was doing when a session ended, as its own acknowledgements state it.
  *
  * A constant-rate output keeps sending the last picture as duplicates, so a controller shown nothing new goes
- * on acknowledging a stream that has stopped advancing and neither side reports a fault. These two facts are
+ * on acknowledging a stream that has stopped advancing and neither side reports a fault. These facts are
  * what separate that from a controller that stopped listening: `reports` is whether it ever acknowledged at
- * all, and `sinceLastReportMs` is whether it still was at the end. Absent where it never sent one.
+ * all, `receiving` how many of those reports say it receives media, and `sinceLastReportMs` whether it still was
+ * reporting at the end, absent where it never sent one.
  */
 export interface ControllerLiveness {
   readonly reports: number;
+  readonly receiving: number;
   readonly sinceLastReportMs?: number;
 }
 
@@ -401,9 +391,7 @@ export type RecordingFailure =
   | 'no-output-within-backstop'
   | 'adaptation-failed'
   /** The station's session did not connect, so the recording could not be asked for. */
-  | 'station-unreachable'
-  /** The station did not provide the session key a recording of an attached camera has to be sealed with. */
-  | 'station-key-unavailable';
+  | 'station-unreachable';
 
 /** One recording lifecycle outcome, carrying no device identity, address, key, or media material. */
 export type RecordingOutcome =

@@ -701,7 +701,6 @@ const FORBIDDEN_SDK_OPERATIONS = [
   'logout',
   'clearSession',
   'getProductDataPoint',
-  'getDeviceParamList',
 ] as const;
 
 const PERMITTED_SDK_MEMBERS = [
@@ -709,8 +708,6 @@ const PERMITTED_SDK_MEMBERS = [
   'getDevice',
   'getDevices',
   'login',
-  'off',
-  'on',
   'solveCaptcha',
   'submitVerifyCode',
 ] as const;
@@ -730,8 +727,6 @@ function recordingSdkClient() {
       session: { userId: 'synthetic-user', authToken: 'synthetic-token', raw: {} },
     })),
     disconnect: vi.fn(async () => undefined),
-    on: vi.fn(),
-    off: vi.fn(),
     getDevices: vi.fn(async () => [{ sn: 'synthetic-serial' }]),
     getDevice: vi.fn(async () => ({
       describe: () => ({

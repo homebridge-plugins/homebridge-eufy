@@ -94,6 +94,8 @@ export interface DashboardSnapshot {
   restartable?: boolean;
   /** The diagnostic conditions the live runtime holds active, absent where no runtime states them. */
   conditions?: ActiveCondition[];
+  /** Present when the published inventory was discovered on the account that owns a device. */
+  ownerAccount?: true;
 }
 
 export interface DashboardTracker {
@@ -142,6 +144,8 @@ function deviceClassOf(codec: DeviceManifest['codec']): DashboardDevice['deviceC
     light: 'light',
     printer: 'printer',
     display: 'other',
+    tracker: 'other',
+    care: 'other',
   };
   return classes[codec];
 }
@@ -157,8 +161,12 @@ function deviceClassOf(codec: DeviceManifest['codec']): DashboardDevice['deviceC
  * only on that camera, where it shares the accessory: a station is the security system, so `represented` already
  * governs it.
  */
-function projectDevice(manifest: DeviceManifest, representationEnabled: boolean | undefined): DashboardDevice {
-  const admission = describeHomeKitRepresentation(manifest);
+function projectDevice(
+  manifest: DeviceManifest,
+  representationEnabled: boolean | undefined,
+  matter?: boolean,
+): DashboardDevice {
+  const admission = describeHomeKitRepresentation(manifest, matter);
   const represented = admission.represented && representationEnabled !== false;
   const streams = admission.represented && manifest.capabilities.includes('camera');
   const preferences: DashboardDevice['preferences'] = admission.represented ? ['represented'] : [];
@@ -285,8 +293,10 @@ export async function readDashboard(
   accounts?: DashboardAccounts,
 ): Promise<DashboardSnapshot> {
   const record = await tracker.read();
-  const project = (snapshot: CompleteDeviceSnapshot | undefined): DashboardDevice[] =>
-    snapshot?.devices.map((manifest) => projectDevice(manifest, representationPreferences[manifest.sn])) ?? [];
+  const project = (snapshot: CompleteDeviceSnapshot | undefined, matter?: boolean): DashboardDevice[] =>
+    snapshot?.devices.map((manifest) => projectDevice(manifest, representationPreferences[manifest.sn], matter)) ?? [];
+  const owner = (snapshot: CompleteDeviceSnapshot | undefined) =>
+    snapshot?.ownerAccount ? { ownerAccount: true as const } : {};
   const active = await accounts?.active();
   if (active && record?.generation !== active.generation) {
     const discovered = active.snapshot.load() ?? undefined;
@@ -295,6 +305,7 @@ export async function readDashboard(
         state: 'restart-required',
         devices: project(discovered),
         warmUpCandidates: warmUpCandidatesOf(discovered),
+        ...owner(discovered),
       };
     }
   }
@@ -311,10 +322,11 @@ export async function readDashboard(
     return {
       state: stateOf(live.status),
       updatedAt: live.status.updatedAt,
-      devices: devices.map((device) => observed(device, observations)),
+      devices: project(record.snapshot, live.status.matter).map((device) => observed(device, observations)),
       warmUpCandidates,
       ...superseded(live),
       ...(live.status.conditions === undefined ? {} : { conditions: live.status.conditions }),
+      ...owner(record.snapshot),
     };
   }
   if (
@@ -322,7 +334,7 @@ export async function readDashboard(
     record.state !== 'failed' &&
     (!Number.isFinite(updatedAt) || age < -5_000 || age > DASHBOARD_FRESH_THRESHOLD_MS)
   ) {
-    return { state: 'stale', updatedAt: record.updatedAt, devices, warmUpCandidates };
+    return { state: 'stale', updatedAt: record.updatedAt, devices, warmUpCandidates, ...owner(record.snapshot) };
   }
-  return { state: stateOf(record), updatedAt: record.updatedAt, devices, warmUpCandidates };
+  return { state: stateOf(record), updatedAt: record.updatedAt, devices, warmUpCandidates, ...owner(record.snapshot) };
 }

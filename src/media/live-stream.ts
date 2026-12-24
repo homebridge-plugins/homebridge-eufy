@@ -1,5 +1,5 @@
 import type { LiveAudioFrame, LiveStreamConsumer, LiveVideoConfig, LiveVideoFrame, TalkbackHandle } from '@mega-yfue/eufy-sdk';
-import { LiveStreamStartError, StationKeyUnavailableError, StationUnreachableError } from '@mega-yfue/eufy-sdk';
+import { LiveStreamStartError, StationUnreachableError } from '@mega-yfue/eufy-sdk';
 import { createSocket } from 'node:dgram';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -132,13 +132,10 @@ function liveSourceFailure(error: unknown): LiveSessionFailure {
  * Why a source stopped producing, as this domain's bounded vocabulary.
  *
  * A station names its own failures apart from the camera's: every camera behind a base that did not connect
- * fails together, and a sealed start the station gave no key for does not resolve by retrying.
+ * fails together.
  */
-export function sourceFailure(error: unknown): 'station-unreachable' | 'station-key-unavailable' | 'source-error' {
-  if (error instanceof StationUnreachableError) {
-    return 'station-unreachable';
-  }
-  return error instanceof StationKeyUnavailableError ? 'station-key-unavailable' : 'source-error';
+export function sourceFailure(error: unknown): 'station-unreachable' | 'source-error' {
+  return error instanceof StationUnreachableError ? 'station-unreachable' : 'source-error';
 }
 
 /** One adaptation process, in the terms every adapted media session controls it by. */
@@ -277,7 +274,7 @@ export async function resolveFfmpegIdentity(
 
 interface ReservedMediaPort {
   readonly port: number;
-  onMessage(listener: () => void): void;
+  onMessage(listener: (datagram: Buffer) => void): void;
   close(): void | Promise<void>;
 }
 
@@ -366,7 +363,29 @@ function libx264Arguments(selection: NegotiatedLiveVideo): string[] {
     selection.level,
     '-pix_fmt',
     'yuv420p',
+    ...x264Asm(),
   ];
+}
+
+/**
+ * Whether `libx264` is held to plain Armv8 NEON for the rest of the process.
+ *
+ * x264 picks its SVE, SVE2, DotProd and I8MM kernels from the hardware capabilities the kernel reports, and some
+ * hypervisors on an Apple M4 report SVE2 the CPU does not have. `superfast` reaches x264's SVE kernels through
+ * deblocking, adaptive quantization and 4x4 and 8x8 analysis, all of which `ultrafast` skips, so such a guest codes
+ * `ultrafast` and dies of `SIGILL` on `superfast`. Every Armv8 CPU has NEON, so other hosts keep their kernels.
+ */
+let x264NeonOnly = false;
+
+/** Holds `libx264` to NEON once an arm64 adaptation dies of `SIGILL`, returning whether this exit is the one that did. */
+export function keepX264OnNeon(signal: NodeJS.Signals | null | undefined): boolean {
+  if (signal !== 'SIGILL' || process.arch !== 'arm64' || x264NeonOnly) return false;
+  return (x264NeonOnly = true);
+}
+
+/** The arguments that hold `libx264` to NEON once {@link keepX264OnNeon} has. */
+export function x264Asm(): string[] {
+  return x264NeonOnly ? ['-x264-params', 'asm=ARMv8,NEON'] : [];
 }
 
 /** The software encoder every selection no qualified hardware encoder serves is coded by. */
@@ -380,27 +399,6 @@ const CONSTANT_QUALITY: LiveVideoEncoder = {
   name: 'libx264',
   args: (selection) => [...libx264Arguments(selection), '-crf', String(CONSTANT_QUALITY_CRF)],
 };
-
-/**
- * What a `libx264` session changes from its own arguments for one guided live-media capture attempt, by the
- * attempt's index: a fixed rate in kbps, a VBV buffer of that many seconds of the rate, a preset, `-r` in place of
- * `-fpsmax`, and a declared limited colour range. Index 0 changes nothing, and so does an index past the last.
- * The negotiated profile, level, geometry, frame rate and keyframe interval are never changed.
- */
-const LIVE_ENCODE_VARIANTS: readonly {
-  kbps?: number;
-  bufferSeconds?: number;
-  preset?: string;
-  constantRate?: true;
-  colorRange?: true;
-}[] = [
-  {},
-  { preset: 'ultrafast', constantRate: true, colorRange: true, kbps: 1500, bufferSeconds: 2 },
-  { colorRange: true },
-  { constantRate: true },
-  { bufferSeconds: 2 },
-  { kbps: 1500, bufferSeconds: 2 },
-];
 
 /** The H.264 `profile_idc` of each negotiable profile. */
 const PROFILE_IDC = { baseline: 66, main: 77, high: 100 } as const;
@@ -832,6 +830,12 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
     /** Where the next adaptation this session sends on starts its RTP sequence, advanced for every one. */
     let videoSequence = 0;
     let rtcpReports = 0;
+    /**
+     * Sender and receiver reports (RTCP packet type 200 or 201) carrying at least one report block. SRTCP
+     * leaves the first eight bytes in clear, so the packet type (byte 1) and the report count (low five
+     * bits of byte 0) are read without decrypting; a feedback packet's low bits are a format, not a count.
+     */
+    let rtcpReceiving = 0;
     let lastRtcpAt: number | undefined;
     let streaming = false;
     const stoppingProcesses = new WeakSet<object>();
@@ -934,6 +938,7 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
           videoFailed ? 'failed' : 'requested',
           {
             reports: rtcpReports,
+            receiving: rtcpReceiving,
             ...(lastRtcpAt === undefined ? {} : { sinceLastReportMs: Date.now() - lastRtcpAt }),
           },
           ...(source === undefined ? (['sdk-source-acquisition'] as const) : []),
@@ -983,7 +988,12 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
       rtcpDeadline = setTimeout(() => failVideo('rtcp-timeout'), interval);
       rtcpDeadline.unref?.();
     };
-    videoPort.onMessage(resetRtcpDeadline);
+    videoPort.onMessage((datagram) => {
+      if ((datagram[1] === 200 || datagram[1] === 201) && datagram[0]! & 0x1f) {
+        rtcpReceiving += 1;
+      }
+      resetRtcpDeadline();
+    });
     /**
      * Adaptation reached the negotiated output, so the session is bounded from here by RTCP liveness
      * rather than by the start backstop. The initial grace is armed from this point because media may
@@ -1038,7 +1048,7 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
         receivedVideoKeyframe = true;
       }
       const inputChanged = adaptationConfig !== undefined && !canCode(adaptationConfig, videoConfig);
-      if (videoProcess && inputChanged && !frame.keyframe) {
+      if ((!videoProcess || inputChanged) && !frame.keyframe) {
         return;
       }
       if (videoProcess && frame.keyframe && inputChanged) {
@@ -1063,7 +1073,6 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
             video,
             encoder,
             outputArguments(targetAddress, transport.video, video.payloadType, video.ssrc, video.mtu, videoSequence),
-            negotiated.encodeVariant,
           ),
         );
         videoProcess = child;
@@ -1073,9 +1082,6 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
           event: 'started',
           cause: videoCause,
           encoder: encoderName,
-          ...(encoder === LIBX264 && LIVE_ENCODE_VARIANTS[negotiated.encodeVariant ?? -1]
-            ? { variant: negotiated.encodeVariant }
-            : {}),
           source: videoConfig.codec,
           sourceWidth: videoConfig.width,
           sourceHeight: videoConfig.height,
@@ -1113,6 +1119,11 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
             code,
             signal,
           );
+          if (!producedOutput && encoderName === 'libx264' && keepX264OnNeon(signal)) {
+            stoppingProcesses.add(child);
+            videoProcess = undefined;
+            return;
+          }
           if (!producedOutput && this.qualified.delete(encoderName)) {
             adaptationDiagnostics?.report({ role: 'live-video', event: 'encoder-disqualified', encoder: encoderName });
           }
@@ -1203,7 +1214,7 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
         return;
       }
       if (talkbackSink) {
-        if (talkbackHandle?.codec === 'aac-eld') {
+        if (talkbackHandle?.codec !== 'aac-lc') {
           return;
         }
         try {
@@ -1256,7 +1267,7 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
             sink.on('error', () => failTalkback('device-audio-failed'));
             if (handle.codec === 'aac-eld') {
               const reader = new FlvAacReader();
-              child.eld.on('data', (eldChunk: Buffer) => writeReturnFrames(child, reader, sink, eldChunk));
+              child.eld.on('data', (frames: Buffer) => writeReturnFrames(child.eld, reader, sink, frames));
               child.stdout.resume();
               transport.onTalkbackOutcome?.({ outcome: 'talking' });
               return;
@@ -1286,20 +1297,25 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
 
     /**
      * Write the access units completed by one ELD output chunk through the SDK's object-mode writable,
-     * holding fd 3 from the first refusal until that writable drains. What stays buffered is the SDK's
+     * holding that output from the first refusal until the writable drains. What stays buffered is the SDK's
      * bounded pacing queue and at most the rest of the one read that was in hand. A write that fails or
      * ends the talkback stops the loop.
      */
-    const writeReturnFrames = (child: ReturnAudioProcess, reader: FlvAacReader, sink: Writable, chunk: Buffer): void => {
+    const writeReturnFrames = (
+      output: Readable,
+      reader: FlvAacReader,
+      sink: Writable,
+      chunk: Buffer,
+    ): void => {
       for (const data of reader.push(chunk)) {
         if (stopped || talkbackEnded) {
           return;
         }
-        if (!sink.write(data) && !child.eld.isPaused()) {
-          child.eld.pause();
+        if (!sink.write(data) && !output.isPaused()) {
+          output.pause();
           sink.once('drain', () => {
             if (!stopped && !talkbackEnded) {
-              child.eld.resume();
+              output.resume();
             }
           });
         }
@@ -1309,9 +1325,9 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
     /**
      * Hand the accessory audio endpoint to FFmpeg and give the spawned process a bounded bind grace before
      * stream start is acknowledged. FFmpeg owns SRTP authentication, RTP AAC-ELD depacketization, decoding,
-     * the AAC-LC ADTS encoding on stdout, and the copy of HomeKit's AAC-ELD access units on fd 3; the SDK
-     * handle remains unopened until the process produces decoded audio, and the handle's `codec` then
-     * selects the ADTS output (stdout) or the ELD output (fd 3).
+     * the AAC-LC ADTS encoding on stdout and the copy of HomeKit's AAC-ELD access units on fd 3; the SDK handle
+     * remains unopened until the process produces decoded audio, and the handle's `codec` then selects the ADTS
+     * output (stdout) or the ELD output (fd 3).
      */
     const startReturnAudio = async (camera: LiveMediaSource, selection: NegotiatedLiveAudio | undefined): Promise<void> => {
       if (!camera.talkback || !selection || !transport.audio || !audioPort) {
@@ -1562,37 +1578,27 @@ function videoArguments(
   selection: NegotiatedLiveVideo,
   encoder: LiveVideoEncoder | 'copy',
   output: readonly string[],
-  variant?: number,
 ): string[] {
   if (encoder === 'copy') {
     return [...commonArguments('h264'), '-an', '-c:v', 'copy', ...output];
   }
   return [
     ...commonArguments(codec === 'h265' ? 'hevc' : codec),
-    ...encodeArguments(encoder, selection, variant),
+    ...encodeArguments(encoder, selection),
     ...output,
   ];
 }
 
-/**
- * What one encoder is given to code `selection`, between its input and its output, in a session and in qualification
- * alike. `variant` is a {@link LIVE_ENCODE_VARIANTS} index, and changes {@link LIBX264} alone.
- */
-function encodeArguments(encoder: LiveVideoEncoder, selection: NegotiatedLiveVideo, variant?: number): string[] {
-  const changes = (encoder === LIBX264 && variant !== undefined && LIVE_ENCODE_VARIANTS[variant]) || {};
-  const kbps = changes.kbps ?? videoBudgetInsideCeiling(selection);
-  const args = encoder.args(selection, `${kbps}k`);
-  if (changes.preset) args[args.indexOf('-preset') + 1] = changes.preset;
-  if (changes.bufferSeconds) args[args.indexOf('-bufsize') + 1] = `${kbps * changes.bufferSeconds}k`;
+/** What one encoder is given to code `selection`, between its input and its output, in a session and in qualification alike. */
+function encodeArguments(encoder: LiveVideoEncoder, selection: NegotiatedLiveVideo): string[] {
   return [
     '-an',
     '-c:v',
     encoder.name,
-    ...args,
-    ...(changes.colorRange ? ['-color_range', 'mpeg'] : []),
+    ...encoder.args(selection, `${videoBudgetInsideCeiling(selection)}k`),
     '-vf',
     `scale=${selection.width}:${selection.height}:force_original_aspect_ratio=decrease:force_divisible_by=2${encoder.upload ?? ''}`,
-    changes.constantRate ? '-r' : '-fpsmax',
+    '-fpsmax',
     String(selection.fps),
     '-g',
     String(selection.fps * 2),
@@ -1727,8 +1733,8 @@ function audioArguments(
 }
 
 /**
- * Decode HomeKit's controller-to-accessory AAC-ELD SRTP and emit both talkback inputs the SDK accepts: 16 kHz mono
- * AAC-LC in ADTS on stdout, and HomeKit's own AAC-ELD access units, copied unchanged, in FLV on fd 3. The opened
+ * Decode HomeKit's controller-to-accessory AAC-ELD SRTP and emit every talkback input the SDK accepts: 16 kHz mono
+ * AAC-LC in ADTS on stdout and HomeKit's own AAC-ELD access units, copied unchanged, in FLV on fd 3. The opened
  * handle's `codec` names the one that is fed; the other is drained. The SDK owns frame validation, the 640-byte
  * limit and pacing, so FFmpeg produces byte streams rather than imposing another clock.
  */

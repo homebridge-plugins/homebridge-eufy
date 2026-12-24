@@ -2,6 +2,7 @@ import { join } from 'node:path';
 
 import type {
   AnyDeviceEvent,
+  ArmingMode,
   AvailabilityObservation,
   Device,
   DeviceManifest,
@@ -20,7 +21,6 @@ import {
   reportRuntimeNotice,
   type PlatformLogger,
   type RuntimeState,
-  type UnconfirmedWrite,
 } from '../diagnostics.js';
 import { indexDeviceEvidence } from '../device/member-evidence.js';
 import { batteryLevel, cameraEnablementReader } from '../device/member-trust.js';
@@ -123,6 +123,8 @@ export interface RuntimeOwnerOptions {
   channel?: RuntimeChannelHost;
   /** The diagnostic conditions active now, which the live channel answers with the status. */
   conditions?: () => ActiveCondition[];
+  /** Whether the bridge runs Matter, which the live channel answers with the status. */
+  matter?: boolean;
   /** Starts one camera's live preview for the live channel, returning its stop, or nothing where it has none. */
   livePreview?: RuntimeLivePreview;
 }
@@ -136,7 +138,6 @@ export interface RuntimeRegistryView {
 
 export type RuntimeRegistryListener = (view: RuntimeRegistryView) => void;
 export type RuntimeEventListener = (event: AnyDeviceEvent) => void;
-export type RuntimeUnconfirmedWriteListener = (write: UnconfirmedWrite) => void;
 export type RuntimeStateListener = (state: RuntimeState) => void;
 
 /**
@@ -167,13 +168,13 @@ export class RuntimeOwner {
   private registryVersion = 0;
   private readonly registryListeners = new Set<RuntimeRegistryListener>();
   private readonly eventListeners = new Set<RuntimeEventListener>();
-  private readonly unconfirmedListeners = new Set<RuntimeUnconfirmedWriteListener>();
   private readonly stateListeners = new Set<RuntimeStateListener>();
   private stopping = false;
   private cleanupTerminalState?: 'authentication-required' | 'failed' | 'stopped';
   private readonly storageRoot?: string;
   private readonly persistence?: RuntimePersistence;
   private readonly conditions?: () => ActiveCondition[];
+  private readonly matter?: boolean;
   private readonly livePreview?: RuntimeLivePreview;
   private readonly shutdownTimeoutMs: number;
   private readonly rearmWindowMs: number;
@@ -200,6 +201,7 @@ export class RuntimeOwner {
     this.statusPublisher = options.statusPublisher;
     this.channel = options.channel;
     this.conditions = options.conditions;
+    this.matter = options.matter;
     this.livePreview = options.livePreview;
     if (this.storageRoot) {
       this.persistence = options.persistence ?? new AccountSessionPersistence(join(this.storageRoot, 'accounts'));
@@ -229,6 +231,16 @@ export class RuntimeOwner {
     return this.client?.deviceAvailability?.(serial);
   }
 
+  batteryPowered(serial: string): boolean {
+    return this.client?.batteryPowered?.(serial) === true;
+  }
+
+  setHouseMode(serial: string, mode: ArmingMode): Promise<void> {
+    return this.client?.setHouseMode
+      ? this.client.setHouseMode(serial, mode)
+      : Promise.reject(new Error('the runtime has no SDK client'));
+  }
+
   subscribeRegistry(listener: RuntimeRegistryListener): () => void {
     this.registryListeners.add(listener);
     return () => this.registryListeners.delete(listener);
@@ -237,15 +249,6 @@ export class RuntimeOwner {
   subscribeEvents(listener: RuntimeEventListener): () => void {
     this.eventListeners.add(listener);
     return () => this.eventListeners.delete(listener);
-  }
-
-  /**
-   * Follows a write the device acknowledged and never applied. Separate from the event subscription because
-   * it is an operation outcome and not device state: nothing about the device changed, which is the news.
-   */
-  subscribeUnconfirmedWrites(listener: RuntimeUnconfirmedWriteListener): () => void {
-    this.unconfirmedListeners.add(listener);
-    return () => this.unconfirmedListeners.delete(listener);
   }
 
   subscribeState(listener: RuntimeStateListener): () => void {
@@ -448,7 +451,6 @@ export class RuntimeOwner {
         }
         this.client = this.clientFactory(config, active, this.log);
         this.client.onEvent?.((event) => this.publishEvent(event));
-        this.client.onUnconfirmedWrite?.((write) => this.publishUnconfirmedWrite(write));
         this.client.onInventory?.((result) => {
           void this.applyRuntimeResult(active, result).catch(() => this.beginCleanup('failed'));
         });
@@ -480,7 +482,9 @@ export class RuntimeOwner {
     if (configuration.username?.trim().toLowerCase() !== active.account) {
       throw new Error('active account generation has mismatched configuration');
     }
-    return { active, config: configuration };
+    // The generation owns the sign-in; every other setting follows config.json, so an edit or a moved FFmpeg applies.
+    const { username, password, country, trustedDeviceName } = configuration;
+    return { active, config: { ...this.configuredConfig, username, password, country, trustedDeviceName } };
   }
 
   private createStatusPublisher(): RuntimeStatusPublisher {
@@ -512,6 +516,7 @@ export class RuntimeOwner {
     if (result.state === 'degraded') {
       let latestSnapshot = previousSnapshot;
       const completeTopology = result.complete === true;
+      if (!completeTopology) reportRuntimeNotice(this.log, 'discovery-incomplete');
       if (completeTopology) {
         this.acceptCompleteRegistry(active, result.registry, result.snapshot);
         latestSnapshot = result.snapshot;
@@ -706,6 +711,7 @@ export class RuntimeOwner {
       complete: published?.complete ?? false,
       updatedAt: new Date().toISOString(),
       ...(this.conditions === undefined ? {} : { conditions: this.conditions() }),
+      ...(this.matter === undefined ? {} : { matter: this.matter }),
     };
   }
 
@@ -846,16 +852,6 @@ export class RuntimeOwner {
         listener(view);
       } catch {
         reportRuntimeNotice(this.log, 'registry-subscriber-failed');
-      }
-    }
-  }
-
-  private publishUnconfirmedWrite(write: UnconfirmedWrite): void {
-    for (const listener of this.unconfirmedListeners) {
-      try {
-        listener(write);
-      } catch {
-        reportRuntimeNotice(this.log, 'event-subscriber-failed');
       }
     }
   }

@@ -161,12 +161,11 @@ describe('verification gate', () => {
   it('verifies at the publication commit and qualifies provenance during publication', () => {
     const release = workflow('release');
 
-    expect(npmScripts.prepublishOnly).toBe('npm run build && npm run qualify:release && npm run verify');
+    expect(npmScripts.prepublishOnly).toBe('npm run verify && npm run qualify:release');
     expect(release).toContain('run: npm ci --ignore-scripts');
     expect(release, 'the fetch shows the install script and fails when the binary does not run').toContain(
       'npm rebuild ffmpeg-for-homebridge --foreground-scripts\n          node_modules/ffmpeg-for-homebridge/ffmpeg -version',
     );
-    expect(release).toContain('run: npm run verify');
     expect(release).toMatch(/run: npm publish --tag .+ --provenance --access public$/m);
     expect(release).not.toMatch(/npm publish.*--ignore-scripts/);
   });

@@ -11,6 +11,8 @@ Start with one reproducible failure and the smallest relevant evidence.
 - [Authentication problems](/troubleshooting/authentication)
 - [Discovery and runtime problems](/troubleshooting/discovery-runtime)
 - [Node.js compatibility](/troubleshooting/node-compatibility)
+- [The Diagnostics menu](/troubleshooting/using-diagnostics)
+- [Known causes](/troubleshooting/known-causes)
 - [Collecting diagnostics safely](/troubleshooting/collecting-diagnostics)
 - [Validating a local plugin build](/troubleshooting/live-plugin-validation)
 - [Qualifying the live authentication handoff](/troubleshooting/live-authentication-handoff)

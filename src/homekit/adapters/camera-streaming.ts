@@ -1,5 +1,6 @@
+import { BlockList, isIPv6 } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import type { AnyDeviceEvent, CameraActions } from '@mega-yfue/eufy-sdk';
-import { NightVision } from '@mega-yfue/eufy-sdk';
 import type {
   CameraController,
   CameraRecordingConfiguration,
@@ -48,7 +49,6 @@ import type {
   SnapshotMode,
   TalkbackOutcome,
 } from '../../media/contracts.js';
-import { isBatteryPowered } from './battery.js';
 import { hasAdmittedDoorbellPress } from './doorbell.js';
 import { hasAdmittedMotionEvents, motionSensorService } from './motion.js';
 import type {
@@ -58,7 +58,7 @@ import type {
   AttachedAdapter,
   HomeKitAdapter,
   HomeKitDefinitions,
-  LiveEncodeAttempt,
+  GuidedDevice,
 } from '../adapter.js';
 
 export const CAMERA_STREAMING_ADAPTER_KEY = 'camera.streaming';
@@ -162,8 +162,8 @@ const CAMERA_STATUS_LED_READ = { id: 'camera.statusLed.read', kind: 'read', type
 const CAMERA_STATUS_LED_WRITE = { id: 'camera.statusLed.persistent-operation', kind: 'persistent-operation' } as const;
 
 /**
- * Night vision, presented on the same service. The SDK reports it as a three-value mode and HomeKit carries
- * one boolean, so the projection is this plugin's: see {@link nightVisionPresentation}.
+ * Night vision, presented on the same service. The SDK reports it as the product's own labelled modes and
+ * HomeKit carries one boolean, so the projection is this plugin's: see {@link nightVisionPresentation}.
  */
 const CAMERA_NIGHT_VISION_READ = { id: 'camera.nightVision.read', kind: 'read', type: 'enum', writable: true } as const;
 const CAMERA_NIGHT_VISION_WRITE = {
@@ -171,8 +171,21 @@ const CAMERA_NIGHT_VISION_WRITE = {
   kind: 'persistent-operation',
 } as const;
 
-/** The night-vision modes the SDK declares, which are the only readings this plugin will project. */
-const NIGHT_VISION_MODES: ReadonlySet<number> = new Set(Object.values(NightVision));
+/**
+ * The night-vision modes the SDK labels for this camera, the one labelled `Off`, and the one turned on when no lit
+ * mode was ever observed: the mode labelled `Infrared`, else the first other mode. Absent without an `Off` mode,
+ * because HomeKit's boolean has nothing to write for false.
+ */
+function nightVisionModes(
+  context: AdapterAttachmentContext,
+): { modes: ReadonlySet<number>; off: number; on: number } | undefined {
+  const labels = Object.entries(context.evidence.get(CAMERA_NIGHT_VISION_READ.id)?.labels ?? {});
+  const off = labels.find(([, label]) => /^off$/i.test(label.trim()));
+  const on = labels.find(([, label]) => /^infrared$/i.test(label.trim())) ?? labels.find((entry) => entry !== off);
+  return off && on
+    ? { modes: new Set(labels.map(([value]) => Number(value))), off: Number(off[0]), on: Number(on[0]) }
+    : undefined;
+}
 
 /**
  * How often an active live session re-reads the enablement observation.
@@ -322,15 +335,18 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
             ? 'adapter-missing'
             : 'missing-trigger',
   });
-  const prebufferLengthMs = recordingConfigured ? retainedPrebufferMs(context.evidence) : 0;
+  // Read on every pull: a doorbell unplugged or plugged in changes power without re-attaching.
+  const prebufferLengthMs = () => (recordingConfigured ? retainedPrebufferMs(context) : 0);
   const attachedToBase = context.device.stationSn !== undefined && context.device.stationSn !== context.device.sn;
-  const liveSourceOptions =
-    prebufferLengthMs > 0 || attachedToBase
+  const liveSourceOptions = () => {
+    const ms = prebufferLengthMs();
+    return ms > 0 || attachedToBase
       ? {
-          ...(prebufferLengthMs > 0 ? { preBufferSeconds: prebufferLengthMs / 1_000 } : {}),
+          ...(ms > 0 ? { preBufferSeconds: ms / 1_000 } : {}),
           ...(attachedToBase ? { lingerMs: ATTACHED_PULL_LINGER_MS } : {}),
         }
       : undefined;
+  };
   const openLiveSource = camera.live.bind(camera);
   const observed = observesCameraEnablement(camera, context.evidence);
   const enablement = cameraEnablementReader(camera, context.evidence);
@@ -352,16 +368,16 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
    * waiting for, and refuses every other camera behind it meanwhile.
    */
   const source: LiveMediaSource & SnapshotMediaSource & RecordingMediaSource = {
-    live: (options) => openLiveSource({ ...liveSourceOptions, ...options }),
+    live: (options) => openLiveSource({ ...liveSourceOptions(), ...options }),
     ...(storedAvailable ? { snapshotStored: camera.snapshotStored!.bind(camera) } : {}),
     ...(acquireLiveSnapshot
       ? {
           snapshotLive: (options: { signal?: AbortSignal } = {}) =>
-            acquireLiveSnapshot({ ...liveSourceOptions, ...options }),
+            acquireLiveSnapshot({ ...liveSourceOptions(), ...options }),
         }
       : {}),
     ...(recordingAvailable ? { recordFragments: camera.recordFragments!.bind(camera) } : {}),
-    ...(openTalkback ? { talkback: () => openTalkback(liveSourceOptions) } : {}),
+    ...(openTalkback ? { talkback: () => openTalkback(liveSourceOptions()) } : {}),
   };
   const existing = CAMERA_STREAMING_STATES.get(context.accessory);
   const owner = Symbol('camera-streaming-owner');
@@ -395,7 +411,7 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
     media: context.liveMedia,
     ...(context.snapshotMedia ? { snapshotMedia: context.snapshotMedia } : {}),
     ...(context.liveVideoSettings ? { liveVideoSettings: context.liveVideoSettings } : {}),
-    ...(context.liveEncodeAttempt ? { liveEncodeAttempt: context.liveEncodeAttempt } : {}),
+    ...(context.guidedDevice ? { guidedDevice: context.guidedDevice } : {}),
     audioEnabled: context.audioEnabled !== false,
     snapshotMode,
     enablement,
@@ -418,6 +434,7 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
         ...(binding.stationSn ? { stationSn: binding.stationSn } : {}),
         ...(binding.stations ? { stations: binding.stations } : {}),
         source,
+        ...(context.snapshotMedia ? { snapshotMedia: context.snapshotMedia } : {}),
         media: context.recordingMedia!,
         audioEnabled: context.audioEnabled !== false,
         prebufferLengthMs,
@@ -452,7 +469,9 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
   }
 
   const delegate = new LiveCameraDelegate(device.sn, binding, context.hap);
-  const recording = recordingConfigured ? new RecordingCameraDelegate(recordingBinding, context.hap) : undefined;
+  const recording = recordingConfigured
+    ? new RecordingCameraDelegate(recordingBinding, context.hap, delegate.snapshotScope)
+    : undefined;
   const controller = new context.hap.CameraController(
     {
       cameraStreamCount: 2,
@@ -589,8 +608,8 @@ function recordingOptions(context: AdapterAttachmentContext, press: boolean) {
  * the call that opens the source; no source-creating path may silently decide that later recordings retain
  * nothing.
  */
-function retainedPrebufferMs(evidence: AdapterAttachmentContext['evidence']): number {
-  return isBatteryPowered(evidence) ? 0 : RECORDING_PREBUFFER_MS;
+function retainedPrebufferMs(context: AdapterAttachmentContext): number {
+  return context.batteryPowered?.() ? 0 : RECORDING_PREBUFFER_MS;
 }
 
 function attachment(
@@ -891,36 +910,31 @@ function homeKitActiveOperation(
     if (!operable || connection === undefined || enablement() === enable) {
       return;
     }
-    try {
-      await issue(
-        'camera',
-        'enabled',
-        () => camera.setEnabled!(enable),
-        () => undefined,
-      );
-    } catch (error) {
-      const enabled = enablement();
-      if (enabled !== undefined) {
-        active.updateValue(
-          enabled ? hap.Characteristic.HomeKitCameraActive.ON : hap.Characteristic.HomeKitCameraActive.OFF,
-        );
-      }
-      throw error;
-    }
+    await issue(
+      'camera',
+      'enabled',
+      () => camera.setEnabled!(enable),
+      (failed) => {
+        const enabled = enablement();
+        if (failed && enabled !== undefined) {
+          active.updateValue(
+            enabled ? hap.Characteristic.HomeKitCameraActive.ON : hap.Characteristic.HomeKitCameraActive.OFF,
+          );
+        }
+      },
+    );
   });
 }
 
 /**
- * Presents night vision as the one boolean HomeKit carries, over the three modes the SDK reports.
+ * Presents night vision as the one boolean HomeKit carries, over the modes the SDK labels for this camera.
  *
  * `Off` is the only mode that is not night vision, so anything else reads as on. Turning it on again restores
- * the mode this camera last reported for itself rather than a mode chosen here, because full colour night
- * vision is not offered by every model — the SDK says so, and writing infrared blindly would silently
- * downgrade a camera whose owner had chosen colour. That mode is retained on the accessory, so it survives a
- * reconciliation and a restart: an attachment-local memory would be empty exactly when the camera currently
- * reads off, which is when the restore matters. A camera whose lit mode has never been observed at all is
- * turned on to infrared, which is the mode the SDK reports for every family and the one it says a model may
- * offer without offering colour.
+ * the mode this camera last reported for itself rather than a mode chosen here, because the modes differ per
+ * product and writing one blindly would silently change a camera whose owner had chosen another. That mode is
+ * retained on the accessory, so it survives a reconciliation and a restart: an attachment-local memory would be
+ * empty exactly when the camera currently reads off, which is when the restore matters. A camera whose lit mode
+ * has never been observed at all is turned on to {@link nightVisionModes}' default.
  *
  * A reading outside the modes the SDK declares is refused rather than projected, because "not off" would
  * otherwise make any unexpected number read as night vision and be written back as a mode.
@@ -931,24 +945,22 @@ function nightVisionPresentation(
   { camera, issue, readNumber }: Pick<OperatingModeControls, 'camera' | 'issue' | 'readNumber'>,
 ): void {
   const { hap } = context;
+  const { modes, off, on } = nightVisionModes(context)!;
   interface NightVisionContext {
     homebridgeEufyCameraNightVision?: { version: 1; mode: number };
   }
   const retained = (context.accessory.context ?? {}) as NightVisionContext;
   context.accessory.context = retained;
   const stored = retained.homebridgeEufyCameraNightVision;
-  let lit =
-    stored?.version === 1 && NIGHT_VISION_MODES.has(stored.mode) && stored.mode !== NightVision.Off
-      ? stored.mode
-      : undefined;
+  let lit = stored?.version === 1 && modes.has(stored.mode) && stored.mode !== off ? stored.mode : undefined;
   const mode = (): number => {
     const reading = readNumber(
       'camera',
       'nightVision',
       () => camera.nightVision,
-      (value) => NIGHT_VISION_MODES.has(value),
+      (value) => modes.has(value),
     );
-    if (reading !== NightVision.Off && lit !== reading) {
+    if (reading !== off && lit !== reading) {
       lit = reading;
       retained.homebridgeEufyCameraNightVision = { version: 1, mode: reading };
       context.persist();
@@ -956,19 +968,19 @@ function nightVisionPresentation(
     return reading;
   };
   const characteristic = service.getCharacteristic(hap.Characteristic.NightVision);
-  characteristic.onGet(() => mode() !== NightVision.Off);
+  characteristic.onGet(() => mode() !== off);
   characteristic.onSet((value: unknown) => {
     if (typeof value !== 'boolean') {
       throw new hap.HapStatusError(hap.HAPStatus.INVALID_VALUE_IN_REQUEST);
     }
-    const requested = value ? (lit ?? NightVision.Infrared) : NightVision.Off;
+    const requested = value ? (lit ?? on) : off;
     return issue(
       'camera',
       'nightVision',
       () => camera.setNightVision!(requested),
       () => {
         try {
-          characteristic.updateValue(mode() !== NightVision.Off);
+          characteristic.updateValue(mode() !== off);
         } catch {}
       },
     );
@@ -979,6 +991,7 @@ function nightVisionPresentation(
 function presentsNightVision(context: AdapterAttachmentContext, camera: CameraActions): boolean {
   return (
     satisfiesMemberRequirements(context.evidence, [CAMERA_NIGHT_VISION_READ, CAMERA_NIGHT_VISION_WRITE]) &&
+    nightVisionModes(context) !== undefined &&
     typeof camera.setNightVision === 'function' &&
     !untrusted(camera, 'nightVision')
   );
@@ -1097,6 +1110,9 @@ function availabilityObservation(
   };
 }
 
+/** How often a streaming HomeKit session refreshes the camera's retained image from its warm source. */
+const WARM_CAPTURE_INTERVAL_MS = 120_000;
+
 interface PendingSession {
   prepared: PreparedLiveMedia;
   videoSsrc: number;
@@ -1104,9 +1120,12 @@ interface PendingSession {
   selection?: StartStreamRequest;
   source?: LiveMediaSource & SnapshotMediaSource;
   snapshotMedia?: SnapshotMediaAdapter;
-  capturedFallback?: boolean;
+  /** Keeps the retained image current from this session's warm source for as long as it is streaming. */
+  warmCapture?: ReturnType<typeof setInterval>;
   /** The family of address this session's media is sent to, as the prepare request declared it. */
   addressVersion: 'ipv4' | 'ipv6';
+  /** The address this session's media is sent to, as the prepare request declared it. It is never recorded. */
+  targetAddress: string;
 }
 
 /**
@@ -1143,7 +1162,7 @@ interface LiveCameraBinding {
   readonly media: LiveMediaAdapter;
   readonly snapshotMedia?: SnapshotMediaAdapter;
   readonly liveVideoSettings?: LiveVideoSettings;
-  readonly liveEncodeAttempt?: AdapterAttachmentContext['liveEncodeAttempt'];
+  readonly guidedDevice?: AdapterAttachmentContext['guidedDevice'];
   readonly audioEnabled: boolean;
   readonly snapshotMode: SnapshotMode;
   readonly enablement: () => boolean | undefined;
@@ -1182,7 +1201,7 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
   private readonly stationHolds = new Map<string, () => void>();
   /** Started requests still waiting for an outcome, so one that never reaches either can say so. */
   private readonly unaccounted = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly snapshotScope: SnapshotAcquisitionScope;
+  readonly snapshotScope: SnapshotAcquisitionScope;
   private acceptingSessions = true;
   private refused = false;
   private capacityRefused = false;
@@ -1379,10 +1398,20 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
           outcome.outcome === 'streaming' &&
           session?.source &&
           session.snapshotMedia?.captureFromWarmLive &&
-          !session.capturedFallback
+          !session.warmCapture
         ) {
-          session.capturedFallback = true;
-          void session.snapshotMedia.captureFromWarmLive(this.snapshotScope, session.source).catch(() => undefined);
+          const current = session;
+          const warmSource = session.source;
+          const captureWarm = session.snapshotMedia.captureFromWarmLive.bind(session.snapshotMedia);
+          const capture = () => void captureWarm(this.snapshotScope, warmSource).catch(() => undefined);
+          capture();
+          current.warmCapture = setInterval(() => {
+            if (this.sessions.get(request.sessionID) === current) {
+              capture();
+            } else {
+              clearInterval(current.warmCapture);
+            }
+          }, WARM_CAPTURE_INTERVAL_MS).unref();
         }
       },
       onSessionReleased: this.binding.reportRelease,
@@ -1392,6 +1421,7 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
       prepared,
       videoSsrc,
       addressVersion: request.addressVersion,
+      targetAddress: request.targetAddress,
       ...(audioSsrc === undefined ? {} : { audioSsrc }),
       ...(this.binding.snapshotMedia ? { snapshotMedia: this.binding.snapshotMedia } : {}),
     };
@@ -1418,6 +1448,10 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
     };
   }
 
+  /**
+   * Answers a start once its media is launched, not once the source is acquired: acquisition may take longer
+   * than HomeKit waits for the answer. A start that fails later ends the session through its video failure.
+   */
   handleStreamRequest(request: StreamingRequest, callback: StreamRequestCallback): void {
     if (request.type === 'stop') {
       this.release(request.sessionID);
@@ -1461,8 +1495,13 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
     }
     session.selection = request;
     const video = negotiatedVideo(request.video, session.videoSsrc, this.hap);
-    const attempt = this.binding.liveEncodeAttempt?.();
-    this.traceSelection('start', video, session.addressVersion, attempt);
+    const guided = this.binding.guidedDevice?.();
+    this.traceSelection(
+      'start',
+      video,
+      session.addressVersion,
+      guided && { ...guided, ...onHostSubnet(session.targetAddress) },
+    );
     this.watchForOutcome(request.sessionID);
     const source = this.binding.source;
     session.source = source;
@@ -1470,7 +1509,6 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
     void session.prepared
       .start(source, {
         video,
-        ...(attempt?.variant === undefined ? {} : { encodeVariant: attempt.variant }),
         ...(this.binding.audioEnabled && session.audioSsrc !== undefined
           ? {
               audio: {
@@ -1484,13 +1522,8 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
             }
           : {}),
       })
-      .then(
-        () => callback(),
-        (error: unknown) => {
-          this.release(request.sessionID);
-          callback(error instanceof Error ? error : new Error('stream failed'));
-        },
-      );
+      .catch(() => this.release(request.sessionID));
+    callback();
   }
 
   /**
@@ -1542,10 +1575,10 @@ class LiveCameraDelegate implements CameraStreamingDelegate {
     operation: 'start' | 'reconfigure',
     video: NegotiatedLiveVideo,
     addressVersion: 'ipv4' | 'ipv6',
-    attempt?: LiveEncodeAttempt,
+    guided?: GuidedDevice & { local?: boolean },
   ): void {
     this.binding.reportSelection?.({
-      ...attempt,
+      ...guided,
       event: 'live-video-selected',
       operation,
       profile: video.profile,
@@ -1695,10 +1728,12 @@ interface RecordingCameraBinding {
   readonly stationSn?: string;
   /** Where a recording is recorded, so a still stands aside for it and a live view takes the station from it. */
   readonly stations?: StationLiveSessionRegistry;
-  readonly source: RecordingMediaSource;
+  readonly source: RecordingMediaSource & SnapshotMediaSource;
+  /** Retains one still from the source a recording already holds open, as a live view does. */
+  readonly snapshotMedia?: SnapshotMediaAdapter;
   readonly media: RecordingMediaAdapter;
   readonly audioEnabled: boolean;
-  readonly prebufferLengthMs: number;
+  readonly prebufferLengthMs: () => number;
   readonly enablement: () => boolean | undefined;
   readonly reportRecording: (outcome: RecordingOutcome) => void;
   /** Reports `disabled` when a recording was refused before any transport was opened. */
@@ -1724,6 +1759,7 @@ class RecordingCameraDelegate implements CameraRecordingDelegate {
   constructor(
     private binding: RecordingCameraBinding | undefined,
     private readonly hap: HomeKitDefinitions,
+    private readonly snapshotScope: SnapshotAcquisitionScope,
   ) {}
 
   /**
@@ -1795,8 +1831,13 @@ class RecordingCameraDelegate implements CameraRecordingDelegate {
       binding.stationSn && binding.stations
         ? binding.stations.hold(binding.stationSn, binding.serial, 'recording')
         : undefined;
+    let captured = false;
     try {
       for await (const fragment of recording) {
+        if (!captured) {
+          captured = true;
+          void binding.snapshotMedia?.captureFromWarmLive?.(this.snapshotScope, binding.source).catch(() => undefined);
+        }
         yield { data: fragment.data, isLast: fragment.last };
         if (fragment.last) {
           return;
@@ -1862,7 +1903,7 @@ class RecordingCameraDelegate implements CameraRecordingDelegate {
       level: h264Level(configuration.videoCodec.parameters.level, this.hap),
       iFrameIntervalMs: configuration.videoCodec.parameters.iFrameInterval,
       fragmentLengthMs: configuration.mediaContainerConfiguration.fragmentLength,
-      prebufferLengthMs: Math.max(0, Math.min(configuration.prebufferLength, binding.prebufferLengthMs)),
+      prebufferLengthMs: Math.max(0, Math.min(configuration.prebufferLength, binding.prebufferLengthMs())),
       ...(audio ? { audio } : {}),
     };
   }
@@ -1905,4 +1946,23 @@ class RecordingCameraDelegate implements CameraRecordingDelegate {
     }
     return Boolean(service.getCharacteristic(this.hap.Characteristic.RecordingAudioActive).value);
   }
+}
+
+/**
+ * Whether `address` lies inside the subnet of one of this host's network interfaces. An IPv6 address outside them is
+ * only stated as outside when the host has a global or unique local IPv6 address to compare it with.
+ */
+function onHostSubnet(address: string): { local?: boolean } {
+  const subnets = new BlockList();
+  let routable = false;
+  for (const own of Object.values(networkInterfaces()).flat()) {
+    const [network, prefix] = own?.cidr?.split('/') ?? [];
+    if (!network) continue;
+    subnets.addSubnet(network, Number(prefix), own!.family === 'IPv6' ? 'ipv6' : 'ipv4');
+    routable ||= own!.family === 'IPv6' && !own!.internal && !network.startsWith('fe80');
+  }
+  const bare = address.split('%')[0];
+  const ipv6 = isIPv6(bare);
+  if (subnets.check(bare, ipv6 ? 'ipv6' : 'ipv4')) return { local: true };
+  return !ipv6 || routable ? { local: false } : {};
 }

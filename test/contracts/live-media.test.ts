@@ -14,7 +14,7 @@ import type {
   TalkbackHandle,
 } from '@mega-yfue/eufy-sdk';
 import { LiveStreamStartError } from '@mega-yfue/eufy-sdk';
-import { StationKeyUnavailableError, StationUnreachableError } from '@mega-yfue/eufy-sdk';
+import { StationUnreachableError } from '@mega-yfue/eufy-sdk';
 import bundledFfmpegPath from 'ffmpeg-for-homebridge';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -236,7 +236,7 @@ class SyntheticTalkback extends EventEmitter implements TalkbackHandle {
 
   constructor(readonly codec: TalkbackCodec = 'aac-lc') {
     super();
-    this.sink = codec === 'aac-eld' ? new PassThrough({ objectMode: true, highWaterMark: 4 }) : new PassThrough();
+    this.sink = codec !== 'aac-lc' ? new PassThrough({ objectMode: true, highWaterMark: 4 }) : new PassThrough();
     this.sink.on('data', (chunk: Buffer) => this.written.push(Buffer.from(chunk)));
   }
 
@@ -352,7 +352,7 @@ async function liveSession(
   const inputs: StallingAdaptationInput[] = [];
   const spawned: string[][] = [];
   const notices: AdaptationNotice[] = [];
-  let receiverReport: (() => void) | undefined;
+  let receiverReport: ((datagram: Buffer) => void) | undefined;
   const media = new FfmpegLiveMedia(
     '/synthetic/ffmpeg',
     { report: (notice) => notices.push(notice) },
@@ -409,7 +409,7 @@ async function liveSession(
     notices,
     start: (): Promise<void> =>
       prepared.start(source ?? { live: async () => stream }, { video, ...(audio ? { audio } : {}) }),
-    receiverReport: (): void => receiverReport?.(),
+    receiverReport: (datagram: Buffer): void => receiverReport?.(datagram),
   };
 }
 
@@ -915,7 +915,7 @@ describe('live media adaptation', () => {
     session.stream.audio({ codec: 'aac', data: Buffer.alloc(4) });
     await settle();
     const replaced = session.children[1]!;
-    session.stream.audio({ codec: 'opus', data: Buffer.alloc(4) });
+    session.stream.audio({ codec: 'g711a', data: Buffer.alloc(4) });
     await settle();
 
     replaced.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
@@ -1023,11 +1023,26 @@ describe('live media adaptation', () => {
     ]);
   });
 
+  it('counts the receiver reports that say the controller receives media', async () => {
+    const session = await liveSession();
+    await session.start();
+
+    session.receiverReport(Buffer.from([0x80, 201]));
+    session.receiverReport(Buffer.from([0x81, 201]));
+    session.receiverReport(Buffer.from([0x81, 205]));
+    session.prepared.stop();
+
+    expect(session.released).toHaveBeenCalledExactlyOnceWith(
+      'requested',
+      expect.objectContaining({ reports: 3, receiving: 1 }),
+    );
+  });
+
   it('does not let an early receiver report bound a session before its media starts', async () => {
     vi.useFakeTimers();
     const session = await liveSession();
     await session.start();
-    session.receiverReport();
+    session.receiverReport(Buffer.from([0x80, 201]));
 
     await vi.advanceTimersByTimeAsync(20_000);
 
@@ -1969,17 +1984,14 @@ describe('live media adaptation', () => {
    * Reported as `source-error`, both read as the camera's fault. The stage stays `sdk-source-acquisition`,
    * because that is where the session ended.
    */
-  it('names a station that could not be reached, and one that withheld its key', async () => {
-    for (const [error, reason] of [
-      [new StationUnreachableError(20_000), 'station-unreachable'],
-      [new StationKeyUnavailableError(), 'station-key-unavailable'],
-    ] as const) {
-      const session = await liveSession({ live: () => Promise.reject(error) });
-      await expect(session.start()).rejects.toThrow();
+  it('names a station that could not be reached', async () => {
+    const session = await liveSession({ live: () => Promise.reject(new StationUnreachableError(20_000)) });
+    await expect(session.start()).rejects.toThrow();
 
-      expect(session.outcomes).toEqual([{ outcome: 'failed', reason, stage: 'sdk-source-acquisition' }]);
-      expect(session.onVideoFailure).toHaveBeenCalledOnce();
-    }
+    expect(session.outcomes).toEqual([
+      { outcome: 'failed', reason: 'station-unreachable', stage: 'sdk-source-acquisition' },
+    ]);
+    expect(session.onVideoFailure).toHaveBeenCalledOnce();
   });
 
   it('bounds stalled source acquisition and no-RTCP sessions', async () => {
@@ -2144,7 +2156,7 @@ describe('isolated return-audio adaptation', () => {
   it('copies HomeKit return audio, unchanged AAC-ELD, into FLV on fd 3', async () => {
     const session = await talkbackSession(async () => new SyntheticTalkback());
     const args = session.returnedArgs[0]!;
-    const fd3 = args.slice(args.lastIndexOf('-map'));
+    const fd3 = args.slice(args.indexOf('pipe:1') + 1, args.indexOf('pipe:3') + 1);
     expect(fd3).toEqual([
       '-map',
       '0:a:0',
@@ -2641,11 +2653,7 @@ function hardwareMedia({ copy = false, constantQuality = false, small = false } 
     copy,
     constantQuality,
   );
-  const open = async (
-    video: NegotiatedLiveVideo = QUALIFIED_MAIN,
-    liveVideoSettings?: LiveVideoSettings,
-    encodeVariant?: number,
-  ) => {
+  const open = async (video: NegotiatedLiveVideo = QUALIFIED_MAIN, liveVideoSettings?: LiveVideoSettings) => {
     const stream = new SyntheticLiveStream();
     const prepared = await media.prepare({
       ...(liveVideoSettings ? { liveVideoSettings } : {}),
@@ -2658,10 +2666,7 @@ function hardwareMedia({ copy = false, constantQuality = false, small = false } 
         srtpSalt: Buffer.alloc(14),
       },
     });
-    await prepared.start(
-      { live: async () => stream },
-      { video, ...(encodeVariant === undefined ? {} : { encodeVariant }) },
-    );
+    await prepared.start({ live: async () => stream }, { video });
     stream.video(KEYFRAME);
     const args = spawned.at(-1)!;
     return { prepared, child: children.at(-1)!, encoder: args[args.indexOf('-c:v') + 1], args };
@@ -3105,46 +3110,6 @@ describe('live output frame rate', () => {
 });
 
 /**
- * A guided live-media capture codes each attempt of a `libx264` session with one fixed change to its arguments, by
- * the attempt's index, and leaves every other encoder, and every index past the last, on its own arguments.
- */
-describe('live encode variants', () => {
-  it('changes one fixed set of libx264 arguments per attempt', async () => {
-    const vf = ['-vf', 'scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2'];
-    const keyframes = ['30', '-g', '60', '-keyint_min', '60', '-sc_threshold', '0'];
-    const libx264 = (preset: string, rate: string, buffer: string) => [
-      ...['-c:v', 'libx264', '-preset', preset, '-tune', 'zerolatency', '-threads', '4'],
-      ...['-profile:v', 'main', '-level:v', '3.1'],
-      ...['-pix_fmt', 'yuv420p', '-b:v', rate, '-maxrate', rate, '-bufsize', buffer],
-    ];
-    const { notices, open } = hardwareMedia();
-    const slices = [];
-    for (const variant of [undefined, 0, 1, 2, 3, 4, 5, 6]) {
-      slices.push(encoderSlice((await open(QUALIFIED_MAIN, undefined, variant)).args));
-    }
-    const unchanged = [...libx264('superfast', '287k', '287k'), ...vf, '-fpsmax', ...keyframes];
-    expect(slices).toEqual([
-      unchanged,
-      unchanged,
-      [...libx264('ultrafast', '1500k', '3000k'), '-color_range', 'mpeg', ...vf, '-r', ...keyframes],
-      [...libx264('superfast', '287k', '287k'), '-color_range', 'mpeg', ...vf, '-fpsmax', ...keyframes],
-      [...libx264('superfast', '287k', '287k'), ...vf, '-r', ...keyframes],
-      [...libx264('superfast', '287k', '574k'), ...vf, '-fpsmax', ...keyframes],
-      [...libx264('superfast', '1500k', '3000k'), ...vf, '-fpsmax', ...keyframes],
-      unchanged,
-    ]);
-    expect(notices.map(({ variant }) => variant)).toEqual([undefined, 0, 1, 2, 3, 4, 5, undefined]);
-
-    const quality = hardwareMedia({ constantQuality: true });
-    const constant = await quality.open(QUALIFIED_MAIN, undefined, 1);
-    expect(constant.args).toEqual((await quality.open()).args);
-    expect(quality.notices[0], 'a variant that changed nothing is not recorded as applied').not.toHaveProperty(
-      'variant',
-    );
-  });
-});
-
-/**
  * `-g` and `-keyint_min` are the negotiated frame rate doubled, and scene-cut detection is off, so a live
  * session refreshes every two negotiated seconds and nothing else inserts one.
  *
@@ -3244,5 +3209,31 @@ describe('live output bit rate', () => {
     expect(args[args.indexOf('-maxrate') + 1]).toBe('1k');
     expect(args[args.indexOf('-bufsize') + 1]).toBe('1k');
     session.prepared.stop();
+  });
+});
+
+/** Last in the file, because holding `libx264` to NEON lasts for the rest of the process. */
+describe('an arm64 host that dies of SIGILL', () => {
+  it('re-runs the encode on NEON at the next keyframe instead of failing the session', async () => {
+    const arch = Object.getOwnPropertyDescriptor(globalThis.process, 'arch')!;
+    Object.defineProperty(globalThis.process, 'arch', { value: 'arm64' });
+    try {
+      const session = await liveSession();
+      await session.start();
+      session.stream.video(KEYFRAME);
+      session.children[0]!.emit('exit', null, 'SIGILL');
+      await settle();
+      session.stream.video({ ...KEYFRAME, keyframe: false });
+      session.stream.video(KEYFRAME);
+
+      expect(session.outcomes).toEqual([]);
+      expect(session.spawned).toHaveLength(2);
+      expect(session.spawned[0]).not.toContain('-x264-params');
+      const args = session.spawned[1]!;
+      expect(args[args.indexOf('-x264-params') + 1]).toBe('asm=ARMv8,NEON');
+      session.prepared.stop();
+    } finally {
+      Object.defineProperty(globalThis.process, 'arch', arch);
+    }
   });
 });

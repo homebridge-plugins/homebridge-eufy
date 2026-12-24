@@ -6,7 +6,6 @@ import type { AvailabilityObservation, CameraActions } from '@mega-yfue/eufy-sdk
 import {
   CapabilityNotSupportedError,
   LiveSnapshotUnavailableError,
-  NightVision,
   StationUnreachableError,
   StoredSnapshotUnavailableError,
   unreflectedMembers,
@@ -383,6 +382,10 @@ function enablementWriteEvidence(evidence: AdapterAttachmentContext['evidence'])
   ]);
 }
 
+/** A product's night-vision modes, as the SDK labels them from its description. */
+const NightVision = { Off: 100, Infrared: 102, FullColor: 103 } as const;
+const NIGHT_VISION_LABELS = { 100: 'Off', 101: 'Infrared On', 102: 'Infrared', 103: 'Color' };
+
 /** The exact night-vision evidence that admits presenting and operating a camera's night vision. */
 function nightVisionEvidence(
   evidence: AdapterAttachmentContext['evidence'],
@@ -392,7 +395,14 @@ function nightVisionEvidence(
     ...evidence,
     [
       'camera.nightVision.read',
-      { id: 'camera.nightVision.read', kind: 'read' as const, type: 'enum' as const, writable: true, ...overrides },
+      {
+        id: 'camera.nightVision.read',
+        kind: 'read' as const,
+        type: 'enum' as const,
+        writable: true,
+        labels: NIGHT_VISION_LABELS,
+        ...overrides,
+      },
     ],
     [
       'camera.nightVision.persistent-operation',
@@ -510,7 +520,7 @@ describe('camera streaming bundle adapter', () => {
     ).toEqual([]);
 
     state.value = true;
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(retained);
+    await expect(callSnapshot(controller.delegate)).resolves.toEqual(jpeg('synthetic disabled still'));
   });
 
   it('fails closed without acquisition or retained disclosure when the disabled image is unusable', async () => {
@@ -698,7 +708,7 @@ describe('camera streaming bundle adapter', () => {
   });
 
   it('serves a Refresh snapshot from the last successful image and rate-limits live refresh', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout'] });
     const target = new Accessory(
       'Synthetic refresh snapshot camera',
       uuid.generate('synthetic-refresh-snapshot-camera'),
@@ -727,7 +737,9 @@ describe('camera streaming bundle adapter', () => {
       delegate: CameraStreamingDelegate;
     };
 
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(retained);
+    const waited = callSnapshot(controller.delegate);
+    await vi.advanceTimersByTimeAsync(3_000);
+    await expect(waited).resolves.toEqual(retained);
     expect(snapshotLive).toHaveBeenCalledOnce();
 
     await expect(callSnapshot(controller.delegate)).resolves.toEqual(retained);
@@ -739,11 +751,13 @@ describe('camera streaming bundle adapter', () => {
     expect(snapshotLive).toHaveBeenCalledOnce();
 
     vi.setSystemTime(Date.now() + 600_000);
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(refreshed);
+    const due = callSnapshot(controller.delegate);
+    await vi.advanceTimersByTimeAsync(3_000);
+    await expect(due).resolves.toEqual(refreshed);
     expect(snapshotLive).toHaveBeenCalledTimes(2);
 
     vi.setSystemTime(Date.now() + 600_000);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await vi.advanceTimersByTimeAsync(20);
     expect(snapshotLive).toHaveBeenCalledTimes(2);
   });
 
@@ -1709,6 +1723,48 @@ describe('camera streaming bundle adapter', () => {
     expect(stop).toHaveBeenCalledOnce();
   });
 
+  /** A guided start records whether HomeKit asked for the video inside a subnet of this host, never the address. */
+  it('records whether a guided start targets the host network', async () => {
+    const target = new Accessory(
+      'Synthetic camera',
+      uuid.generate('synthetic-guided-camera'),
+    ) as unknown as PlatformAccessory;
+    const configureController = vi.spyOn(target, 'configureController');
+    const prepared: PreparedLiveMedia = {
+      videoPort: 41000,
+      start: vi.fn(async () => undefined),
+      stop: vi.fn(),
+    };
+    const trace = vi.fn();
+    CAMERA_STREAMING_ADAPTER.attach({
+      device: { camera: () => ({ live: vi.fn() }) } as never,
+      evidence: snapshotEvidence(),
+      accessory: target,
+      hap: HAP,
+      liveMedia: { prepare: vi.fn(async () => prepared) },
+      audioEnabled: false,
+      diagnose: vi.fn(),
+      observed: vi.fn(),
+      trace,
+      persist: vi.fn(),
+      guidedDevice: () => ({ device: 0 }),
+    } satisfies AdapterAttachmentContext);
+    const { delegate } = configureController.mock.calls[0][0] as CameraController & {
+      delegate: CameraStreamingDelegate;
+    };
+
+    for (const [targetAddress, local] of [
+      ['127.0.0.1', true],
+      ['192.0.2.10', false],
+    ] as const) {
+      const request = { ...prepareRequest(`synthetic-${local}`), targetAddress };
+      const response = await callPrepare(delegate, request);
+      await callStream(delegate, startRequest(request.sessionID, response.video.ssrc));
+      expect(trace).toHaveBeenLastCalledWith(expect.objectContaining({ device: 0, local }));
+      expect(JSON.stringify(trace.mock.lastCall)).not.toContain(targetAddress);
+    }
+  });
+
   it('serves a snapshot during an active live session without disturbing its media', async () => {
     const target = new Accessory(
       'Synthetic overlapping camera',
@@ -2110,6 +2166,56 @@ describe('camera streaming bundle adapter', () => {
     });
   });
 
+  /** A start is answered once its media is launched, without waiting for a source that may never arrive. */
+  it('answers a start before its source is acquired', async () => {
+    const target = new Accessory(
+      'Synthetic slow-source camera',
+      uuid.generate('synthetic-slow-source-camera-stream'),
+    ) as unknown as PlatformAccessory;
+    const configureController = vi.spyOn(target, 'configureController');
+    const start = vi.fn(() => new Promise<void>(() => undefined));
+    const prepare = vi.fn(async () => ({ videoPort: 41000, start, stop: vi.fn() }) satisfies PreparedLiveMedia);
+
+    CAMERA_STREAMING_ADAPTER.attach({
+      device: { camera: () => ({ live: vi.fn() }) } as never,
+      evidence: snapshotEvidence(),
+      accessory: target,
+      hap: HAP,
+      liveMedia: { prepare },
+      audioEnabled: false,
+      diagnose: vi.fn(),
+      observed: vi.fn(),
+      persist: vi.fn(),
+    } satisfies AdapterAttachmentContext);
+    const controller = configureController.mock.calls[0][0] as CameraController & {
+      delegate: CameraStreamingDelegate;
+    };
+    const sessionID = '4faf7f01-2ff6-4dea-9c1a-4d0b1e1a0006';
+    await setupEndpoints(streamManagements(target)[0]!, hapConnection(), sessionID);
+
+    await expect(
+      callStream(controller.delegate, {
+        sessionID,
+        type: StreamRequestTypes.START,
+        video: {
+          codec: 0,
+          profile: H264Profile.MAIN,
+          level: H264Level.LEVEL3_1,
+          packetizationMode: 0,
+          width: 1280,
+          height: 720,
+          fps: 30,
+          pt: 99,
+          ssrc: 1,
+          max_bit_rate: 300,
+          rtcp_interval: 0.5,
+          mtu: 1200,
+        },
+      } as StreamingRequest),
+    ).resolves.toBeUndefined();
+    expect(start).toHaveBeenCalledOnce();
+  });
+
   it('latches one live-session failure reason and clears it when a later session streams', async () => {
     const target = new Accessory(
       'Synthetic reported camera',
@@ -2183,7 +2289,8 @@ describe('camera streaming bundle adapter', () => {
     expect(JSON.stringify(diagnose.mock.calls)).not.toContain(SNAPSHOT_SERIAL);
   });
 
-  it('retains at most one fallback image after a HomeKit live session starts producing output', async () => {
+  it('keeps the fallback image current while a HomeKit live session streams, and stops once it ends', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const target = new Accessory(
       'Synthetic warm capture camera',
       uuid.generate('synthetic-warm-capture-camera-stream'),
@@ -2234,6 +2341,13 @@ describe('camera streaming bundle adapter', () => {
       expect.objectContaining({ snapshotLive: expect.any(Function) }),
     );
     expect(prepared.stop).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(120_000);
+    expect(captureFromWarmLive).toHaveBeenCalledTimes(2);
+
+    await callStream(delegate, { sessionID: request.sessionID, type: StreamRequestTypes.STOP });
+    vi.advanceTimersByTime(240_000);
+    expect(captureFromWarmLive).toHaveBeenCalledTimes(2);
   });
 
   it('refuses a live session the declared media ceiling has no room for, and never ends one to make room', async () => {
@@ -2615,6 +2729,13 @@ describe('camera streaming bundle adapter', () => {
         evidence: nightVisionEvidence(enabledEvidence(snapshotEvidence())),
         setNightVision: undefined,
       },
+      {
+        label: 'offless',
+        evidence: nightVisionEvidence(enabledEvidence(snapshotEvidence()), {
+          labels: { 7: 'Spotlights', 10: 'Infrared' },
+        }),
+        setNightVision: vi.fn(),
+      },
     ];
 
     for (const { label, evidence, setNightVision } of cases) {
@@ -2974,6 +3095,7 @@ describe('camera streaming bundle adapter', () => {
       member: 'enabled',
       active: true,
       reason: 'operation-failure',
+      failure: 'unclassified',
     });
   });
 
@@ -3971,16 +4093,8 @@ describe('camera recording bundle adapter', () => {
     const talkback = vi.fn(async () => ({}) as never);
     const { controller } = attachRecordingCamera('Synthetic battery talkback camera', {
       device: { sn: SNAPSHOT_SERIAL, camera: () => ({ live: vi.fn(), talkback, recordFragments: vi.fn() }) } as never,
-      evidence: talkbackEvidence(
-        recordingEvidence(
-          new Map([
-            [
-              'battery.level.read',
-              { id: 'battery.level.read', kind: 'read' as const, type: 'number' as const, writable: false },
-            ],
-          ]),
-        ),
-      ),
+      evidence: talkbackEvidence(recordingEvidence()),
+      batteryPowered: () => true,
       liveMedia: streaming.adapter,
     });
 
@@ -4216,6 +4330,37 @@ describe('camera recording bundle adapter', () => {
       { data: Buffer.from('final'), isLast: true },
     ]);
     expect(media.sessions[0].stop).toHaveBeenCalled();
+  });
+
+  it('retains one still from the source a recording holds open once it produces media', async () => {
+    const media = recordingMedia();
+    const connection = hapConnection();
+    const captureFromWarmLive = vi.fn(async () => undefined);
+    const { controller, delegate } = attachRecordingCamera('Synthetic recording still camera', {
+      recordingMedia: media.adapter,
+      snapshotMedia: { acquire: vi.fn(), captureFromWarmLive },
+    });
+    await selectRecordingConfiguration(controller, connection, {
+      profile: H264Profile.MAIN,
+      level: H264Level.LEVEL3_1,
+      bitRate: 800,
+      iFrameInterval: 4_000,
+      fragmentLength: 4_000,
+      resolution: [1280, 720, 15],
+    });
+
+    const stream = consumeRecordingStream(delegate, 8);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(captureFromWarmLive).not.toHaveBeenCalled();
+
+    media.sessions[0].push({ data: Buffer.from('init'), last: false });
+    media.sessions[0].push({ data: Buffer.from('fragment'), last: false });
+    media.sessions[0].push({ data: Buffer.from('final'), last: true });
+    await stream.iteration;
+    expect(captureFromWarmLive).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ serial: SNAPSHOT_SERIAL }),
+      expect.objectContaining({ recordFragments: expect.any(Function) }),
+    );
   });
 
   it('advertises both recorded audio profiles and every sample rate it can produce', () => {
@@ -4492,6 +4637,7 @@ describe('camera recording bundle adapter', () => {
   });
 
   it('opens a mains-powered camera source with the pre-event window a recording drains', async () => {
+    let battery = false;
     const media = recordingMedia();
     const streaming = liveMedia();
     const live = vi.fn();
@@ -4500,6 +4646,16 @@ describe('camera recording bundle adapter', () => {
       liveMedia: streaming.adapter,
       audioEnabled: false,
       device: { sn: SNAPSHOT_SERIAL, camera: () => ({ live, recordFragments: vi.fn() }) } as never,
+      // A mains doorbell that keeps its cell still reports a level; the SDK's power tier decides, not the level.
+      evidence: recordingEvidence(
+        new Map([
+          [
+            'battery.level.read',
+            { id: 'battery.level.read', kind: 'read' as const, type: 'number' as const, writable: false },
+          ],
+        ]),
+      ),
+      batteryPowered: () => battery,
     });
     await selectRecordingConfiguration(controller, hapConnection(), { prebufferLength: 4_000 });
 
@@ -4510,6 +4666,11 @@ describe('camera recording bundle adapter', () => {
     await startLiveSession((controller as { delegate: CameraStreamingDelegate }).delegate);
     await streaming.started[0].live();
     expect(live).toHaveBeenCalledWith(expect.objectContaining({ preBufferSeconds: 4 }));
+
+    // Unplugged: the next pull holds nothing open on the cell.
+    battery = true;
+    await streaming.started[0].live();
+    expect(live).toHaveBeenLastCalledWith(expect.not.objectContaining({ preBufferSeconds: expect.anything() }));
 
     media.sessions[0].push({ data: Buffer.from('prebuffered'), last: true });
     await stream.iteration;
@@ -4543,14 +4704,8 @@ describe('camera recording bundle adapter', () => {
       liveMedia: streaming.adapter,
       audioEnabled: false,
       device: { sn: SNAPSHOT_SERIAL, camera: () => ({ live, recordFragments: vi.fn() }) } as never,
-      evidence: recordingEvidence(
-        new Map([
-          [
-            'battery.level.read',
-            { id: 'battery.level.read', kind: 'read' as const, type: 'number' as const, writable: false },
-          ],
-        ]),
-      ),
+      evidence: recordingEvidence(),
+      batteryPowered: () => true,
     });
     await selectRecordingConfiguration(controller, hapConnection(), { prebufferLength: 4_000 });
 
@@ -4660,15 +4815,8 @@ describe('camera recording bundle adapter', () => {
         sn: SNAPSHOT_SERIAL,
         camera: () => ({ live: vi.fn(), snapshotLive, recordFragments: vi.fn() }),
       } as never,
-      evidence: recordingEvidence(
-        new Map([
-          ...snapshotEvidence('snapshotLive'),
-          [
-            'battery.level.read',
-            { id: 'battery.level.read', kind: 'read' as const, type: 'number' as const, writable: false },
-          ],
-        ]),
-      ),
+      evidence: recordingEvidence(new Map([...snapshotEvidence('snapshotLive')])),
+      batteryPowered: () => true,
     });
 
     await callSnapshot((controller as { delegate: CameraStreamingDelegate }).delegate);

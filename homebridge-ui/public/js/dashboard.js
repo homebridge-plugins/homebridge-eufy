@@ -8,16 +8,17 @@
       .replaceAll("'", '&#039;');
   }
 
+  /** The nine modes a station reports; a house is set only to the three marked settable. */
   const EUFY_MODES = [
-    { value: 'away', label: 'Away' },
-    { value: 'home', label: 'Home' },
+    { value: 'away', label: 'Away', settable: true },
+    { value: 'home', label: 'Home', settable: true },
     { value: 'schedule', label: 'Schedule' },
     { value: 'custom1', label: 'Custom 1' },
     { value: 'custom2', label: 'Custom 2' },
     { value: 'custom3', label: 'Custom 3' },
     { value: 'off', label: 'Off' },
     { value: 'geo', label: 'Geofencing' },
-    { value: 'disarmed', label: 'Disarmed' },
+    { value: 'disarmed', label: 'Disarmed', settable: true },
   ];
   /** What each HomeKit state means where the household assigned nothing, as the adapter resolves it. */
   const DEFAULT_ARMING_MODES = { home: 'home', away: 'away', off: 'disarmed' };
@@ -47,14 +48,14 @@
     const rows = ARMING_SLOTS.map(({ slot, label }) => {
       const value = assigned[slot] ?? '';
       const id = `arming-${escapeHtml(device.serial)}-${slot}`;
-      const options = EUFY_MODES.map(
+      const options = EUFY_MODES.filter((mode) => mode.settable || mode.value === value).map(
         (mode) =>
           `<option value="${mode.value}"${value === mode.value ? ' selected' : ''}>${escapeHtml(mode.label)}</option>`,
       ).join('');
       return `<tr><th scope="row"><label for="${id}">${escapeHtml(messages[label])}</label></th><td><select id="${id}" data-preference="armingModes" data-slot="${slot}" data-serial="${escapeHtml(device.serial)}" data-original="${escapeHtml(value)}"><option value=""${value === '' ? ' selected' : ''}>—</option>${options}</select></td></tr>`;
     }).join('');
     const assignedItself = ARMING_SLOTS.some(({ slot }) => assigned[slot] !== DEFAULT_ARMING_MODES[slot]);
-    return `<details class="arming-setting" data-setting${assignedItself ? ' open' : ''}${device.represented && securitySystem ? '' : ' hidden'} data-requires-representation data-requires-security-system><summary><span class="setting-label">${escapeHtml(messages.preferenceArmingModes)}</span><span class="arming-summary">${escapeHtml(summary)}</span></summary><table class="arming-table"><thead><tr><th scope="col">HomeKit</th><th scope="col">eufy</th></tr></thead><tbody>${rows}</tbody></table><p class="snapshot-help">${escapeHtml(messages.armingModesHelp)}</p></details>`;
+    return `<details class="arming-setting" data-setting${assignedItself ? ' open' : ''}${device.represented && securitySystem ? '' : ' hidden'} data-requires-representation data-requires-security-system><summary><span class="setting-label">${escapeHtml(messages.preferenceArmingModes)}</span><span class="arming-summary">${escapeHtml(summary)}</span></summary><table class="arming-table"><thead><tr><th scope="col">HomeKit</th><th scope="col">eufy</th></tr></thead><tbody>${rows}</tbody></table><p class="help">${escapeHtml(messages.armingModesHelp)}</p></details>`;
   }
 
   function preferenceControl(device, key, preference, messages) {
@@ -75,9 +76,9 @@
         Live: messages.snapshotModeLiveDescription,
         Refresh: messages.snapshotModeRefreshDescription,
       };
-      return `<div class="snapshot-setting" data-setting${dependent}><span class="setting-label">${escapeHtml(labels[key])}</span><div class="snapshot-segments" role="radiogroup" aria-label="${escapeHtml(labels[key])}">${['Cloud', 'Live', 'Refresh'].map((mode) => `<label class="snapshot-segment"><input type="radio" name="snapshot-${escapeHtml(device.serial)}" value="${mode}" data-preference="${key}" data-serial="${escapeHtml(device.serial)}" data-original="${escapeHtml(preference.snapshotMode)}" data-description="${escapeHtml(descriptions[mode])}"${preference.snapshotMode === mode ? ' checked' : ''}><span>${mode}</span></label>`).join('')}</div><p class="snapshot-description" data-snapshot-description>${escapeHtml(descriptions[preference.snapshotMode])}</p><p class="snapshot-help">${escapeHtml(messages.snapshotModeHelp)}</p></div>`;
+      return `<div class="snapshot-setting" data-setting${dependent}><span class="setting-label">${escapeHtml(labels[key])}</span><div class="snapshot-segments" role="radiogroup" aria-label="${escapeHtml(labels[key])}">${['Cloud', 'Live', 'Refresh'].map((mode) => `<label class="snapshot-segment"><input type="radio" name="snapshot-${escapeHtml(device.serial)}" value="${mode}" data-preference="${key}" data-serial="${escapeHtml(device.serial)}" data-original="${escapeHtml(preference.snapshotMode)}" data-description="${escapeHtml(descriptions[mode])}"${preference.snapshotMode === mode ? ' checked' : ''}><span>${mode}</span></label>`).join('')}</div><p class="help" data-snapshot-description>${escapeHtml(descriptions[preference.snapshotMode])}</p><p class="help">${escapeHtml(messages.snapshotModeHelp)}</p></div>`;
     }
-    return `<label class="toggle" data-setting${dependent}><input type="checkbox" data-preference="${key}" data-serial="${escapeHtml(device.serial)}" data-original="${String(preference[key])}"${preference[key] ? ' checked' : ''}><span>${escapeHtml(labels[key])}</span></label>`;
+    return `<label class="toggle" data-setting${dependent}><input type="checkbox" data-preference="${key}" data-serial="${escapeHtml(device.serial)}" data-original="${String(preference[key])}"${preference[key] ? ' checked' : ''}><span class="setting-label">${escapeHtml(labels[key])}</span></label>`;
   }
 
   function markPendingPreference(control, key, value) {
@@ -117,7 +118,8 @@
   /**
    * The one thing worth saying about a device in place of its model, or nothing.
    *
-   * Ordered by what displaces what: a device nothing can reach says nothing else useful about itself, a camera
+   * Ordered by what displaces what: a device nothing can reach says nothing else useful about itself, one that
+   * HomeKit cannot show yet says so where a finger can read it rather than in a badge's hover label, a camera
    * reports itself switched off only while it is reachable, a device withheld from HomeKit is the user's own
    * decision rather than a fault, and a camera that reports itself on says so last, because that is the state a
    * user assumes until one of the others contradicts it. A device that reports none of them keeps its model,
@@ -128,13 +130,15 @@
     const [key, tone] =
       device.availability === 'unavailable'
         ? ['deviceStatusUnreachable', 'fault']
-        : device.enabled === false
-          ? ['deviceStatusSwitchedOff', 'alert']
-          : rank === 1
-            ? ['deviceStatusHidden', 'quiet']
-            : device.enabled === true
-              ? ['deviceStatusOnline', 'live']
-              : [];
+        : device.diagnosticOnly
+          ? ['diagnosticOnly', 'quiet']
+          : device.enabled === false
+            ? ['deviceStatusSwitchedOff', 'alert']
+            : rank === 1
+              ? ['deviceStatusHidden', 'quiet']
+              : device.enabled === true
+                ? ['deviceStatusOnline', 'live']
+                : [];
     const label = key ? messages[key] : undefined;
     return label ? { label, tone } : undefined;
   }
@@ -163,10 +167,7 @@
         if (categoryDevices.length === 0) return '';
         const tiles = categoryDevices
           .map(({ device, rank }) => {
-            const badges = [
-              device.diagnosticOnly ? { icon: 'troubleshoot', label: messages.diagnosticOnly } : undefined,
-              batteryBadge(device, messages),
-            ].filter(Boolean);
+            const badges = [batteryBadge(device, messages)].filter(Boolean);
             const artwork = device.artwork
               ? `<img src="${escapeHtml(device.artwork)}" alt="" loading="lazy" data-device-artwork>`
               : '';
@@ -177,9 +178,9 @@
             const tile = `
               <div class="device-art" aria-hidden="true"><img class="device-class-icon" src="assets/icons/inventory.svg" alt=""><span>${escapeHtml(device.deviceClass)}</span>${artwork}</div>
               <div class="device-copy"><h3>${escapeHtml(device.name)}</h3>${secondLine}</div>
-              <div class="device-badges">${badges.map(({ icon, label, variant }) => `<span class="device-badge device-badge-${variant ?? icon}" role="img" tabindex="0" aria-label="${escapeHtml(label)}" data-tooltip="${escapeHtml(label)}"><img src="assets/icons/${icon}.svg" alt=""></span>`).join('')}</div>`;
+              <div class="device-badges">${badges.map(({ icon, label, variant }) => `<span class="device-badge-${variant ?? icon}" role="img" tabindex="0" aria-label="${escapeHtml(label)}"><img src="assets/icons/${icon}.svg" alt=""></span>`).join('')}</div>`;
             const disabledClass = rank === 1 ? ' device-tile-disabled' : '';
-            return `<article class="device-tile${disabledClass}" data-category="${category}" data-rank="${rank}" data-serial="${escapeHtml(device.serial)}" data-device-class="${escapeHtml(device.deviceClass)}"><button class="device-summary device-open-control" type="button" aria-haspopup="dialog">${tile}</button></article>`;
+            return `<article class="device-tile${disabledClass}" data-category="${category}" data-rank="${rank}" data-serial="${escapeHtml(device.serial)}" data-device-class="${escapeHtml(device.deviceClass)}"><button class="device-summary device-open-control" type="button">${tile}</button></article>`;
           })
           .join('');
         const categoryKey = `category${category[0].toUpperCase()}${category.slice(1)}`;
@@ -204,6 +205,8 @@
     'camera.streaming': 'serviceCamera',
     'camera.controls': 'serviceCameraSwitches',
     'contact.sensor': 'serviceContact',
+    'leak.sensor': 'serviceLeak',
+    'smoke.sensor': 'serviceSmoke',
     'doorbell.press': 'serviceDoorbell',
     'lock.mechanism': 'serviceLock',
     'motion.sensor': 'serviceMotion',
@@ -222,7 +225,12 @@
   function representationLine(device, messages) {
     const named = (device.representation ?? []).map((key) => messages[HOMEKIT_SERVICE_LABELS[key]]).filter(Boolean);
     if (named.length === 0) return '';
-    return `<p class="preference-representation">${escapeHtml(`${messages.representationLabel} ${named.join(', ')}`)}</p>`;
+    const keys = device.representation;
+    const grouped =
+      keys.includes('camera.streaming') && (keys.includes('smart-light.lightbulb') || keys.includes('camera.controls'))
+        ? `<p class="help">${escapeHtml(messages.representationGrouped)}</p>`
+        : '';
+    return `<p class="preference-representation">${escapeHtml(`${messages.representationLabel} ${named.join(', ')}`)}</p>${grouped}`;
   }
 
   function renderUpdatePending(result, messages, elements) {
@@ -298,6 +306,7 @@
     elements.dashboard.hidden = false;
     elements.masthead.hidden = true;
     renderUpdatePending(result, messages, elements);
+    if (elements.ownerAccount) elements.ownerAccount.hidden = result.ownerAccount !== true;
     renderDevices(result.devices, config, messages, elements.groups);
     elements.setup.hidden = true;
     elements.authenticate.hidden = false;
@@ -378,7 +387,7 @@
             });
         }
       } catch {
-        elements.summary.textContent = getMessages().preferenceSaveFailed;
+        elements.deviceStatus.textContent = getMessages().preferenceSaveFailed;
       }
     };
     for (const container of elements.preferenceContainers ?? [elements.deviceSettingsControls ?? elements.groups]) {
@@ -406,7 +415,7 @@
     try {
       await saveConfig({ ...existing, entityPreferences });
     } catch {
-      elements.summary.textContent = getMessages().preferenceSaveFailed;
+      elements.deviceStatus.textContent = getMessages().preferenceSaveFailed;
     }
   }
 
@@ -421,7 +430,7 @@
     elements.deviceSettingsTitle.textContent = device.name;
     elements.deviceSettingsEyebrow.textContent = device.modelName;
     if (device.diagnosticOnly) {
-      elements.deviceSettingsControls.innerHTML = `<div class="diagnostic-panel"><img src="assets/icons/troubleshoot.svg" alt=""><strong>${escapeHtml(messages.diagnosticOnly)}</strong><p>${escapeHtml(messages.diagnosticDescription)}</p><p>${escapeHtml(messages.diagnosticNoAction)}</p></div>`;
+      elements.deviceSettingsControls.innerHTML = `<div class="diagnostic-panel"><img src="assets/icons/troubleshoot.svg" alt=""><strong>${escapeHtml(messages.diagnosticOnly)}</strong><p class="help">${escapeHtml(messages.diagnosticDescription)}</p><a href="https://github.com/homebridge-plugins/homebridge-eufy/issues" target="_blank" rel="noopener noreferrer">${escapeHtml(messages.diagnosticHelp)}</a></div>`;
       return;
     }
     const preference = {
@@ -440,7 +449,7 @@
      */
     const ownArming =
       device.deviceClass === 'camera' && (device.representation ?? []).includes('arming.security-system')
-        ? `<p class="preference-note">${escapeHtml(messages.cameraOwnArming)}</p>`
+        ? `<p class="help">${escapeHtml(messages.cameraOwnArming)}</p>`
         : '';
     elements.deviceSettingsControls.innerHTML = `${representationLine(device, messages)}${ownArming}${controls}`;
   }

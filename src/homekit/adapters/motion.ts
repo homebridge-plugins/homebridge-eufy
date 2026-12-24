@@ -111,7 +111,7 @@ function attachMotion(context: AdapterAttachmentContext): AttachedAdapter {
       service.updateCharacteristic(hap.Characteristic.MotionDetected, true);
       hold.deadline = Date.now() + MOTION_HOLD_MS;
       schedule();
-      return { event: 'motion-detection', observation: 'valid' };
+      return { event: 'motion-detection', observation: 'valid', ...context.guidedDevice?.() };
     },
     detach(): void {
       if (hold.owner === owner) {

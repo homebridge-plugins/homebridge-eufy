@@ -1,4 +1,10 @@
-import { ArmingMode, CapabilityNotSupportedError, type AnyDeviceEvent, type ArmingActions } from '@mega-yfue/eufy-sdk';
+import {
+  ArmingMode,
+  CapabilityNotSupportedError,
+  CommandResultError,
+  type AnyDeviceEvent,
+  type ArmingActions,
+} from '@mega-yfue/eufy-sdk';
 import { Accessory, Characteristic, HAPStatus, HapStatusError, Service, uuid } from '@homebridge/hap-nodejs';
 import type { PlatformAccessory } from 'homebridge';
 import { describe, expect, it, vi } from 'vitest';
@@ -43,18 +49,27 @@ function accessory(): PlatformAccessory {
   ) as unknown as PlatformAccessory;
 }
 
-function armingDevice(actions: Partial<ArmingActions>): SecuritySystemSdkDevice {
+/** Arming actions, with the house write the adapter is handed beside them. */
+type ArmingFake = Partial<ArmingActions> & { setHouseMode?: (mode: ArmingMode) => Promise<void> };
+
+function armingDevice(actions: ArmingFake): SecuritySystemSdkDevice {
   return { arming: () => actions as ArmingActions };
+}
+
+function houseWrite(device: SecuritySystemSdkDevice) {
+  const { setHouseMode } = (device.arming?.() ?? {}) as ArmingFake;
+  return setHouseMode ? { setHouseMode } : {};
 }
 
 function attach(
   device: SecuritySystemSdkDevice,
   target: PlatformAccessory,
   diagnose: (diagnostic: SecuritySystemDiagnostic) => void = vi.fn(),
-  armingModes?: Partial<Record<'home' | 'away' | 'night' | 'off', ArmingMode>>,
+  armingModes?: Partial<Record<'home' | 'away' | 'night' | 'off', string>>,
 ) {
   return SECURITY_SYSTEM_ADAPTER.attach({
     device: device as never,
+    ...houseWrite(device),
     evidence: ARMING_EVIDENCE,
     accessory: target,
     hap: HAP,
@@ -78,8 +93,8 @@ function deferred(): { promise: Promise<void>; resolve(): void; reject(error: Er
 describe('security-system capability adapter', () => {
   it('maps authoritative Home, Away, and Disarmed modes and exposes only those targets', async () => {
     const target = accessory();
-    const setMode = vi.fn(async () => undefined);
-    const actions = { mode: 1, setMode };
+    const setHouseMode = vi.fn(async () => undefined);
+    const actions = { mode: 1, setHouseMode };
     const adapter = attach(armingDevice(actions), target);
     const service = target.getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!;
     const current = service.getCharacteristic(Characteristic.SecuritySystemCurrentState);
@@ -95,7 +110,7 @@ describe('security-system capability adapter', () => {
     ]);
 
     await desired.handleSetRequest(Characteristic.SecuritySystemTargetState.AWAY_ARM);
-    expect(setMode).toHaveBeenCalledExactlyOnceWith(ArmingMode.away);
+    expect(setHouseMode).toHaveBeenCalledExactlyOnceWith(ArmingMode.away);
 
     actions.mode = 0;
     await expect(current.handleGetRequest()).resolves.toBe(Characteristic.SecuritySystemCurrentState.AWAY_ARM);
@@ -117,8 +132,8 @@ describe('security-system capability adapter', () => {
   ])('reads eufy mode %i (%s) as night and faults, rather than failing the read', async (mode) => {
     const target = accessory();
     const diagnostics: SecuritySystemDiagnostic[] = [];
-    const setMode = vi.fn(async () => undefined);
-    const adapter = attach(armingDevice({ mode, setMode }), target, (diagnostic) => diagnostics.push(diagnostic))!;
+    const setHouseMode = vi.fn(async () => undefined);
+    const adapter = attach(armingDevice({ mode, setHouseMode }), target, (diagnostic) => diagnostics.push(diagnostic))!;
     const service = target.getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!;
     const current = service.getCharacteristic(Characteristic.SecuritySystemCurrentState);
     const desired = service.getCharacteristic(Characteristic.SecuritySystemTargetState);
@@ -139,7 +154,7 @@ describe('security-system capability adapter', () => {
   it('reads a station whose alarm system is switched off as disarmed', async () => {
     const target = accessory();
     const diagnostics: SecuritySystemDiagnostic[] = [];
-    attach(armingDevice({ mode: 6, setMode: vi.fn(async () => undefined) }), target, (diagnostic) =>
+    attach(armingDevice({ mode: 6, setHouseMode: vi.fn(async () => undefined) }), target, (diagnostic) =>
       diagnostics.push(diagnostic),
     );
     const service = target.getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!;
@@ -159,8 +174,8 @@ describe('security-system capability adapter', () => {
   it('answers an unreadable mode with the last exact state, and faults until one is read', async () => {
     const target = accessory();
     const diagnostics: SecuritySystemDiagnostic[] = [];
-    const setMode = vi.fn(async () => undefined);
-    const actions = { mode: undefined as unknown as number, setMode };
+    const setHouseMode = vi.fn(async () => undefined);
+    const actions = { mode: undefined as unknown as number, setHouseMode };
     const adapter = attach(armingDevice(actions), target, (diagnostic) => diagnostics.push(diagnostic))!;
     const service = target.getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!;
     const current = service.getCharacteristic(Characteristic.SecuritySystemCurrentState);
@@ -190,38 +205,45 @@ describe('security-system capability adapter', () => {
 
   /**
    * HomeKit names four states and a station reports nine, so a user assigns the pairing. An assignment makes the
-   * mode read exactly and makes its HomeKit state writable, which is the only way night becomes a control at all.
+   * mode read exactly; only one a house can be set to makes its HomeKit state writable, and any other is reported.
    */
-  it('reads and writes the modes a user assigned to HomeKit states', async () => {
+  it('reads the modes a user assigned to HomeKit states and writes only the settable ones', async () => {
     const target = accessory();
-    const setMode = vi.fn(async () => undefined);
-    const actions = { mode: 2, setMode };
-    attach(armingDevice(actions), target, vi.fn(), { night: ArmingMode.schedule, off: ArmingMode.off });
+    const diagnose = vi.fn();
+    const setHouseMode = vi.fn(async () => undefined);
+    const actions = { mode: 2, setHouseMode };
+    attach(armingDevice(actions), target, diagnose, { night: 'schedule', off: 'off' });
     const service = target.getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!;
     const current = service.getCharacteristic(Characteristic.SecuritySystemCurrentState);
     const desired = service.getCharacteristic(Characteristic.SecuritySystemTargetState);
 
     await expect(current.handleGetRequest()).resolves.toBe(Characteristic.SecuritySystemCurrentState.NIGHT_ARM);
-    await expect(desired.handleGetRequest()).resolves.toBe(Characteristic.SecuritySystemTargetState.NIGHT_ARM);
     expect(service.getCharacteristic(Characteristic.StatusFault).value).toBe(Characteristic.StatusFault.NO_FAULT);
     expect(desired.props.validValues).toEqual([
       Characteristic.SecuritySystemTargetState.STAY_ARM,
       Characteristic.SecuritySystemTargetState.AWAY_ARM,
-      Characteristic.SecuritySystemTargetState.NIGHT_ARM,
-      Characteristic.SecuritySystemTargetState.DISARM,
     ]);
+    expect(diagnose).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'unsettable-arming-mode', active: true, reason: 'unsupported' }),
+    );
+    await expect(desired.handleSetRequest(Characteristic.SecuritySystemTargetState.NIGHT_ARM)).rejects.toBeDefined();
+    expect(setHouseMode).not.toHaveBeenCalled();
 
-    await desired.handleSetRequest(Characteristic.SecuritySystemTargetState.NIGHT_ARM);
-    expect(setMode).toHaveBeenCalledExactlyOnceWith(ArmingMode.schedule);
-
-    await desired.handleSetRequest(Characteristic.SecuritySystemTargetState.DISARM);
-    expect(setMode).toHaveBeenLastCalledWith(ArmingMode.off);
+    const settableTarget = accessory();
+    diagnose.mockClear();
+    attach(armingDevice({ mode: 2, setHouseMode }), settableTarget, diagnose, { night: ArmingMode.away });
+    expect(diagnose).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsettable-arming-mode', active: false }));
+    await settableTarget
+      .getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!
+      .getCharacteristic(Characteristic.SecuritySystemTargetState)
+      .handleSetRequest(Characteristic.SecuritySystemTargetState.NIGHT_ARM);
+    expect(setHouseMode).toHaveBeenCalledExactlyOnceWith(ArmingMode.away);
   });
 
   /** Two states may name one mode, and the first assignment in HomeKit's own order is what the station reads as. */
   it('reads a mode two HomeKit states name as the first of them', async () => {
     const target = accessory();
-    attach(armingDevice({ mode: 1, setMode: vi.fn(async () => undefined) }), target, vi.fn(), {
+    attach(armingDevice({ mode: 1, setHouseMode: vi.fn(async () => undefined) }), target, vi.fn(), {
       night: ArmingMode.home,
     });
     const service = target.getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!;
@@ -239,7 +261,8 @@ describe('security-system capability adapter', () => {
     const target = accessory();
     const diagnostics: SecuritySystemDiagnostic[] = [];
     SECURITY_SYSTEM_ADAPTER.attach({
-      device: armingDevice({ mode: 0, setMode: vi.fn(async () => undefined) }) as never,
+      device: armingDevice({ mode: 0 }) as never,
+      setHouseMode: vi.fn(async () => undefined),
       evidence: new Map(SECURITY_SYSTEM_ADAPTER.requires.map((requirement) => [requirement.id, requirement])),
       accessory: target,
       hap: HAP,
@@ -260,14 +283,14 @@ describe('security-system capability adapter', () => {
 
   it('keeps admitted controls available while a mode reads inexactly', async () => {
     const target = accessory();
-    const setMode = vi.fn(async () => undefined);
-    const actions = { mode: 2, setMode };
+    const setHouseMode = vi.fn(async () => undefined);
+    const actions = { mode: 2, setHouseMode };
     const adapter = attach(armingDevice(actions), target)!;
     const service = target.getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!;
     const desired = service.getCharacteristic(Characteristic.SecuritySystemTargetState);
 
     await desired.handleSetRequest(Characteristic.SecuritySystemTargetState.DISARM);
-    expect(setMode).toHaveBeenCalledExactlyOnceWith(ArmingMode.disarmed);
+    expect(setHouseMode).toHaveBeenCalledExactlyOnceWith(ArmingMode.disarmed);
 
     actions.mode = 63;
     expect(adapter.event?.({ eventName: 'armingModeChanged' } as AnyDeviceEvent)).toMatchObject({
@@ -285,7 +308,7 @@ describe('security-system capability adapter', () => {
     async (phase) => {
       vi.useFakeTimers();
       const target = accessory();
-      const actions = { mode: 1, setMode: vi.fn(async () => undefined) };
+      const actions = { mode: 1, setHouseMode: vi.fn(async () => undefined) };
       const adapter = attach(armingDevice(actions), target)!;
       const service = target.getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!;
       const current = service.getCharacteristic(Characteristic.SecuritySystemCurrentState);
@@ -313,14 +336,14 @@ describe('security-system capability adapter', () => {
   it('projects only the target until a matching or conflicting authoritative observation arrives', async () => {
     const target = accessory();
     const operation = deferred();
-    const actions = { mode: 1, setMode: vi.fn(() => operation.promise) };
+    const actions = { mode: 1, setHouseMode: vi.fn(() => operation.promise) };
     const adapter = attach(armingDevice(actions), target)!;
     const service = target.getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!;
     const current = service.getCharacteristic(Characteristic.SecuritySystemCurrentState);
     const desired = service.getCharacteristic(Characteristic.SecuritySystemTargetState);
 
     const write = desired.handleSetRequest(Characteristic.SecuritySystemTargetState.AWAY_ARM);
-    await vi.waitFor(() => expect(actions.setMode).toHaveBeenCalledExactlyOnceWith(ArmingMode.away));
+    await vi.waitFor(() => expect(actions.setHouseMode).toHaveBeenCalledExactlyOnceWith(ArmingMode.away));
     await expect(current.handleGetRequest()).resolves.toBe(Characteristic.SecuritySystemCurrentState.STAY_ARM);
     await expect(desired.handleGetRequest()).resolves.toBe(Characteristic.SecuritySystemTargetState.AWAY_ARM);
     operation.resolve();
@@ -343,7 +366,7 @@ describe('security-system capability adapter', () => {
     const failure = vi.fn(async () => {
       throw new Error('synthetic operation failure');
     });
-    attach(armingDevice({ mode: 1, setMode: failure }), failedTarget);
+    attach(armingDevice({ mode: 1, setHouseMode: failure }), failedTarget);
     const failedDesired = failedTarget
       .getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!
       .getCharacteristic(Characteristic.SecuritySystemTargetState);
@@ -356,7 +379,7 @@ describe('security-system capability adapter', () => {
     const absent = vi.fn(async () => {
       throw new CapabilityNotSupportedError('synthetic-device', 'mode');
     });
-    const firstAttachment = attach(armingDevice({ mode: 1, setMode: absent }), target)!;
+    const firstAttachment = attach(armingDevice({ mode: 1, setHouseMode: absent }), target)!;
     const desired = target
       .getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!
       .getCharacteristic(Characteristic.SecuritySystemTargetState);
@@ -370,7 +393,7 @@ describe('security-system capability adapter', () => {
     expect(absent).toHaveBeenCalledOnce();
 
     const replacementSet = vi.fn(async () => undefined);
-    const replacement = attach(armingDevice({ mode: 1, setMode: replacementSet }), target)!;
+    const replacement = attach(armingDevice({ mode: 1, setHouseMode: replacementSet }), target)!;
     firstAttachment.detach?.();
     await expect(desired.handleSetRequest(Characteristic.SecuritySystemTargetState.DISARM)).rejects.toBe(
       HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE,
@@ -383,7 +406,7 @@ describe('security-system capability adapter', () => {
     ).toBe(Characteristic.StatusFault.GENERAL_FAULT);
 
     replacement.detach?.();
-    attach(armingDevice({ mode: 1, setMode: replacementSet }), target);
+    attach(armingDevice({ mode: 1, setHouseMode: replacementSet }), target);
     await target
       .getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!
       .getCharacteristic(Characteristic.SecuritySystemTargetState)
@@ -391,27 +414,28 @@ describe('security-system capability adapter', () => {
     expect(replacementSet).toHaveBeenCalledOnce();
   });
 
-  it('uses one eight-second attempt and faults an acknowledgement unreconciled after 60 seconds', async () => {
+  it('holds one unsettled attempt without timing it out and faults an acknowledgement unreconciled after 60 seconds', async () => {
     vi.useFakeTimers();
     const timedOutTarget = accessory();
     const timedOutOperation = vi.fn(() => new Promise<void>(() => undefined));
-    attach(armingDevice({ mode: 1, setMode: timedOutOperation }), timedOutTarget);
+    const timedOutDiagnostics: SecuritySystemDiagnostic[] = [];
+    attach(armingDevice({ mode: 1, setHouseMode: timedOutOperation }), timedOutTarget, (diagnostic) =>
+      timedOutDiagnostics.push(diagnostic),
+    );
     const timedOutDesired = timedOutTarget
       .getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!
       .getCharacteristic(Characteristic.SecuritySystemTargetState);
-    const timedOutWrite = expect(
-      timedOutDesired.handleSetRequest(Characteristic.SecuritySystemTargetState.AWAY_ARM),
-    ).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    const timedOutWrite = timedOutDesired.handleSetRequest(Characteristic.SecuritySystemTargetState.AWAY_ARM);
 
-    await vi.advanceTimersByTimeAsync(7_999);
-    expect(timedOutOperation).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(1);
-    await timedOutWrite;
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(timedOutWrite).resolves.toBeUndefined();
+    expect(timedOutDiagnostics.filter(({ active }) => active)).toEqual([]);
+    expect(timedOutDesired.value).toBe(Characteristic.SecuritySystemTargetState.AWAY_ARM);
     expect(timedOutOperation).toHaveBeenCalledOnce();
 
     const target = accessory();
     const diagnostics: SecuritySystemDiagnostic[] = [];
-    attach(armingDevice({ mode: 1, setMode: vi.fn(async () => undefined) }), target, (diagnostic) =>
+    attach(armingDevice({ mode: 1, setHouseMode: vi.fn(async () => undefined) }), target, (diagnostic) =>
       diagnostics.push(diagnostic),
     );
     const service = target.getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!;
@@ -429,14 +453,108 @@ describe('security-system capability adapter', () => {
     vi.useRealTimers();
   });
 
+  /**
+   * A station that applies a mode in seconds is answered before HAP flags the write as slow, as accepted and
+   * without a diagnostic: the target holds the projection while the current state keeps the observation.
+   */
+  it('answers a slow mode change before three seconds and reports nothing', async () => {
+    vi.useFakeTimers();
+    const target = accessory();
+    const operation = deferred();
+    const diagnostics: SecuritySystemDiagnostic[] = [];
+    const actions = { mode: 63, setHouseMode: vi.fn(() => operation.promise) };
+    const adapter = attach(armingDevice(actions), target, (diagnostic) => diagnostics.push(diagnostic))!;
+    const service = target.getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!;
+    const current = service.getCharacteristic(Characteristic.SecuritySystemCurrentState);
+    const desired = service.getCharacteristic(Characteristic.SecuritySystemTargetState);
+    let answered = false;
+    void desired.handleSetRequest(Characteristic.SecuritySystemTargetState.AWAY_ARM).then(() => (answered = true));
+
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(answered).toBe(true);
+    await expect(desired.handleGetRequest()).resolves.toBe(Characteristic.SecuritySystemTargetState.AWAY_ARM);
+    await expect(current.handleGetRequest()).resolves.toBe(Characteristic.SecuritySystemCurrentState.DISARMED);
+    expect(current.value).toBe(Characteristic.SecuritySystemCurrentState.DISARMED);
+
+    await vi.advanceTimersByTimeAsync(2_001);
+    operation.resolve();
+    actions.mode = 0;
+    adapter.event?.({ eventName: 'armingModeChanged' } as AnyDeviceEvent);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(current.value).toBe(Characteristic.SecuritySystemCurrentState.AWAY_ARM);
+    expect(diagnostics.filter(({ active }) => active)).toEqual([]);
+    vi.useRealTimers();
+  });
+
+  /** A rejection after HomeKit was answered is the failure: diagnosed, and the target re-read from the station. */
+  it('diagnoses a mode change rejected after HomeKit was answered and restores the observed target', async () => {
+    vi.useFakeTimers();
+    const target = accessory();
+    const operation = deferred();
+    const diagnostics: SecuritySystemDiagnostic[] = [];
+    attach(armingDevice({ mode: 63, setHouseMode: vi.fn(() => operation.promise) }), target, (diagnostic) =>
+      diagnostics.push(diagnostic),
+    );
+    const desired = target
+      .getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!
+      .getCharacteristic(Characteristic.SecuritySystemTargetState);
+    const write = desired.handleSetRequest(Characteristic.SecuritySystemTargetState.AWAY_ARM);
+    await vi.advanceTimersByTimeAsync(2_500);
+    await expect(write).resolves.toBeUndefined();
+
+    operation.reject(new Error('synthetic station refusal'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(diagnostics).toContainEqual(
+      expect.objectContaining({ code: 'arming-operation-failed', active: true, reason: 'operation-failure' }),
+    );
+    expect(desired.value).toBe(Characteristic.SecuritySystemTargetState.DISARM);
+    vi.useRealTimers();
+  });
+
+  it('answers a mode change rejected before the answer bound with the error', async () => {
+    vi.useFakeTimers();
+    const target = accessory();
+    const operation = deferred();
+    attach(armingDevice({ mode: 63, setHouseMode: vi.fn(() => operation.promise) }), target);
+    const desired = target
+      .getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!
+      .getCharacteristic(Characteristic.SecuritySystemTargetState);
+    const write = expect(desired.handleSetRequest(Characteristic.SecuritySystemTargetState.AWAY_ARM)).rejects.toBe(
+      HAPStatus.SERVICE_COMMUNICATION_FAILURE,
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    operation.reject(new Error('synthetic station refusal'));
+    await vi.advanceTimersByTimeAsync(0);
+    await write;
+    vi.useRealTimers();
+  });
+
+  /** The house write sends nothing to a station already in the mode, so no observation follows and none is owed. */
+  it('confirms a write to the mode a station already reads without waiting for an observation', async () => {
+    vi.useFakeTimers();
+    const target = accessory();
+    const diagnostics: SecuritySystemDiagnostic[] = [];
+    attach(armingDevice({ mode: 0, setHouseMode: vi.fn(async () => undefined) }), target, (diagnostic) =>
+      diagnostics.push(diagnostic),
+    );
+    await target
+      .getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!
+      .getCharacteristic(Characteristic.SecuritySystemTargetState)
+      .handleSetRequest(Characteristic.SecuritySystemTargetState.AWAY_ARM);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(diagnostics.some(({ code, active }) => code === 'arming-reconciliation-expired' && active)).toBe(false);
+    vi.useRealTimers();
+  });
+
   it('serializes arming controls and coalesces queued requests to the newest target', async () => {
     const target = accessory();
     const operations = [deferred(), deferred()];
-    const setMode = vi
+    const setHouseMode = vi
       .fn<(mode: ArmingMode) => Promise<void>>()
       .mockImplementationOnce(() => operations[0]!.promise)
       .mockImplementationOnce(() => operations[1]!.promise);
-    attach(armingDevice({ mode: 1, setMode }), target);
+    attach(armingDevice({ mode: 1, setHouseMode }), target);
     const desired = target
       .getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!
       .getCharacteristic(Characteristic.SecuritySystemTargetState);
@@ -444,12 +562,12 @@ describe('security-system capability adapter', () => {
     const first = desired.handleSetRequest(Characteristic.SecuritySystemTargetState.AWAY_ARM);
     const superseded = desired.handleSetRequest(Characteristic.SecuritySystemTargetState.DISARM);
     const newest = desired.handleSetRequest(Characteristic.SecuritySystemTargetState.STAY_ARM);
-    await vi.waitFor(() => expect(setMode).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(setHouseMode).toHaveBeenCalledTimes(1));
 
     operations[0]!.resolve();
     await first;
-    await vi.waitFor(() => expect(setMode).toHaveBeenCalledTimes(2));
-    expect(setMode.mock.calls).toEqual([[ArmingMode.away], [ArmingMode.home]]);
+    await vi.waitFor(() => expect(setHouseMode).toHaveBeenCalledTimes(2));
+    expect(setHouseMode.mock.calls).toEqual([[ArmingMode.away], [ArmingMode.home]]);
 
     operations[1]!.resolve();
     await expect(Promise.all([superseded, newest])).resolves.toEqual([undefined, undefined]);
@@ -459,71 +577,70 @@ describe('security-system capability adapter', () => {
     vi.useFakeTimers();
     const target = accessory();
     const operations = [deferred(), deferred()];
-    const setMode = vi
+    const setHouseMode = vi
       .fn<(mode: ArmingMode) => Promise<void>>()
       .mockImplementationOnce(() => operations[0]!.promise)
       .mockImplementationOnce(() => operations[1]!.promise);
-    attach(armingDevice({ mode: 1, setMode }), target);
+    attach(armingDevice({ mode: 1, setHouseMode }), target);
     const desired = target
       .getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!
       .getCharacteristic(Characteristic.SecuritySystemTargetState);
 
     const first = desired.handleSetRequest(Characteristic.SecuritySystemTargetState.AWAY_ARM);
-    const firstFailure = expect(first).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    const firstFailure = expect(first).resolves.toBeUndefined();
     await vi.advanceTimersByTimeAsync(1_000);
     const queued = desired.handleSetRequest(Characteristic.SecuritySystemTargetState.DISARM);
     await vi.advanceTimersByTimeAsync(7_000);
     await firstFailure;
-    expect(setMode).toHaveBeenCalledExactlyOnceWith(ArmingMode.away);
+    expect(setHouseMode).toHaveBeenCalledExactlyOnceWith(ArmingMode.away);
 
     operations[0]!.resolve();
     await vi.advanceTimersByTimeAsync(0);
-    expect(setMode.mock.calls).toEqual([[ArmingMode.away], [ArmingMode.disarmed]]);
+    expect(setHouseMode.mock.calls).toEqual([[ArmingMode.away], [ArmingMode.disarmed]]);
     operations[1]!.resolve();
     await queued;
     vi.useRealTimers();
   });
 
-  /** A mode change that completes after HomeKit's deadline lands: the target is presented, the fault cleared, reconciliation opened. */
-  it('presents a timed-out mode change that the SDK completes late', async () => {
+  /** A station that lands its mode after eleven seconds is not a failure: nothing is reported and Current converges. */
+  it('reports nothing for a mode change the SDK settles after eleven seconds', async () => {
     vi.useFakeTimers();
     const target = accessory();
     const operation = deferred();
     const diagnostics: SecuritySystemDiagnostic[] = [];
-    attach(armingDevice({ mode: 63, setMode: vi.fn(() => operation.promise) }), target, (diagnostic) =>
-      diagnostics.push(diagnostic),
-    );
+    const actions = { mode: 63, setHouseMode: vi.fn(() => operation.promise) };
+    const adapter = attach(armingDevice(actions), target, (diagnostic) => diagnostics.push(diagnostic))!;
     const service = target.getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!;
+    const current = service.getCharacteristic(Characteristic.SecuritySystemCurrentState);
     const desired = service.getCharacteristic(Characteristic.SecuritySystemTargetState);
-    const write = expect(desired.handleSetRequest(Characteristic.SecuritySystemTargetState.AWAY_ARM)).rejects.toBe(
-      HAPStatus.SERVICE_COMMUNICATION_FAILURE,
-    );
-    await vi.advanceTimersByTimeAsync(8_000);
-    await write;
-    expect(desired.value).toBe(Characteristic.SecuritySystemTargetState.DISARM);
+    const write = desired.handleSetRequest(Characteristic.SecuritySystemTargetState.AWAY_ARM);
 
-    operation.resolve();
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(11_000);
+    await expect(write).resolves.toBeUndefined();
     expect(desired.value).toBe(Characteristic.SecuritySystemTargetState.AWAY_ARM);
-    await expect(desired.handleGetRequest()).resolves.toBe(Characteristic.SecuritySystemTargetState.AWAY_ARM);
-    expect(service.getCharacteristic(Characteristic.StatusFault).value).toBe(Characteristic.StatusFault.NO_FAULT);
-
+    expect(current.value).toBe(Characteristic.SecuritySystemCurrentState.DISARMED);
+    operation.resolve();
+    actions.mode = 0;
+    adapter.event?.({ eventName: 'armingModeChanged' } as AnyDeviceEvent);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(desired.value).toBe(Characteristic.SecuritySystemTargetState.DISARM);
-    expect(diagnostics.at(-1)).toMatchObject({ code: 'arming-reconciliation-expired', active: true });
+
+    expect(current.value).toBe(Characteristic.SecuritySystemCurrentState.AWAY_ARM);
+    expect(desired.value).toBe(Characteristic.SecuritySystemTargetState.AWAY_ARM);
+    expect(diagnostics.filter(({ active }) => active)).toEqual([]);
+    expect(service.getCharacteristic(Characteristic.StatusFault).value).toBe(Characteristic.StatusFault.NO_FAULT);
     vi.useRealTimers();
   });
 
   it('keeps an in-flight control attached while a complete observation replaces the adapter handle', async () => {
     const target = accessory();
     const operation = deferred();
-    const firstAttachment = attach(armingDevice({ mode: 1, setMode: vi.fn(() => operation.promise) }), target)!;
+    const firstAttachment = attach(armingDevice({ mode: 1, setHouseMode: vi.fn(() => operation.promise) }), target)!;
     const desired = target
       .getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!
       .getCharacteristic(Characteristic.SecuritySystemTargetState);
     const write = desired.handleSetRequest(Characteristic.SecuritySystemTargetState.AWAY_ARM);
 
-    attach(armingDevice({ mode: 63, setMode: vi.fn(async () => undefined) }), target);
+    attach(armingDevice({ mode: 63, setHouseMode: vi.fn(async () => undefined) }), target);
     firstAttachment.detach?.();
     operation.resolve();
 
@@ -536,7 +653,7 @@ describe('security-system capability adapter', () => {
     const operations = [deferred(), deferred()];
     const actions = {
       mode: 1,
-      setMode: vi
+      setHouseMode: vi
         .fn<(mode: ArmingMode) => Promise<void>>()
         .mockImplementationOnce(() => operations[0]!.promise)
         .mockImplementationOnce(() => operations[1]!.promise),
@@ -552,7 +669,7 @@ describe('security-system capability adapter', () => {
     adapter.event?.({ eventName: 'armingModeChanged' } as AnyDeviceEvent);
     operations[0]!.resolve();
     await first;
-    await vi.waitFor(() => expect(actions.setMode).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(actions.setHouseMode).toHaveBeenCalledTimes(2));
     operations[1]!.resolve();
     await queued;
 
@@ -577,10 +694,10 @@ describe('security-system capability adapter', () => {
   it('reports an arming write the station refused as a failed operation', async () => {
     const target = accessory();
     const diagnose = vi.fn();
-    const setMode = vi.fn(async () => {
+    const setHouseMode = vi.fn(async () => {
       throw new Error('synthetic arming write fault');
     });
-    attach(armingDevice({ mode: 1, setMode }), target, diagnose);
+    attach(armingDevice({ mode: 1, setHouseMode }), target, diagnose);
     const desired = target
       .getService(Service.SecuritySystem)!
       .getCharacteristic(Characteristic.SecuritySystemTargetState);
@@ -589,9 +706,30 @@ describe('security-system capability adapter', () => {
       HAPStatus.SERVICE_COMMUNICATION_FAILURE,
     );
 
-    expect(setMode).toHaveBeenCalledOnce();
+    expect(setHouseMode).toHaveBeenCalledOnce();
     expect(diagnose).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'arming-operation-failed', capability: 'arming', active: true }),
     );
+  });
+
+  it('says why an arming write failed by the SDK error type and result code alone', async () => {
+    const target = accessory();
+    const diagnose = vi.fn();
+    const setHouseMode = vi.fn(async () => {
+      throw new CommandResultError('T8000P0000000000', 1234, -104, 5000);
+    });
+    attach(armingDevice({ mode: 1, setHouseMode }), target, diagnose);
+    const desired = target
+      .getService(Service.SecuritySystem)!
+      .getCharacteristic(Characteristic.SecuritySystemTargetState);
+
+    await expect(desired.handleSetRequest(Characteristic.SecuritySystemTargetState.AWAY_ARM)).rejects.toBe(
+      HAPStatus.SERVICE_COMMUNICATION_FAILURE,
+    );
+
+    expect(diagnose).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'arming-operation-failed', failure: 'device-refused', resultCode: -104 }),
+    );
+    expect(JSON.stringify(diagnose.mock.calls)).not.toContain('T8000P0000000000');
   });
 });
