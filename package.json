@@ -1,7 +1,7 @@
 {
   "displayName": "Homebridge Eufy",
   "name": "@homebridge-plugins/homebridge-eufy",
-  "version": "5.1.0-beta.28",
+  "version": "5.2.0-beta.0",
   "description": "Cameras, doorbells, locks, sensors, lights, baby monitors, even robot vacuums and mowers: every eufy device, one plugin.",
   "type": "module",
   "license": "Apache-2.0",
