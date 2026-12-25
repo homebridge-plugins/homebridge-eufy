@@ -15,6 +15,8 @@
   "advancedHardwareVideoEncoderLabel": "Encodage vidéo matériel",
   "advancedHdLiveVideoHelp": "Activez cette option si la vidéo en direct paraît floue dans l’app Maison. Les caméras ne proposent alors à l’app Maison que du 720p et du 1080p, aussi en données mobiles et dans la grille des caméras, ce qui consomme plus de données.",
   "advancedHdLiveVideoLabel": "Vidéo en direct toujours en HD",
+  "advancedSmoothLiveVideoHelp": "Activez cette option si la vidéo en direct saccade, ou si son son grésille, sur une caméra qui envoie la vidéo de façon irrégulière en Wi-Fi. La vidéo et le son en direct sont alors retenus 0,4 seconde puis lus au rythme de la caméra, avec 0,4 seconde de retard.",
+  "advancedSmoothLiveVideoLabel": "Lisser la vidéo en direct irrégulière",
   "advancedIgnoreHomeBitRateHelp": "Activez cette option si la vidéo en direct est nette quelques secondes, puis floue ou pixelisée. La vidéo est alors convertie à une qualité constante proche de celle de la caméra, au lieu du faible débit demandé par l’app Maison, ce qui utilise plus de bande passante.",
   "advancedIgnoreHomeBitRateLabel": "Ignorer la limite de débit de l’app Maison",
   "advancedPollingHelp": "Utilisez 0 pour désactiver l’interrogation planifiée. La valeur par défaut est de 10 minutes.",

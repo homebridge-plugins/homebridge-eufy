@@ -195,6 +195,7 @@ describe('V5 configuration', () => {
       liveVideoPassthrough: true,
       hardwareVideoEncoder: false,
       hdLiveVideo: true,
+      smoothLiveVideo: true,
       ignoreHomeBitRate: true,
       maxConcurrentMediaSessions: 4,
       entityPreferences: {
@@ -223,6 +224,7 @@ describe('V5 configuration', () => {
       liveVideoPassthrough: true,
       hardwareVideoEncoder: false,
       hdLiveVideo: true,
+      smoothLiveVideo: true,
       ignoreHomeBitRate: true,
       maxConcurrentMediaSessions: 4,
       entityPreferences: {

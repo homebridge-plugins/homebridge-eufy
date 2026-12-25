@@ -93,6 +93,7 @@ const advancedSmallVideoPackets = document.querySelector('[data-advanced-small-v
 const advancedLiveVideoPassthrough = document.querySelector('[data-advanced-live-video-passthrough]');
 const advancedHardwareVideoEncoder = document.querySelector('[data-advanced-hardware-video-encoder]');
 const advancedHdLiveVideo = document.querySelector('[data-advanced-hd-live-video]');
+const advancedSmoothLiveVideo = document.querySelector('[data-advanced-smooth-live-video]');
 const advancedIgnoreHomeBitRate = document.querySelector('[data-advanced-ignore-home-bit-rate]');
 const warmUpAvailable = document.querySelector('[data-warm-up-available]');
 const warmUpChosen = document.querySelector('[data-warm-up-chosen]');
@@ -1039,6 +1040,7 @@ menuAdvanced.addEventListener('click', async () => {
   advancedLiveVideoPassthrough.checked = config.liveVideoPassthrough === true;
   advancedHardwareVideoEncoder.checked = config.hardwareVideoEncoder !== false;
   advancedHdLiveVideo.checked = config.hdLiveVideo === true;
+  advancedSmoothLiveVideo.checked = config.smoothLiveVideo === true;
   advancedIgnoreHomeBitRate.checked = config.ignoreHomeBitRate === true;
   openDashboardPanel(advancedPanel, menuAdvanced);
   /**
@@ -1103,6 +1105,8 @@ async function updateAdvancedSettings() {
   else next.hardwareVideoEncoder = false;
   if (advancedHdLiveVideo.checked) next.hdLiveVideo = true;
   else delete next.hdLiveVideo;
+  if (advancedSmoothLiveVideo.checked) next.smoothLiveVideo = true;
+  else delete next.smoothLiveVideo;
   if (advancedIgnoreHomeBitRate.checked) next.ignoreHomeBitRate = true;
   else delete next.ignoreHomeBitRate;
   // The default is what the plugin applies when the key is absent, so storing it would only pin today's default.
@@ -1124,6 +1128,7 @@ advancedSmallVideoPackets.addEventListener('change', updateAdvancedSettings);
 advancedLiveVideoPassthrough.addEventListener('change', updateAdvancedSettings);
 advancedHardwareVideoEncoder.addEventListener('change', updateAdvancedSettings);
 advancedHdLiveVideo.addEventListener('change', updateAdvancedSettings);
+advancedSmoothLiveVideo.addEventListener('change', updateAdvancedSettings);
 advancedIgnoreHomeBitRate.addEventListener('change', updateAdvancedSettings);
 warmUpAdd.addEventListener('click', () => moveWarmUp('available'));
 warmUpAddAll.addEventListener('click', () => moveWarmUp('available', true));
