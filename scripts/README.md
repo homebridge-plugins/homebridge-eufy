@@ -37,6 +37,7 @@ The live HomeKit checks (`live-hap-*`, `live-hksv-check.mjs`, `live-talkback-che
 | `sync-device-artwork.mjs`             | Regenerates bundled device artwork                                       |
 | `guard-no-ecs.sh`                     | Repository gate: fails if `eufy-security-client` reappears               |
 | `qualify-release.mjs`                 | Release gate: refuses a tree whose SDK or contents cannot be shipped     |
+| `changelog-entry.mjs`                 | Release workflow: puts a release's notes on top of `CHANGELOG.md`        |
 
 ## Comparing two revisions
 

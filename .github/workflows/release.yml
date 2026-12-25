@@ -142,6 +142,13 @@ jobs:
       # `prepublishOnly` is the gate: it verifies and qualifies this exact commit before anything touches the
       # registry, and covers a publication that does not come through this workflow too. `npm publish` lists
       # the tarball's contents itself.
+      # The package carries its own release's notes, so they are written before it is packed.
+      - name: Add the release notes to CHANGELOG.md
+        env:
+          V: ${{ steps.release.outputs.version }}
+          BODY: ${{ github.event.release.body }}
+        run: node scripts/changelog-entry.mjs
+
       - name: Publish to npm with OIDC
         run: npm publish --tag ${{ steps.release.outputs.channel }} --provenance --access public
 
@@ -203,10 +210,9 @@ jobs:
           m="$(gh api "repos/$R/milestones?state=all&per_page=100" --jq ".[] | select(.title == \"$V\") | .number")"
           [ -z "$m" ] || gh api -X PATCH "repos/$R/milestones/$m" -f state=closed >/dev/null
 
-  # Each release's notes go on top of CHANGELOG.md under `## <version> (<date>)`, their headings one
-  # level down and any `[!CAUTION]` or `[!WARNING]` block left out. The commit goes to the `beta-X.Y.Z`
-  # branch named by the version's core: master takes changes only through a pull request, so a stable
-  # release's entry reaches it with that branch. A version already listed is skipped.
+  # The same entry goes to the `beta-X.Y.Z` branch named by the version's core, or the newest
+  # `beta-X.Y.*` when that one does not exist (a burned tag ships 5.1.0's branch as 5.1.1): master takes
+  # changes only through a pull request, so a stable release's entry reaches it with that branch.
   changelog:
     needs: publish
     runs-on: ubuntu-latest
@@ -217,7 +223,13 @@ jobs:
     steps:
       - name: Name the branch
         id: branch
-        run: echo "name=beta-${V%%-*}" >> "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          core="${V%%-*}"
+          heads="$(git ls-remote --heads "https://github.com/$GITHUB_REPOSITORY" "beta-${core%.*}.*" | sed 's|.*refs/heads/||')"
+          name="$(grep -x "beta-$core" <<<"$heads" || sort -V <<<"$heads" | tail -1)"
+          [ -n "$name" ] || { echo "::error::no beta-${core%.*}.* branch for $V"; exit 1; }
+          echo "name=$name" >> "$GITHUB_OUTPUT"
 
       - name: Checkout the branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -230,24 +242,8 @@ jobs:
           BRANCH: ${{ steps.branch.outputs.name }}
         run: |
           set -euo pipefail
-          if grep -qF "## $V (" CHANGELOG.md; then
-            echo "CHANGELOG.md already lists $V"
-            exit 0
-          fi
-          python3 - <<'PY'
-          import os, datetime
-          s = open('CHANGELOG.md').read()
-          lines, skip = [], False
-          for l in os.environ['BODY'].splitlines():
-              skip = l.startswith('>') and (skip or l.lstrip('> ').startswith(('[!CAUTION]', '[!WARNING]')))
-              if not skip:
-                  lines.append('#' + l if l.startswith('#') else l)
-          body = '\n'.join(lines).strip()
-          entry = f"## {os.environ['V']} ({datetime.date.today().isoformat()})\n\n{body}\n\n"
-          i = s.find('\n## ')
-          s = s.rstrip('\n') + '\n\n' + entry if i < 0 else s[:i + 1] + entry + s[i + 1:]
-          open('CHANGELOG.md', 'w').write(s.rstrip('\n') + '\n')
-          PY
+          node scripts/changelog-entry.mjs
+          git diff --quiet && exit 0
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -qam "docs(changelog): add $V"
