@@ -3,6 +3,14 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.2.0-beta.1 (2026-12-25)
+
+### Locks
+
+- The Smart Lock E31 and the T85F1, T85D2 and T85P1 locks show in Home as a lock, not as a camera.
+
+Built on mega-yfue/eufy-sdk 0.8.0-beta.3.
+
 ## 5.2.0-beta.0 (2026-12-25)
 
 ### Cameras
