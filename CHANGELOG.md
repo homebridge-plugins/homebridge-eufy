@@ -3,6 +3,18 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.2.0-beta.2 (2026-12-25)
+
+### Live
+
+- Cameras behind a HomeBase or an NVR start live the way the current eufy app does.
+
+### Devices
+
+- Settings follow eufy's December product data, which eufy updated for about half the products.
+
+Built on mega-yfue/eufy-sdk 0.8.0-beta.6.
+
 ## 5.2.0-beta.1 (2026-12-25)
 
 ### Locks
