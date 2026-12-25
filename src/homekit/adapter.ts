@@ -155,6 +155,8 @@ export interface AdapterAttachmentContext {
   readonly guidedDevice?: () => GuidedDevice | undefined;
   readonly audioEnabled?: boolean;
   readonly securitySystemEnabled?: boolean;
+  /** Whether the Camera Enabled switch is published; the camera's other controls are not affected. */
+  readonly cameraSwitchEnabled?: boolean;
   readonly snapshotMode?: SnapshotMode;
   /**
    * Which eufy guard mode each HomeKit security state means, for the states the user assigned.

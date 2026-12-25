@@ -88,6 +88,7 @@ type HomeKitEntityPreferences = Readonly<
       represented?: boolean;
       audio?: boolean;
       securitySystem?: boolean;
+      cameraSwitch?: boolean;
       snapshotMode?: SnapshotMode;
       armingModes?: Readonly<Partial<Record<'home' | 'away' | 'night' | 'off', string>>>;
     }
@@ -254,6 +255,7 @@ export class HomeKitReconciler {
           ...(this.guidedDevice ? { guidedDevice: () => this.guidedDevice!(serial) } : {}),
           audioEnabled: this.entityPreferences[serial]?.audio !== false,
           securitySystemEnabled: this.entityPreferences[serial]?.securitySystem !== false,
+          cameraSwitchEnabled: this.entityPreferences[serial]?.cameraSwitch !== false,
           snapshotMode: this.entityPreferences[serial]?.snapshotMode ?? 'Refresh',
           ...(this.entityPreferences[serial]?.armingModes === undefined
             ? {}

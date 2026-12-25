@@ -110,6 +110,10 @@
                 "default": true,
                 "type": "boolean"
               },
+              "cameraSwitch": {
+                "default": true,
+                "type": "boolean"
+              },
               "liveVideoPassthrough": {
                 "type": "boolean"
               },

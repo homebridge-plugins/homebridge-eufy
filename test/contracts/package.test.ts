@@ -1189,6 +1189,7 @@ describe('packed plugin', () => {
       'preferenceRepresented',
       'preferencePending',
       'preferenceSaveFailed',
+      'preferenceCameraSwitch',
       'preferenceSecuritySystem',
       'preferenceSnapshotMode',
       'snapshotModeCloudDescription',

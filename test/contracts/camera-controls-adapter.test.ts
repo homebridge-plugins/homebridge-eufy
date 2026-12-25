@@ -84,8 +84,10 @@ function attach(
   sdkDevice: CameraControlsSdkDevice,
   evidence = EVIDENCE,
   diagnose: (diagnostic: AdapterDiagnostic) => void = vi.fn(),
+  cameraSwitchEnabled?: boolean,
 ) {
   return CAMERA_CONTROLS_ADAPTER.attach({
+    ...(cameraSwitchEnabled === undefined ? {} : { cameraSwitchEnabled }),
     device: sdkDevice as never,
     evidence,
     accessory: target,
@@ -121,6 +123,29 @@ describe('camera controls capability adapter', () => {
     await expect(physicalLight.getCharacteristic(Characteristic.On).handleGetRequest()).resolves.toBe(true);
     await expect(physicalLight.getCharacteristic(Characteristic.Brightness).handleGetRequest()).resolves.toBe(45);
     await expect(enabled.getCharacteristic(Characteristic.On).handleGetRequest()).resolves.toBe(true);
+  });
+
+  /**
+   * A camera whose owner turned its switch off publishes no Camera Enabled switch, and loses the one it already
+   * had, while its light, microphone and speaker stay.
+   */
+  it('withdraws the enabled switch and keeps the other controls when the owner turns it off', () => {
+    const target = accessory();
+    const sdkDevice = device(
+      { enabled: true, setEnabled: vi.fn() },
+      { isOn: true, brightness: 45, set: vi.fn(), setBrightness: vi.fn() },
+      { microphone: true, setMicrophone: vi.fn(), speaker: true, setSpeaker: vi.fn(), volume: 50, setVolume: vi.fn() },
+    );
+    attach(target, sdkDevice, writableEnablement());
+    expect(target.getServiceById(Service.Switch, CAMERA_ENABLED_SERVICE_KEY)).toBeDefined();
+
+    const attached = attach(target, sdkDevice, writableEnablement(), vi.fn(), false)!;
+
+    expect(target.getServiceById(Service.Switch, CAMERA_ENABLED_SERVICE_KEY)).toBeUndefined();
+    expect(target.getServiceById(Service.Microphone, CAMERA_MICROPHONE_SERVICE_KEY)).toBeDefined();
+    expect(target.getServiceById(Service.Speaker, CAMERA_SPEAKER_SERVICE_KEY)).toBeDefined();
+    expect(target.getServiceById(Service.Lightbulb, CAMERA_LIGHT_SERVICE_KEY)).toBeDefined();
+    expect(attached.event?.(enablementAnnounced())).toBeUndefined();
   });
 
   it('withdraws the indicator LED switch an earlier version published for this camera', () => {
