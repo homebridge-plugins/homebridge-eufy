@@ -179,17 +179,21 @@ function attachCameraControls(context: AdapterAttachmentContext): AttachedAdapte
   const readPercent = (capability: string, member: string, minimum: number, read: () => unknown): number =>
     readNumber(capability, member, read, (value) => Number.isInteger(value) && value >= minimum && value <= 100);
 
-  const enabledService = own(ownService(accessory, hap.Service.Switch, 'Camera Enabled', CAMERA_ENABLED_SERVICE_KEY));
-  const enabledPower = enabledService.getCharacteristic(hap.Characteristic.On);
+  const switchPublished = context.cameraSwitchEnabled !== false;
+  const enabledPower = switchPublished
+    ? own(ownService(accessory, hap.Service.Switch, 'Camera Enabled', CAMERA_ENABLED_SERVICE_KEY)).getCharacteristic(
+        hap.Characteristic.On,
+      )
+    : undefined;
   const readEnabled = (): boolean => readBoolean('camera', 'enabled', () => camera.enabled);
-  enabledPower.onGet(readEnabled);
-  const previousState = CAMERA_CONTROL_STATES.get(enabledService);
+  enabledPower?.onGet(readEnabled);
+  const previousState = CAMERA_CONTROL_STATES.get(accessory);
   const state: DeviceOperationState = {
     owner,
     activeOperations: previousState?.activeOperations ?? new Map(),
     blockedOperations: previousState?.blockedOperations ?? new Set(),
   };
-  CAMERA_CONTROL_STATES.set(enabledService, state);
+  CAMERA_CONTROL_STATES.set(accessory, state);
 
   const matches = (requirement: CameraControlRequirement): boolean => {
     const installed = context.evidence.get(requirement.id);
@@ -216,7 +220,7 @@ function attachCameraControls(context: AdapterAttachmentContext): AttachedAdapte
   const issue = deviceOperationIssuer({
     context,
     state,
-    owned: () => CAMERA_CONTROL_STATES.get(enabledService)?.owner === owner,
+    owned: () => CAMERA_CONTROL_STATES.get(accessory)?.owner === owner,
     detached: () => detached,
     detachRejectors,
   });
@@ -258,10 +262,13 @@ function attachCameraControls(context: AdapterAttachmentContext): AttachedAdapte
     evidenceState(CAMERA_ENABLED_WRITE) === 'valid' &&
     typeof camera.setEnabled === 'function' &&
     !untrusted(camera, 'enabled');
-  if (enablementWritable) {
+  if (!enabledPower) {
+    removeService(hap.Service.Switch, CAMERA_ENABLED_SERVICE_KEY);
+    clearMemberDiagnostics('camera', 'enabled');
+  } else if (enablementWritable) {
     unavailable('camera', 'enabled', false, 'recovered');
   }
-  enabledPower.onSet((value) => {
+  enabledPower?.onSet((value) => {
     if (!enablementWritable) {
       unavailable('camera', 'enabled', true, 'missing');
       throw new hap.HapStatusError(hap.HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE);
@@ -276,7 +283,7 @@ function attachCameraControls(context: AdapterAttachmentContext): AttachedAdapte
       (failed) => {
         try {
           if (failed) {
-            enabledPower.updateValue(readEnabled());
+            enabledPower!.updateValue(readEnabled());
           }
         } catch {}
       },
@@ -527,6 +534,9 @@ function attachCameraControls(context: AdapterAttachmentContext): AttachedAdapte
      * guess is not.
      */
     event(event): AdapterEventTrace | undefined {
+      if (!enabledPower) {
+        return undefined;
+      }
       return enablementAnnouncement(context, event, () => {
         try {
           const reading = readEnabled();
@@ -552,8 +562,8 @@ function attachCameraControls(context: AdapterAttachmentContext): AttachedAdapte
           accessory.removeService(service as never);
         }
       }
-      if (CAMERA_CONTROL_STATES.get(enabledService)?.owner === owner) {
-        CAMERA_CONTROL_STATES.delete(enabledService);
+      if (CAMERA_CONTROL_STATES.get(accessory)?.owner === owner) {
+        CAMERA_CONTROL_STATES.delete(accessory);
       }
     },
   };

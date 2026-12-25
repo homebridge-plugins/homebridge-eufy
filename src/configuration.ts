@@ -36,6 +36,7 @@ interface EntityPreference extends Partial<Pick<LiveVideoSettings, CameraLiveVid
   represented?: boolean;
   audio?: boolean;
   securitySystem?: boolean;
+  cameraSwitch?: boolean;
   snapshotMode?: SnapshotMode;
   armingModes?: ArmingModeMap;
 }
@@ -89,7 +90,13 @@ export interface LivePreviewAdaptation extends LiveVideoSettings {
 
 const CAMERA_LIVE_VIDEO_SETTINGS = ['liveVideoPassthrough', 'ignoreHomeBitRate'] as const;
 type CameraLiveVideoSetting = (typeof CAMERA_LIVE_VIDEO_SETTINGS)[number];
-const BOOLEAN_PREFERENCES = ['represented', 'audio', 'securitySystem', ...CAMERA_LIVE_VIDEO_SETTINGS] as const;
+const BOOLEAN_PREFERENCES = [
+  'represented',
+  'audio',
+  'securitySystem',
+  'cameraSwitch',
+  ...CAMERA_LIVE_VIDEO_SETTINGS,
+] as const;
 const ENTITY_PREFERENCE_KEYS = new Set<keyof EntityPreference>([...BOOLEAN_PREFERENCES, 'snapshotMode', 'armingModes']);
 const SNAPSHOT_MODES = new Set<SnapshotMode>(['Cloud', 'Live', 'Refresh']);
 const ARMING_SLOTS = new Set<ArmingSlot>(['home', 'away', 'night', 'off']);

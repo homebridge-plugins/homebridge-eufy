@@ -21,8 +21,10 @@ migrated; create a fresh V5 block through the custom UI.
 | `ffmpegPath`                  | string            | bundled binary    | Optional FFmpeg override                      |
 | `entityPreferences`           | object            | `{}`              | Sparse serial-keyed preferences               |
 
-Entity preferences support `represented`, `audio`, and `snapshotMode`. Snapshot mode is one of `Cloud`,
-`Live`, or `Refresh`. Configuration cannot manufacture a capability the SDK did not report.
+Entity preferences support `represented`, `audio`, `cameraSwitch`, and `snapshotMode`. Snapshot mode is
+one of `Cloud`, `Live`, or `Refresh`. `cameraSwitch: false` drops a camera's Camera Enabled switch
+from HomeKit and keeps its other controls. Configuration cannot manufacture a capability the SDK
+did not report.
 
 `warmUpEvents` names the SDK's own semantic events, so an unrecognised entry is kept rather than refused;
 the custom UI offers whatever the discovered devices actually report. Warming is per camera: an event opens

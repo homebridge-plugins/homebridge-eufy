@@ -235,6 +235,7 @@
   "preferenceArmingModes": "HomeKit guard modes",
   "preferenceAudio": "HomeKit audio",
   "preferenceSecuritySystem": "HomeKit security system",
+  "preferenceCameraSwitch": "Camera Enabled switch",
   "preferenceRepresented": "Expose in HomeKit",
   "preferencePending": "Press Save below to apply this change.",
   "preferenceSaveFailed": "The preference could not be saved. Try again.",
