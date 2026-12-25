@@ -3,6 +3,18 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.2.0-beta.0 (2026-12-25)
+
+### Cameras
+
+- A camera's Camera Enabled switch can be turned off in its device settings, so a room scene or Siri no longer switches the camera off by mistake. Its light, microphone and speaker stay.
+
+### Troubleshooting
+
+- Known causes list the problems 5.1.2 fixed, so you can match yours before opening an issue.
+
+Built on mega-yfue/eufy-sdk 0.7.0.
+
 ## 5.1.2 (2026-12-25)
 
 #### Package
