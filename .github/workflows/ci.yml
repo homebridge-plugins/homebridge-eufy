@@ -3,10 +3,11 @@ name: CI
 on:
   push:
     branches:
-      - beta-5.1.0
+      - 'beta-*'
   pull_request:
     branches:
-      - beta-5.1.0
+      - 'beta-*'
+      - master
 
 permissions:
   contents: read
