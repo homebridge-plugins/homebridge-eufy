@@ -3,6 +3,14 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.1.2 (2026-12-25)
+
+#### Package
+
+- The package now carries its changelog, with every 5.1 change listed under 5.1.1.
+
+Same code as 5.1.1. Built on mega-yfue/eufy-sdk 0.7.0.
+
 ## 5.1.1 (2026-12-24)
 
 The 5.1 release. There is no 5.1.0 on npm. Built on mega-yfue/eufy-sdk 0.7.0.
