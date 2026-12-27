@@ -46,6 +46,20 @@ Built on mega-yfue/eufy-sdk 0.8.0-beta.3.
 
 Built on mega-yfue/eufy-sdk 0.7.0.
 
+## 5.1.3 (2026-12-27)
+
+#### Devices
+
+- Battery cameras and doorbells no longer drain while the plugin keeps sending requests: the P2P ping stops 30 minutes after it starts, as in the eufy app.
+- Cameras behind a HomeBase or an NVR start live the way the current eufy app does.
+- Settings follow eufy's December product data, which eufy updated for about half the products.
+- T8520, T8501 and T8503 locks lock and unlock the way the current eufy app sends it. T85F0, T85F1, T85D2 and T85P1 are recognised as locks.
+- The doorbell chime volume follows the range the device reports.
+- A station without a battery no longer shows a charge level.
+- The T2080A vacuum's clean commands are fixed.
+
+Built on mega-yfue/eufy-sdk 0.8.0.
+
 ## 5.1.2 (2026-12-25)
 
 #### Package
