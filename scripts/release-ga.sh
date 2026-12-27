@@ -2,7 +2,8 @@
 # Stable patch release (maintainers): master + the eufy SDK pinned to a published version.
 # Usage: scripts/release-ga.sh <X.Y.Z> <sdk-version> <notes.md> <pr-body.md>
 # Re-runnable: each step skips once done. Works in its own worktree, so the checkout it runs from is untouched.
-# Afterwards, master still has to be merged into the open beta-X.Y.Z (the pin conflicts: keep the beta's version).
+# Once released, beta-X.Y.Z (holding the changelog commit) is folded into the newest open beta and deleted.
+# Merging master into that beta stays by hand: the pin conflicts, and the beta keeps its own version.
 set -euo pipefail
 v=$1 sdk=$2 notes=$(realpath "$3") body=$(realpath "$4")
 R=homebridge-plugins/homebridge-eufy B=beta-$v W=${TMPDIR:-/tmp}/hb-ga-$v pkg=@mega-yfue/eufy-sdk
@@ -60,4 +61,26 @@ for _ in $(seq 40); do
 done
 [ "$tag" = "$v" ] || { echo "npm latest is still $tag"; exit 1; }
 echo "$v on npm latest"
+
+# 5. The changelog job commits the entry to beta-X.Y.Z: fold it into the newest open beta, then delete the branch.
+if git ls-remote --exit-code --heads origin "$B" >/dev/null; then
+  nb=$(git ls-remote --heads origin 'beta-*' | sed 's#.*refs/heads/##' | grep -vx "$B" | sort -V | tail -1)
+  for _ in $(seq 20); do
+    git fetch -q origin
+    git log --format=%s "$sha..origin/$B" | grep -qx "docs(changelog): add $v" && break; sleep 15
+  done
+  git log --format=%s "$sha..origin/$B" | grep -qx "docs(changelog): add $v" || { echo "no changelog commit on $B yet: re-run later"; exit 1; }
+  git switch -q --detach "origin/$nb"
+  if ! git merge -q --no-edit -m "Merge branch '$B' into $nb" "origin/$B" >/dev/null 2>&1; then
+    [ "$(git diff --name-only --diff-filter=U)" = CHANGELOG.md ] || { echo "folding $B into $nb conflicts beyond CHANGELOG.md"; exit 1; }
+    # Keep the beta's changelog and put this entry above the previous stable one, newest version first.
+    git checkout -q --ours CHANGELOG.md
+    E=$(git diff "$sha" "origin/$B" -- CHANGELOG.md | grep -v '^+++' | sed -n 's/^+//p') \
+      awk '!done && /^## [0-9]+\.[0-9]+\.[0-9]+ /{print ENVIRON["E"]; print ""; done=1} {print}' CHANGELOG.md >CHANGELOG.md.new
+    mv CHANGELOG.md.new CHANGELOG.md && git add CHANGELOG.md && git commit -q --no-edit
+  fi
+  git push -q origin "HEAD:refs/heads/$nb"
+  git fetch -q origin && git merge-base --is-ancestor "origin/$B" "origin/$nb" && git push -q origin --delete "$B"
+  echo "$B folded into $nb and deleted"
+fi
 cd "$repo" && git worktree remove --force "$W" && git branch -D "ga-$v" >/dev/null
