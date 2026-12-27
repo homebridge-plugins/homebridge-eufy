@@ -3,6 +3,17 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.2.0-beta.3 (2026-12-27)
+
+### Devices
+
+- T8520, T8501 and T8503 locks lock and unlock the way the current eufy app sends it.
+- A station without a battery no longer shows a charge level.
+- Battery cameras and doorbells no longer drain while the plugin keeps sending requests: the P2P ping stops 30 minutes after it starts, as in the eufy app.
+- The T2080A vacuum's clean commands are fixed.
+
+Built on mega-yfue/eufy-sdk 0.8.0-beta.15.
+
 ## 5.2.0-beta.2 (2026-12-25)
 
 ### Live
