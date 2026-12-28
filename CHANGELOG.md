@@ -3,6 +3,20 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.2.0-beta.4 (2026-12-28)
+
+### Devices
+
+- A custom guard mode chosen in HomeKit is now set on its station.
+- Listing devices no longer wakes battery cameras, and a battery station's connection stays closed once it ends.
+- Stations reached over the newer cloud route answer device queries, and a refused live view is reported as such.
+- HomeBase alarm volume is read, and each siren offers the volume levels it supports.
+- Battery health keeps its last value when a camera reports 0, and recording settings appear only on cameras that have them.
+- Doorbell quick responses load on models that keep them in the cloud.
+- Vacuum consumable time is counted correctly.
+
+Built on mega-yfue/eufy-sdk 0.9.0-beta.10.
+
 ## 5.2.0-beta.3 (2026-12-27)
 
 ### Devices
