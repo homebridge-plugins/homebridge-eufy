@@ -1,4 +1,4 @@
-import type { AnyDeviceEvent, ArmingMode, AvailabilityObservation, Device, DeviceManifest } from '@mega-yfue/eufy-sdk';
+import type { AnyDeviceEvent, AvailabilityObservation, Device, DeviceManifest } from '@mega-yfue/eufy-sdk';
 import type { PlatformAccessory } from 'homebridge';
 
 import type { CompleteDeviceSnapshot } from '../device/snapshot.js';
@@ -40,7 +40,7 @@ export interface HomeKitRegistrySource {
   subscribeEvents(listener: (event: AnyDeviceEvent) => void): () => void;
   currentAvailability?(serial: string): AvailabilityObservation | undefined;
   batteryPowered?(serial: string): boolean;
-  setHouseMode?(serial: string, mode: ArmingMode): Promise<void>;
+  setHouseMode?(serial: string, mode: string): Promise<void>;
 }
 
 /** Homebridge operations used to create and persist accessory containers. */

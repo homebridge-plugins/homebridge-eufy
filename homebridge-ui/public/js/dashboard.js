@@ -8,14 +8,14 @@
       .replaceAll("'", '&#039;');
   }
 
-  /** The nine modes a station reports; a house is set only to the three marked settable. */
+  /** The nine modes a station reports; HomeKit sets the house modes and a station's custom ones, marked settable. */
   const EUFY_MODES = [
     { value: 'away', label: 'Away', settable: true },
     { value: 'home', label: 'Home', settable: true },
     { value: 'schedule', label: 'Schedule' },
-    { value: 'custom1', label: 'Custom 1' },
-    { value: 'custom2', label: 'Custom 2' },
-    { value: 'custom3', label: 'Custom 3' },
+    { value: 'custom1', label: 'Custom 1', settable: true },
+    { value: 'custom2', label: 'Custom 2', settable: true },
+    { value: 'custom3', label: 'Custom 3', settable: true },
     { value: 'off', label: 'Off' },
     { value: 'geo', label: 'Geofencing' },
     { value: 'disarmed', label: 'Disarmed', settable: true },

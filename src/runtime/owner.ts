@@ -2,7 +2,6 @@ import { join } from 'node:path';
 
 import type {
   AnyDeviceEvent,
-  ArmingMode,
   AvailabilityObservation,
   Device,
   DeviceManifest,
@@ -235,7 +234,7 @@ export class RuntimeOwner {
     return this.client?.batteryPowered?.(serial) === true;
   }
 
-  setHouseMode(serial: string, mode: ArmingMode): Promise<void> {
+  setHouseMode(serial: string, mode: string): Promise<void> {
     return this.client?.setHouseMode
       ? this.client.setHouseMode(serial, mode)
       : Promise.reject(new Error('the runtime has no SDK client'));

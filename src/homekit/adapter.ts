@@ -1,4 +1,4 @@
-import type { AnyDeviceEvent, ArmingMode, AvailabilityObservation, Device } from '@mega-yfue/eufy-sdk';
+import type { AnyDeviceEvent, AvailabilityObservation, Device } from '@mega-yfue/eufy-sdk';
 import type { HAP, PlatformAccessory, Service, WithUUID } from 'homebridge';
 
 import type { DeviceMemberEvidence } from '../device/member-evidence.js';
@@ -166,8 +166,8 @@ export interface AdapterAttachmentContext {
    * posture, so HomeKit can set it only once a user says what it means.
    */
   readonly armingModes?: Readonly<Partial<Record<'home' | 'away' | 'night' | 'off', string>>>;
-  /** Arms the house this device is in, which is the only mode write a station has. */
-  readonly setHouseMode?: (mode: ArmingMode) => Promise<void>;
+  /** Arms the house this device is in, or this station alone in a mode no house is armed in (a custom one). */
+  readonly setHouseMode?: (mode: string) => Promise<void>;
   readonly availability?: () => AvailabilityObservation | undefined;
   diagnose(diagnostic: AdapterDiagnostic): void;
   observed(code: string): void;
