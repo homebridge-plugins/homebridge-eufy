@@ -1,7 +1,7 @@
 import {
   MegaApiError,
   type AnyDeviceEvent,
-  type ArmingMode,
+  ArmingMode,
   type AvailabilityObservation,
   type Device,
   type EufyMega,
@@ -38,7 +38,7 @@ export interface SdkClient {
   onEvent?(listener: (event: AnyDeviceEvent) => void): void;
   deviceAvailability?(serial: string): AvailabilityObservation | undefined;
   batteryPowered?(serial: string): boolean;
-  setHouseMode?(serial: string, mode: ArmingMode): Promise<void>;
+  setHouseMode?(serial: string, mode: string): Promise<void>;
 }
 
 export interface RuntimeClientStores {
@@ -234,11 +234,11 @@ export class PersistedSdkClient implements SdkClient {
 
   /**
    * Arms the house `serial` is in, and rejects only where that station's own write failed: every other station
-   * of the house reports its mode on its own `armingModeChanged`. A device the device list places in no house,
-   * or in a house whose guard mode the cloud refuses this account with `290002`, is written its own guard mode
-   * instead, by the integer its `arming.mode` read labels with `mode`.
+   * of the house reports its mode on its own `armingModeChanged`. A mode no house is armed in (a custom one), a
+   * device the device list places in no house, or one in a house whose guard mode the cloud refuses this account
+   * with `290002`, is written its own guard mode instead, by the integer its `arming.mode` read labels with `mode`.
    */
-  async setHouseMode(serial: string, mode: ArmingMode): Promise<void> {
+  async setHouseMode(serial: string, mode: string): Promise<void> {
     if (!this.client) {
       throw new Error('the SDK client is not running');
     }
@@ -255,10 +255,10 @@ export class PersistedSdkClient implements SdkClient {
       }
       return arming.setMode(Number(wire));
     };
-    if (!houseId) {
+    if (!houseId || !Object.hasOwn(ArmingMode, mode)) {
       return ownMode();
     }
-    const results = await this.client.setHouseMode(houseId, mode).catch((error: unknown) => {
+    const results = await this.client.setHouseMode(houseId, mode as ArmingMode).catch((error: unknown) => {
       if (error instanceof MegaApiError && error.code === HOUSE_MODE_REFUSED) return undefined;
       throw error;
     });

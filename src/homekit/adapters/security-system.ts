@@ -35,10 +35,13 @@ import { PersistentMemberWrites } from '../device-control.js';
 
 export const SECURITY_SYSTEM_ADAPTER_KEY = 'arming.security-system';
 
+/** The modes a station is set to on its own, beside the house modes `ArmingMode` names. */
+const CUSTOM_MODES = new Set(['custom1', 'custom2', 'custom3']);
+
 interface SecuritySystemState {
   owner: symbol;
   arming: ArmingActions;
-  setHouseMode: (mode: ArmingMode) => Promise<void>;
+  setHouseMode: (mode: string) => Promise<void>;
   alarmTriggered: boolean;
   unsupportedFault: boolean;
   operationFault: boolean;
@@ -117,10 +120,11 @@ export const SECURITY_SYSTEM_ADAPTER = {
  * is unreachable — so a mode that cannot be read at all answers with the last state read exactly, disarmed
  * where there is none, and faults.
  *
- * Only an exact mode reaches the target state, whose valid values are the states assigned away, home or disarmed:
- * a mode is set for the station's whole house, which is armed in one of those three, so setting one station's
- * state sets every station of its house, each reporting its new mode on its own `armingModeChanged`. A state
- * assigned another mode still reads it, and holds `unsettable-arming-mode` until it is reassigned.
+ * Only an exact mode reaches the target state, whose valid values are the states assigned away, home, disarmed
+ * or a custom mode. Away, home and disarmed are set for the station's whole house, so setting one station's
+ * state sets every station of its house, each reporting its new mode on its own `armingModeChanged`; a custom
+ * mode is set on that station alone, as no house is armed in one. A state assigned another mode still reads
+ * it, and holds `unsettable-arming-mode` until it is reassigned.
  * Night is a state the station reports and nothing here sets, so the target keeps the last mode written or
  * read exactly, and HomeKit offers no control that would have to be refused.
  *
@@ -202,8 +206,8 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
     off: hap.Characteristic.SecuritySystemCurrentState.DISARMED,
   };
   const modeNames = context.evidence.get(ARMING_MODE_READ.id)?.labels;
-  const settable = (mode: string | undefined): mode is ArmingMode =>
-    mode !== undefined && Object.hasOwn(ArmingMode, mode);
+  const settable = (mode: string | undefined): mode is string =>
+    mode !== undefined && (Object.hasOwn(ArmingMode, mode) || CUSTOM_MODES.has(mode));
   const unsettable = SLOT_ORDER.some((slot) => assigned[slot] !== undefined && !settable(assigned[slot]));
   context.diagnose({
     code: 'unsettable-arming-mode',
@@ -233,7 +237,7 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
       ? { state: hap.Characteristic.SecuritySystemCurrentState.DISARMED, exact: true }
       : { state: hap.Characteristic.SecuritySystemCurrentState.NIGHT_ARM, exact: false };
   };
-  const sdkMode = (value: unknown): ArmingMode => {
+  const sdkMode = (value: unknown): string => {
     const mode = SLOT_ORDER.filter((slot) => slotState[slot] === value).map((slot) => assigned[slot])[0];
     if (!settable(mode)) {
       throw new hap.HapStatusError(hap.HAPStatus.INVALID_VALUE_IN_REQUEST);

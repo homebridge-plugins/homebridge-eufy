@@ -821,18 +821,22 @@ describe('persisted runtime owner', () => {
 
   /**
    * A device in no house, or in a house whose guard mode the cloud refuses this account, is armed on its own guard
-   * mode, by the integer it reads.
+   * mode, by the integer it reads. So is a custom mode, which no house is armed in, without asking the house.
    */
   it.each([
-    ['in no house', undefined, vi.fn()],
+    ['in no house', undefined, vi.fn(), ArmingMode.disarmed, 63, 0],
     [
       'in a house the cloud refuses',
       'synthetic-house',
       vi.fn(async () => {
         throw new MegaApiError('synthetic refusal', 290002, 200);
       }),
+      ArmingMode.disarmed,
+      63,
+      1,
     ],
-  ])('writes the station its own mode where it is %s', async (_, houseId, setHouseMode) => {
+    ['set to a custom mode', 'synthetic-house', vi.fn(), 'custom1', 3, 0],
+  ])('writes the station its own mode where it is %s', async (_, houseId, setHouseMode, mode, wire, houseWrites) => {
     const { persistence } = await activeRuntime();
     const active = await persistence.active();
     const setMode = vi.fn(async () => undefined);
@@ -845,7 +849,7 @@ describe('persisted runtime owner', () => {
           property: 'armingMode',
           type: 'enum',
           writable: true,
-          labels: { '0': 'away', '1': 'home', '63': 'disarmed' },
+          labels: { '0': 'away', '1': 'home', '3': 'custom1', '63': 'disarmed' },
         },
       ],
       actions: [],
@@ -874,9 +878,9 @@ describe('persisted runtime owner', () => {
     );
     await runtime.start();
 
-    await runtime.setHouseMode('synthetic-shared', ArmingMode.disarmed);
-    expect(setMode).toHaveBeenCalledExactlyOnceWith(63);
-    expect(setHouseMode).toHaveBeenCalledTimes(houseId ? 1 : 0);
+    await runtime.setHouseMode('synthetic-shared', mode);
+    expect(setMode).toHaveBeenCalledExactlyOnceWith(wire);
+    expect(setHouseMode).toHaveBeenCalledTimes(houseWrites);
   });
 
   it('degrades when every wired station fails to start', async () => {
