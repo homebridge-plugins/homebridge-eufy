@@ -357,6 +357,24 @@ describe('camera controls capability adapter', () => {
     vi.useRealTimers();
   });
 
+  /** Writes overlapping one in flight are answered without error, and only the newest reaches the camera next. */
+  it('sends the newest of several overlapping writes once the one in flight settles', async () => {
+    const target = accessory();
+    const first = Promise.withResolvers<void>();
+    const setBrightness = vi.fn((value: number) => (value === 10 ? first.promise : Promise.resolve()));
+    attach(target, device({ enabled: true }, { isOn: true, brightness: 10, set: vi.fn(), setBrightness }));
+    const brightness = target
+      .getServiceById(Service.Lightbulb, CAMERA_LIGHT_SERVICE_KEY)!
+      .getCharacteristic(Characteristic.Brightness);
+
+    const writes = [10, 20, 30].map((value) => brightness.handleSetRequest(value));
+    await vi.waitFor(() => expect(setBrightness).toHaveBeenCalledOnce());
+    first.resolve();
+
+    await expect(Promise.all(writes)).resolves.toEqual([undefined, undefined, undefined]);
+    expect(setBrightness.mock.calls).toEqual([[10], [30]]);
+  });
+
   it('blocks later writes after the SDK reports the evidenced operation unsupported', async () => {
     const target = accessory();
     const set = vi.fn(async () => {
