@@ -40,8 +40,9 @@ function fleet(details = manifest.details) {
     startCleaning: vi.fn(async () => {}),
     pauseCleaning: vi.fn(async () => {}),
     returnToDock: vi.fn(async () => {}),
+    locate: vi.fn(async () => {}),
   };
-  const device = { sn: SERIAL, vacuumClean: () => vacuum } as unknown as Device;
+  const device = { sn: SERIAL, vacuumClean: () => vacuum, locate: () => vacuum } as unknown as Device;
   let emit: (event: AnyDeviceEvent) => void = () => {};
   let publish: (view: never) => void = () => {};
   const registry = new Map([[SERIAL, device]]);
@@ -139,6 +140,29 @@ describe('Matter robot vacuum representation', () => {
     emit({ eventName: 'propertyChanged', deviceSn: SERIAL, property: 'activity' } as AnyDeviceEvent);
     expect(update).toHaveBeenCalledWith(`uuid-${SERIAL}`, 'rvcOperationalState', { operationalState: 2 });
     expect(update).toHaveBeenCalledWith(`uuid-${SERIAL}`, 'rvcRunMode', { currentMode: 0 });
+  });
+
+  /** Identify makes the robot beep, and a command the SDK refuses is stated with its failure until one is acknowledged. */
+  it('locates on Identify and states a refused command until the next acknowledgement', async () => {
+    const { vacuum, source } = fleet();
+    const { host, registered } = matterHost();
+    const diagnose = vi.fn();
+    representVacuums(source, host, diagnose, () => false);
+    await settled();
+    const { identify, rvcOperationalState } = registered[0]!.handlers!;
+
+    await identify!.identify!({} as never);
+    expect(vacuum.locate).toHaveBeenCalledOnce();
+
+    vacuum.pauseCleaning.mockRejectedValueOnce(new Error('refused'));
+    await expect(rvcOperationalState!.pause!(undefined)).rejects.toThrow('refused');
+    const failed = { code: 'vacuum-operation-failed', capability: 'vacuum_clean', member: 'pauseCleaning' };
+    expect(diagnose).toHaveBeenCalledWith(
+      { ...failed, active: true, reason: 'operation-failure', failure: 'unclassified' },
+      [SERIAL],
+    );
+    await rvcOperationalState!.pause!(undefined);
+    expect(diagnose).toHaveBeenLastCalledWith({ ...failed, active: false, reason: 'recovered' }, [SERIAL]);
   });
 
   it("keeps a vacuum's pairing when its evidence is withdrawn from a complete snapshot", async () => {
