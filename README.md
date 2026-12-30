@@ -8,7 +8,7 @@
 
 **Bring verified eufy device capabilities into Apple Home through Homebridge.**
 
-[![verified-by-homebridge](https://img.shields.io/badge/homebridge-verified-blueviolet?color=%23491F59&style=flat)](https://github.com/homebridge/homebridge/wiki/Verified-Plugins)
+[![certified-by-homebridge](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/homebridge/plugins/latest/assets/badges/@homebridge-plugins/homebridge-eufy.json&style=flat)](https://github.com/homebridge/plugins/wiki/Certified-by-Homebridge)
 [![npm](https://img.shields.io/npm/v/@homebridge-plugins/homebridge-eufy?logo=npm&color=cb3837)](https://www.npmjs.com/package/@homebridge-plugins/homebridge-eufy)
 
 [Documentation](https://homebridge-plugins.github.io/homebridge-eufy/) · [Contributing](./CONTRIBUTING.md) · [Security](./SECURITY.md) · [Releases](https://github.com/homebridge-plugins/homebridge-eufy/releases)
