@@ -2667,13 +2667,11 @@ const REASONS = new Set([
   'disabled-no-video',
   'expired',
   'hot',
-  'live-at-capacity',
   'live-decoder-unavailable',
   'live-failed',
   'live-no-keyframe',
   'live-source-failed',
   'live-station-unreachable',
-  'live-unavailable',
   'live-undecodable-burst',
   'malformed',
   'missing',
@@ -2906,6 +2904,7 @@ const RUNTIME_NOTICES = {
   'camera-asleep': ['info', 'log.notice.cameraAsleep'],
   'discovery-incomplete': ['warn', 'log.notice.discoveryIncomplete'],
   'ffmpeg-without-fdk-aac': ['warn', 'log.notice.ffmpegWithoutFdkAac'],
+  'live-snapshot-mode-removed': ['warn', 'log.notice.liveSnapshotModeRemoved'],
 } as const satisfies Record<string, NoticeRow>;
 
 type NoticeRow = readonly ['info' | 'warn' | 'error', string, string?];
@@ -2914,6 +2913,7 @@ type NoticeRow = readonly ['info' | 'warn' | 'error', string, string?];
 const NOTICE_SCOPES: Readonly<Partial<Record<RuntimeNoticeCode, string>>> = {
   'camera-snapshot-cache-invalid': 'media-notice',
   'discarded-v4-settings-unacknowledged': 'configuration-notice',
+  'live-snapshot-mode-removed': 'configuration-notice',
   'ffmpeg-without-fdk-aac': 'media-notice',
 };
 

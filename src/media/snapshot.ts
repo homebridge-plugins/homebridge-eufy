@@ -160,13 +160,9 @@ function unansweredBy(error: unknown): SnapshotFailure {
 }
 
 /**
- * The share held by work whose cost the declared ceiling has already admitted somewhere else.
- *
- * Exactly two cases qualify, and both would be charged twice by a claim of their own. A request that joins an
- * acquisition already in flight is answered by that acquisition's decoder rather than one of its own; a still
- * taken from a source a live session is holding open adds a decode to a pull that session already paid for. A
- * ceiling of one would otherwise refuse a camera a still while it was streaming, which is the case sharing a
- * warm source exists to serve.
+ * The share held by a still taken from a source a live session is holding open: it adds a decode to a pull
+ * that session already paid for. A ceiling of one would otherwise refuse a camera a still while it was
+ * streaming, which is the case sharing a warm source exists to serve.
  */
 const UNBILLED: MediaSessionClaim = { release: () => undefined };
 
@@ -178,7 +174,7 @@ export interface LastSuccessfulImages {
   reconcile?(serials: Iterable<string>): Promise<void>;
 }
 
-/** Applies externally distinct stored-only, fresh-live, and retained-image acquisition policies. */
+/** Applies externally distinct stored-only and retained-image acquisition policies. */
 export class SnapshotAcquisition implements SnapshotMediaAdapter {
   private readonly pendingLive = new WeakMap<object, Promise<Buffer>>();
   private readonly liveRefreshDueAtMs = new Map<string, number>();
@@ -301,18 +297,6 @@ export class SnapshotAcquisition implements SnapshotMediaAdapter {
         Promise.reject(new UnansweredSnapshot('stored-unavailable', 'stored camera snapshot is unavailable'))
       );
     }
-    if (mode === 'Live') {
-      if (!source.snapshotLive) {
-        return Promise.reject(new UnansweredSnapshot('live-unavailable', 'live camera snapshot is unavailable'));
-      }
-      const claim = this.claimForLive(scope);
-      if (!claim) {
-        return Promise.reject(
-          new UnansweredSnapshot('live-at-capacity', 'the declared concurrent media limit is reached'),
-        );
-      }
-      return this.live(scope, source, claim)!;
-    }
     if (mode === 'Refresh') {
       const refresh =
         presentation.availability !== 'unavailable'
@@ -383,19 +367,6 @@ export class SnapshotAcquisition implements SnapshotMediaAdapter {
       .catch((error: unknown) => {
         throw new UnansweredSnapshot(storedFailure(error), errorMessage(error));
       });
-  }
-
-  /**
-   * One share of the declared ceiling for a still, or nothing when the host has no room for another.
-   *
-   * A request joining an acquisition already in flight rides that acquisition's share, because it is answered
-   * by the same decoder.
-   */
-  private claimForLive(scope: SnapshotAcquisitionScope): MediaSessionClaim | undefined {
-    if (this.pendingLive.has(scope.identity)) {
-      return UNBILLED;
-    }
-    return this.budget.claim();
   }
 
   private live(
@@ -505,7 +476,7 @@ export class SnapshotAcquisition implements SnapshotMediaAdapter {
     if (this.pendingLive.has(scope.identity) || !source.snapshotLive) {
       return;
     }
-    const claim = this.claimForLive(scope);
+    const claim = this.budget.claim();
     if (!claim) {
       return;
     }

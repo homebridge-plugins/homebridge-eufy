@@ -69,7 +69,7 @@ describe('V5 configuration', () => {
           cameraSwitch: { default: true, type: 'boolean' },
           liveVideoPassthrough: { type: 'boolean' },
           ignoreHomeBitRate: { type: 'boolean' },
-          snapshotMode: { default: 'Refresh', enum: ['Cloud', 'Live', 'Refresh'], type: 'string' },
+          snapshotMode: { default: 'Refresh', enum: ['Cloud', 'Refresh'], type: 'string' },
           armingModes: {
             additionalProperties: false,
             patternProperties: {

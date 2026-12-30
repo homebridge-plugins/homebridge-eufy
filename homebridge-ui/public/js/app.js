@@ -1606,6 +1606,30 @@ function legacySettingNames(block) {
     .sort();
 }
 
+/**
+ * Moves every camera still set to the removed Live snapshot mode to Refresh and saves it, so the plugin stops
+ * reading a value it no longer offers. A save that fails leaves the plugin reading Live as Refresh until the next open.
+ */
+async function moveLiveSnapshotModeToRefresh() {
+  const block = configuredBlock();
+  const preferences = block?.entityPreferences ?? {};
+  if (!Object.values(preferences).some((preference) => preference?.snapshotMode === 'Live')) return;
+  const entityPreferences = Object.fromEntries(
+    Object.entries(preferences).map(([serial, preference]) => [
+      serial,
+      preference?.snapshotMode === 'Live' ? { ...preference, snapshotMode: 'Refresh' } : preference,
+    ]),
+  );
+  try {
+    await updateConfig({ ...block, entityPreferences });
+    await homebridge.savePluginConfig();
+    savedConfigSignature = configSignature(pluginConfig);
+    homebridge.disableSaveButton();
+  } catch {
+    // Nothing to show: the plugin keeps reading Live as Refresh and says so in its log.
+  }
+}
+
 homebridge.addEventListener('ready', async () => {
   homebridge.disableSaveButton();
   shell.dataset.theme = await homebridge.userCurrentLightingMode();
@@ -1632,6 +1656,7 @@ homebridge.addEventListener('ready', async () => {
       legacyNames = legacySettingNames(legacyBlock);
     }
   }
+  await moveLiveSnapshotModeToRefresh();
   legacyNotice.hidden = legacyNames.length === 0 || legacyAcknowledged;
   legacySettings.textContent = legacyNames.join(', ');
 

@@ -174,13 +174,13 @@ const UNANSWERED_SNAPSHOT_CASES = [
     expected: `stored-${reason}`,
   })),
   ...(['no-keyframe', 'source-failed', 'undecodable-burst', 'decoder-unavailable'] as const).map((reason) => ({
-    mode: 'Live' as const,
+    mode: 'Refresh' as const,
     member: 'snapshotLive' as const,
     rejection: new LiveSnapshotUnavailableError(reason, 'synthetic live refusal'),
     expected: `live-${reason}`,
   })),
   {
-    mode: 'Live' as const,
+    mode: 'Refresh' as const,
     member: 'snapshotLive' as const,
     rejection: new StationUnreachableError(20_000),
     expected: 'live-station-unreachable',
@@ -959,7 +959,7 @@ describe('camera streaming bundle adapter', () => {
     }
   });
 
-  it('retains a successful Live snapshot as the last successful image', async () => {
+  it('retains a successful live snapshot as the last successful image', async () => {
     const target = new Accessory(
       'Synthetic retained live snapshot camera',
       uuid.generate('synthetic-retained-live-snapshot-camera'),
@@ -981,7 +981,7 @@ describe('camera streaming bundle adapter', () => {
       hap: HAP,
       liveMedia: { prepare: vi.fn() },
       snapshotMedia: new SnapshotAcquisition(images, NO_CEILING),
-      snapshotMode: 'Live',
+      snapshotMode: 'Refresh',
       audioEnabled: false,
       diagnose: vi.fn(),
       observed: vi.fn(),
@@ -1045,58 +1045,6 @@ describe('camera streaming bundle adapter', () => {
     expect(live).not.toHaveBeenCalled();
     expect(prepare).not.toHaveBeenCalled();
     expect(images.write).toHaveBeenCalledWith(SNAPSHOT_SERIAL, stored, 'stored-only');
-  });
-
-  it('coalesces only concurrent Live snapshots and otherwise acquires a fresh image', async () => {
-    const target = new Accessory(
-      'Synthetic live snapshot camera',
-      uuid.generate('synthetic-live-snapshot-camera'),
-    ) as unknown as PlatformAccessory;
-    const configureController = vi.spyOn(target, 'configureController');
-    const first = jpeg('synthetic first live image');
-    const second = jpeg('synthetic second live image');
-    let resolveFirst!: (value: { jpeg: Buffer; width: number; height: number }) => void;
-    const snapshotLive = vi
-      .fn()
-      .mockImplementationOnce(
-        () =>
-          new Promise<{ jpeg: Buffer; width: number; height: number }>((resolve) => {
-            resolveFirst = resolve;
-          }),
-      )
-      .mockResolvedValueOnce({ jpeg: second, width: 640, height: 360 });
-    const snapshotStored = vi.fn();
-    const snapshotMedia = new SnapshotAcquisition(undefined, NO_CEILING);
-
-    const context = {
-      device: { camera: () => ({ snapshotStored, snapshotLive, live: vi.fn() }) } as never,
-      evidence: snapshotEvidence('snapshotLive'),
-      accessory: target,
-      hap: HAP,
-      liveMedia: { prepare: vi.fn() },
-      snapshotMedia,
-      snapshotMode: 'Live',
-      audioEnabled: false,
-      diagnose: vi.fn(),
-      observed: vi.fn(),
-      persist: vi.fn(),
-    } satisfies AdapterAttachmentContext;
-    CAMERA_STREAMING_ADAPTER.attach(context);
-    const controller = configureController.mock.calls[0][0] as CameraController & {
-      delegate: CameraStreamingDelegate;
-    };
-
-    const firstRequest = callSnapshot(controller.delegate);
-    await vi.waitFor(() => expect(snapshotLive).toHaveBeenCalledOnce());
-    CAMERA_STREAMING_ADAPTER.attach(context);
-    const secondRequest = callSnapshot(controller.delegate);
-    expect(snapshotLive).toHaveBeenCalledOnce();
-    resolveFirst({ jpeg: first, width: 1280, height: 720 });
-    await expect(Promise.all([firstRequest, secondRequest])).resolves.toEqual([first, first]);
-    await expect(callSnapshot(controller.delegate)).resolves.toBe(second);
-
-    expect(snapshotLive).toHaveBeenCalledTimes(2);
-    expect(snapshotStored).not.toHaveBeenCalled();
   });
 
   it('serves the placeholder for a selected snapshot policy without its exact SDK evidence', async () => {
@@ -1172,7 +1120,7 @@ describe('camera streaming bundle adapter', () => {
     });
   });
 
-  it('does not coalesce a new Live request after complete evidence withdrawal', async () => {
+  it('does not coalesce a new live request after complete evidence withdrawal', async () => {
     const target = new Accessory(
       'Synthetic withdrawn live snapshot camera',
       uuid.generate('synthetic-withdrawn-live-snapshot-camera'),
@@ -1191,7 +1139,7 @@ describe('camera streaming bundle adapter', () => {
       hap: HAP,
       liveMedia: { prepare: vi.fn() },
       snapshotMedia: new SnapshotAcquisition(undefined, NO_CEILING),
-      snapshotMode: 'Live' as const,
+      snapshotMode: 'Refresh' as const,
       audioEnabled: false,
       diagnose: vi.fn(),
       observed: vi.fn(),
@@ -1220,60 +1168,8 @@ describe('camera streaming bundle adapter', () => {
     await expect(admittedRequest).resolves.toEqual(admitted);
   });
 
-  it('serves the placeholder for a failed Live acquisition without falling back to stored imagery', async () => {
-    const target = new Accessory(
-      'Synthetic failed live snapshot camera',
-      uuid.generate('synthetic-failed-live-snapshot-camera'),
-    ) as unknown as PlatformAccessory;
-    const configureController = vi.spyOn(target, 'configureController');
-    const acquired = jpeg('synthetic recovered live image');
-    const snapshotStored = vi.fn(async () => Buffer.from('synthetic stored jpeg'));
-    const snapshotLive = vi
-      .fn<() => Promise<{ jpeg: Buffer; width: number; height: number }>>()
-      .mockRejectedValueOnce(new Error('synthetic live snapshot failure'))
-      .mockResolvedValueOnce({ jpeg: acquired, width: 1280, height: 720 });
-    const diagnose = vi.fn();
-    const observed = vi.fn();
-
-    CAMERA_STREAMING_ADAPTER.attach({
-      device: { camera: () => ({ snapshotStored, snapshotLive, live: vi.fn() }) } as never,
-      evidence: snapshotEvidence('snapshotLive'),
-      accessory: target,
-      hap: HAP,
-      liveMedia: { prepare: vi.fn() },
-      snapshotMedia: new SnapshotAcquisition(undefined, NO_CEILING),
-      snapshotMode: 'Live',
-      audioEnabled: false,
-      diagnose,
-      observed,
-      persist: vi.fn(),
-    } satisfies AdapterAttachmentContext);
-    const controller = configureController.mock.calls[0][0] as CameraController & {
-      delegate: CameraStreamingDelegate;
-    };
-
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(PACKAGED_PLACEHOLDER);
-    expect(snapshotLive).toHaveBeenCalledOnce();
-    expect(snapshotStored).not.toHaveBeenCalled();
-    expect(diagnose).toHaveBeenCalledWith({
-      code: 'camera-snapshot-unavailable',
-      capability: 'camera',
-      member: 'snapshot',
-      active: true,
-      reason: 'live-failed',
-    });
-    expect(observed).not.toHaveBeenCalledWith('camera-snapshot-unavailable');
-
-    await expect(callSnapshot(controller.delegate)).resolves.toEqual(acquired);
-    expect(observed).toHaveBeenCalledWith('camera-snapshot-unavailable');
-    expect(snapshotStored).not.toHaveBeenCalled();
-  });
-
   it('attributes an unanswered snapshot to the acquisition its selected mode requires', async () => {
-    for (const [mode, reason] of [
-      ['Cloud', 'stored-unavailable'],
-      ['Live', 'live-unavailable'],
-    ] as const) {
+    for (const [mode, reason] of [['Cloud', 'stored-unavailable']] as const) {
       const target = new Accessory(
         `Synthetic ${mode} unacquirable camera`,
         uuid.generate(`synthetic-${mode}-unacquirable-camera`),
@@ -1351,6 +1247,10 @@ describe('camera streaming bundle adapter', () => {
     ]);
   });
 
+  /**
+   * An unanswered snapshot is reported with the reason the SDK gave. A failed Refresh capture is reported twice,
+   * by the refresh and by the answer it left.
+   */
   it.each(UNANSWERED_SNAPSHOT_CASES)(
     'attributes an unanswered snapshot to the typed $expected the SDK acquisition reports',
     async ({ mode, member, rejection, expected }) => {
@@ -1381,19 +1281,16 @@ describe('camera streaming bundle adapter', () => {
 
       await expect(callSnapshot(controller.delegate)).resolves.toEqual(PACKAGED_PLACEHOLDER);
       expect(acquisition).toHaveBeenCalledOnce();
+      const unavailable = {
+        code: 'camera-snapshot-unavailable',
+        capability: 'camera',
+        member: 'snapshot',
+        active: true,
+        reason: expected,
+      };
       expect(
-        diagnose.mock.calls
-          .map(([condition]) => condition)
-          .filter(({ code }) => code === 'camera-snapshot-unavailable'),
-      ).toEqual([
-        {
-          code: 'camera-snapshot-unavailable',
-          capability: 'camera',
-          member: 'snapshot',
-          active: true,
-          reason: expected,
-        },
-      ]);
+        diagnose.mock.calls.map(([condition]) => condition).filter(({ code }) => code === unavailable.code),
+      ).toEqual(expected.startsWith('stored-') ? [unavailable] : [unavailable, unavailable]);
     },
   );
 
@@ -1789,7 +1686,7 @@ describe('camera streaming bundle adapter', () => {
       hap: HAP,
       liveMedia: { prepare },
       snapshotMedia: new SnapshotAcquisition(retainedImages(), NO_CEILING),
-      snapshotMode: 'Live',
+      snapshotMode: 'Refresh',
       audioEnabled: false,
       diagnose: vi.fn(),
       observed: vi.fn(),
@@ -2475,7 +2372,7 @@ describe('camera streaming bundle adapter', () => {
       hap: HAP,
       liveMedia: { prepare },
       snapshotMedia: new SnapshotAcquisition(retainedImages(), NO_CEILING),
-      snapshotMode: 'Live',
+      snapshotMode: 'Refresh',
       audioEnabled: false,
       diagnose,
       observed,

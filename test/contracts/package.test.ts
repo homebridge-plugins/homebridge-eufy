@@ -1193,7 +1193,6 @@ describe('packed plugin', () => {
       'preferenceSecuritySystem',
       'preferenceSnapshotMode',
       'snapshotModeCloudDescription',
-      'snapshotModeLiveDescription',
       'snapshotModeHelp',
       'snapshotModeRefreshDescription',
       'representationGrouped',
@@ -2048,6 +2047,19 @@ describe('packed plugin', () => {
       reauthUi.updatedConfig,
       'signing in again replaces the account and keeps every other setting, the child bridge included',
     ).toEqual([{ ...signedInBlock, password: 'new-password' }]);
+
+    const liveUi = await renderUi(
+      script,
+      [{ ...signedInBlock, entityPreferences: { 'synthetic-camera': { audio: false, snapshotMode: 'Live' } } }],
+      catalogs,
+    );
+    expect(
+      liveUi.updatedConfig?.[0].entityPreferences,
+      'opening the page saves a removed Live mode as Refresh',
+    ).toEqual({
+      'synthetic-camera': { audio: false, snapshotMode: 'Refresh' },
+    });
+    expect(liveUi.saves).toBe(1);
 
     const dashboardUi = await renderUi(
       script,

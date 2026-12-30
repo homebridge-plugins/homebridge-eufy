@@ -463,9 +463,6 @@ export interface SnapshotAcquisitionScope {
  * then either that the camera declines to offer it, the reason the SDK gave for refusing it, or that it
  * failed without a reason of its own. Naming the acquisition and its cause together is what distinguishes
  * an intermittently failing camera from a permanently unequipped one.
- *
- * `live-at-capacity` is the one reason that is about the host rather than the camera: the still was never
- * attempted, because the declared ceiling on concurrent media had no room for it.
  */
 export type SnapshotFailure =
   | 'no-acquisition'
@@ -476,8 +473,6 @@ export type SnapshotFailure =
   | 'stored-pending'
   | 'stored-download-failed'
   | 'stored-invalid-image'
-  | 'live-unavailable'
-  | 'live-at-capacity'
   | 'live-failed'
   | 'live-station-unreachable'
   | 'live-no-keyframe'

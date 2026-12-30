@@ -308,7 +308,7 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
         ? 'recovered'
         : 'missing';
   const requiresStored = snapshotMode === 'Cloud' || (snapshotMode === 'Refresh' && !liveAvailable);
-  const requiresLive = snapshotMode === 'Live' || (snapshotMode === 'Refresh' && !storedAvailable);
+  const requiresLive = snapshotMode === 'Refresh' && !storedAvailable;
   context.diagnose(snapshotUnavailable(requiresStored && storedReason !== 'recovered', 'snapshotStored', storedReason));
   context.diagnose(snapshotUnavailable(requiresLive && liveReason !== 'recovered', 'snapshotLive', liveReason));
   const recordingEvidence = context.evidence.has(CAMERA_RECORD_FRAGMENTS.id);

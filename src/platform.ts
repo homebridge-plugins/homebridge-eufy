@@ -117,6 +117,10 @@ export function createEufyPlatform(
       if (configuredConfig.discardedV4Settings.length > 0 && !configuredConfig.discardedV4Acknowledged) {
         reportRuntimeNotice(diagnosticLog, 'discarded-v4-settings-unacknowledged');
       }
+      const stored: Record<string, { snapshotMode?: unknown }> = config.entityPreferences ?? {};
+      if (Object.values(stored).some((preference) => preference.snapshotMode === 'Live')) {
+        reportRuntimeNotice(diagnosticLog, 'live-snapshot-mode-removed');
+      }
       const matterEnabled = api.isMatterEnabled?.() === true;
       this.runtime = new RuntimeOwner(diagnosticLog, configuredConfig, clientFactory, {
         storageRoot,
