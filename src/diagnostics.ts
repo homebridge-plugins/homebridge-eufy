@@ -2709,6 +2709,7 @@ const HOMEKIT_EVENT_ROUTES: Readonly<Record<string, ReadonlySet<string>>> = {
   'contact.sensor': new Set(['contact-state']),
   'leak.sensor': new Set(['leak-state']),
   'smoke.sensor': new Set(['smoke-state']),
+  'siren.test': new Set(['siren-state']),
   'doorbell.press': new Set(['doorbell-press']),
   'doorbell.package': new Set(['package-presence']),
   'lock.mechanism': new Set(['lock-state']),
