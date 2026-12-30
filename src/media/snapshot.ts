@@ -29,6 +29,12 @@ const LIVE_REFRESH_INTERVAL_MS = 120_000;
  */
 const LIVE_REFRESH_SPREAD_MS = LIVE_REFRESH_INTERVAL_MS / 2;
 /**
+ * The station time each refreshing camera is given: a camera refreshes no sooner than this times the number of
+ * its station's cameras asked for, so one station starts about one still per gap however many cameras it
+ * carries. A station with one camera keeps the interval above; each added camera stretches all of them.
+ */
+const STATION_REFRESH_GAP_MS = 120_000;
+/**
  * How long the request that started a refresh waits for it before answering the retained image. Without it
  * that request, often the only one after the Home app opens, shows the image the refresh is replacing.
  */
@@ -176,6 +182,7 @@ export interface LastSuccessfulImages {
 export class SnapshotAcquisition implements SnapshotMediaAdapter {
   private readonly pendingLive = new WeakMap<object, Promise<Buffer>>();
   private readonly liveRefreshDueAtMs = new Map<string, number>();
+  private readonly stationCameras = new Map<string, Set<string>>();
   private readonly retentionGenerations = new Map<string, number>();
   private readonly failedLive = new Map<string, SnapshotFailure>();
 
@@ -487,6 +494,11 @@ export class SnapshotAcquisition implements SnapshotMediaAdapter {
     if (dueAt !== undefined && Date.now() < dueAt) {
       return;
     }
+    let siblings: Set<string> | undefined;
+    if (scope.stationSn !== undefined) {
+      siblings = this.stationCameras.get(scope.stationSn) ?? new Set<string>();
+      this.stationCameras.set(scope.stationSn, siblings.add(scope.serial));
+    }
     if (scope.stationSn !== undefined && this.stations?.admits(scope.stationSn, scope.serial, 'snapshot') === false) {
       return;
     }
@@ -503,7 +515,9 @@ export class SnapshotAcquisition implements SnapshotMediaAdapter {
     }
     this.liveRefreshDueAtMs.set(
       scope.serial,
-      Date.now() + LIVE_REFRESH_INTERVAL_MS + this.random() * LIVE_REFRESH_SPREAD_MS,
+      Date.now() +
+        Math.max(LIVE_REFRESH_INTERVAL_MS, (siblings?.size ?? 1) * STATION_REFRESH_GAP_MS) +
+        this.random() * LIVE_REFRESH_SPREAD_MS,
     );
     refresh.catch(async (error: unknown) => {
       if (!(await this.images?.read(scope.serial))) {
