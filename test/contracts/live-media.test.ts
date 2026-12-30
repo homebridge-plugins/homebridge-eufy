@@ -2515,7 +2515,10 @@ describe('adaptation binary identity', () => {
    * distinguishes a missing or wrong configured path from an encoder the resolved build does not have.
    */
   it('reports the resolved path, which build it is, and the binary\u2019s own banner', async () => {
-    const probe = vi.fn(async () => 'ffmpeg version 8.0 Copyright (c) 2000-2026 the FFmpeg developers');
+    const probe = vi.fn(
+      async () =>
+        'ffmpeg version 8.0 Copyright (c) 2000-2026 the FFmpeg developers\nconfiguration: --enable-nonfree --enable-libfdk-aac\n',
+    );
 
     await expect(resolveFfmpegIdentity('/synthetic/bin/ffmpeg', 'configured', probe)).resolves.toEqual({
       path: '/synthetic/bin/ffmpeg',
@@ -2523,6 +2526,18 @@ describe('adaptation binary identity', () => {
       version: 'ffmpeg version 8.0 Copyright (c) 2000-2026 the FFmpeg developers',
     });
     expect(probe).toHaveBeenCalledWith('/synthetic/bin/ffmpeg');
+  });
+
+  it('flags a binary that answered but was built without libfdk_aac, which recorded and live audio require', async () => {
+    const probe = async () =>
+      'ffmpeg version 7.1 Copyright (c) 2000-2026 the FFmpeg developers\nconfiguration: --enable-gpl\n';
+
+    await expect(resolveFfmpegIdentity('/synthetic/bin/ffmpeg', 'configured', probe)).resolves.toEqual({
+      path: '/synthetic/bin/ffmpeg',
+      source: 'configured',
+      version: 'ffmpeg version 7.1 Copyright (c) 2000-2026 the FFmpeg developers',
+      withoutFdkAac: true,
+    });
   });
 
   it('reports a binary that did not answer without inventing a version for it', async () => {
@@ -2545,6 +2560,7 @@ describe('adaptation binary identity', () => {
     expect(bundled.version, 'the default probe runs the binary, so this is the build that would encode').toMatch(
       /^ffmpeg version /,
     );
+    expect(bundled.withoutFdkAac, 'the bundled build carries libfdk_aac').toBeUndefined();
     expect(
       absent.version,
       'a path naming nothing runnable answers nothing, which is what tells it from a missing encoder',

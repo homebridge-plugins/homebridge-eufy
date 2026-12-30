@@ -31,6 +31,9 @@ the custom UI offers whatever the discovered devices actually report. Warming is
 the connection of the camera that reported it and no other. A camera on its own battery is held awake for
 the idle window that follows, so a camera reporting often may never sleep.
 
+`ffmpegPath` must name a build with `libfdk_aac`, which camera audio and recordings with audio require; the
+plugin logs a warning at startup when it does not.
+
 `maxConcurrentMediaSessions` is `0` for no limit, which is the default and preserves the behaviour of every
 installation that does not set it. It counts live sessions and fresh stills together, because each is one
 SDK pull and at least one FFmpeg process. Once the limit is reached a new live session is refused and a new

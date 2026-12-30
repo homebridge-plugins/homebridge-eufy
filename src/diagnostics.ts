@@ -2894,6 +2894,7 @@ const RUNTIME_NOTICES = {
   'owner-account': ['warn', 'log.notice.ownerAccount'],
   'camera-asleep': ['info', 'log.notice.cameraAsleep'],
   'discovery-incomplete': ['warn', 'log.notice.discoveryIncomplete'],
+  'ffmpeg-without-fdk-aac': ['warn', 'log.notice.ffmpegWithoutFdkAac'],
 } as const satisfies Record<string, NoticeRow>;
 
 type NoticeRow = readonly ['info' | 'warn' | 'error', string, string?];
@@ -2902,6 +2903,7 @@ type NoticeRow = readonly ['info' | 'warn' | 'error', string, string?];
 const NOTICE_SCOPES: Readonly<Partial<Record<RuntimeNoticeCode, string>>> = {
   'camera-snapshot-cache-invalid': 'media-notice',
   'discarded-v4-settings-unacknowledged': 'configuration-notice',
+  'ffmpeg-without-fdk-aac': 'media-notice',
 };
 
 type RuntimeNoticeCode = keyof typeof RUNTIME_NOTICES;
