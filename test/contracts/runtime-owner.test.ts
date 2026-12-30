@@ -956,6 +956,65 @@ describe('persisted runtime owner', () => {
     );
   });
 
+  /** A first discovery that fails is tried again on a doubling wait until it completes, and never after a stop. */
+  it('retries a failed first discovery with backoff until it completes', async () => {
+    const { persistence } = await activeRuntime();
+    const active = await persistence.active();
+    const getDevices = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('synthetic cloud outage'))
+      .mockRejectedValueOnce(new Error('synthetic cloud outage'))
+      .mockResolvedValue([{ sn: 'synthetic-old' }]);
+    const client = {
+      loggedIn: true,
+      login: vi.fn(async () => ({ status: 'ok' as const, raw: { restored: true } })),
+      waitForRealtime: vi.fn(async () => realtimeReady()),
+      on: vi.fn(),
+      off: vi.fn(),
+      getDevices,
+      getDevice: vi.fn(async () => sdkDevice('synthetic-old')),
+      disconnect: vi.fn(async () => undefined),
+    } as unknown as EufyMega;
+    const runtime = new PersistedSdkClient(
+      parseConfig({ platform: 'HomebridgeEufy', username: 'runtime@example.invalid', password: 'persisted-password' }),
+      active!,
+      client,
+    );
+    const inventory = vi.fn();
+    runtime.onInventory(inventory);
+    vi.useFakeTimers();
+    try {
+      await expect(runtime.start()).resolves.toEqual({ state: 'degraded' });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(getDevices).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(getDevices).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(inventory).toHaveBeenLastCalledWith(
+        expect.objectContaining({ state: 'ready', snapshot: snapshot('synthetic-old') }),
+      );
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      expect(getDevices).toHaveBeenCalledTimes(3);
+
+      getDevices.mockRejectedValue(new Error('synthetic cloud outage'));
+      const stopped = new PersistedSdkClient(
+        parseConfig({
+          platform: 'HomebridgeEufy',
+          username: 'runtime@example.invalid',
+          password: 'persisted-password',
+        }),
+        active!,
+        client,
+      );
+      await expect(stopped.start()).resolves.toEqual({ state: 'degraded' });
+      expect(vi.getTimerCount()).toBe(1);
+      await stopped.stop();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   /**
    * A battery device that closes its own P2P session or goes silent is named on the console as asleep; a session
    * this side closed, or a mains device losing one, states nothing, and the record never carries the name.
