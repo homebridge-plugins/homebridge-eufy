@@ -1093,8 +1093,9 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
         const stderr = new AdaptationStderr();
         let producedOutput = false;
         child.stderr.on('data', (chunk: Buffer) => {
-          if (stderr.observe(chunk).some((line) => line.startsWith('progress='))) {
-            producedOutput = true;
+          const lines = stderr.observe(chunk);
+          producedOutput ||= lines.some((line) => /^frame=[1-9]/.test(line));
+          if (lines.some((line) => line.startsWith('progress='))) {
             observeAdaptationProgress();
           }
         });

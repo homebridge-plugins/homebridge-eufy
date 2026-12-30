@@ -746,7 +746,7 @@ describe('live media adaptation', () => {
     const session = await liveSession();
     await session.start();
     session.stream.video(KEYFRAME);
-    session.children[0]!.stderr.push('progress=continue\n');
+    session.children[0]!.stderr.push('frame=1\nprogress=continue\n');
     await settle();
     session.children[0]!.emit('exit', null, 'SIGSEGV');
     await settle();
@@ -765,7 +765,7 @@ describe('live media adaptation', () => {
         sourceWidth: 1280,
         sourceHeight: 720,
       },
-      { role: 'live-video', event: 'exited-while-streaming', signal: 'SIGSEGV' },
+      { role: 'live-video', event: 'exited-while-streaming', signal: 'SIGSEGV', stderr: ['frame=1'] },
     ]);
   });
 
@@ -2947,7 +2947,7 @@ describe('a live session on a qualified encoder', () => {
     await media.qualify(CONFIGURED_LINUX, run);
 
     const streamed = await open();
-    streamed.child.stderr.push('progress=continue\n');
+    streamed.child.stderr.push('frame=1\nprogress=continue\n');
     await settle();
     streamed.child.emit('exit', 1, null);
     await settle();
@@ -2955,7 +2955,8 @@ describe('a live session on a qualified encoder', () => {
     for (let session = 0; session < 4; session += 1) {
       const next = await open();
       served.push(next.encoder!);
-      next.child.emit('exit', 1, null);
+      next.child.stderr.push('frame=0\nfps=0.00\nprogress=end\n');
+      next.child.emit('exit', 234, null);
       await settle();
     }
 
