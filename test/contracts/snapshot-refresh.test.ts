@@ -169,31 +169,39 @@ describe('live refresh against a busy station', () => {
     await vi.waitFor(() => expect(source.snapshotLive).toHaveBeenCalledOnce());
   });
 
-  /** Refreshes on one station are spaced, so a crowded base is not kept busy by stills. */
-  it('spaces refreshes of two due cameras on one station', async () => {
+  /**
+   * Each camera on a station refreshes at its own pace, stretched by how many cameras the station carries, so a
+   * crowded base is not kept busy by stills and no camera waits on another's turn.
+   */
+  it('stretches each camera refresh by the cameras on its station', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const SIBLING = 'SYNTHETIC0000000D';
-      const retained = jpeg('retained sibling');
       const images = retainedImages([
         [SERIAL, jpeg('retained')],
-        [SIBLING, retained],
+        [SIBLING, jpeg('retained sibling')],
       ]);
       const acquisition = new SnapshotAcquisition(images, NO_CEILING, undefined, () => 0, stations());
       const first = camera('refreshed');
       const second = camera('refreshed sibling');
+      const firstScope = { identity: {}, serial: SERIAL, stationSn: BASE };
       const siblingScope = { identity: {}, serial: SIBLING, stationSn: BASE };
+      const askBoth = async (): Promise<void> => {
+        await acquisition.acquire(firstScope, first, 'Refresh');
+        await vi.waitFor(() => expect(first.snapshotLive).toHaveBeenCalled());
+        await acquisition.acquire(siblingScope, second, 'Refresh');
+      };
 
-      await acquisition.acquire({ identity: {}, serial: SERIAL, stationSn: BASE }, first, 'Refresh');
-      const answered = await acquisition.acquire(siblingScope, second, 'Refresh');
+      await askBoth();
+      await vi.waitFor(() => expect(second.snapshotLive).toHaveBeenCalledOnce());
 
-      expect(first.snapshotLive).toHaveBeenCalledOnce();
-      expect(second.snapshotLive).not.toHaveBeenCalled();
-      expect(answered).toEqual(retained);
-
-      vi.setSystemTime(Date.now() + 120_000);
+      vi.setSystemTime(Date.now() + 200_000);
       await acquisition.acquire(siblingScope, second, 'Refresh');
       expect(second.snapshotLive).toHaveBeenCalledOnce();
+
+      vi.setSystemTime(Date.now() + 40_000);
+      await acquisition.acquire(siblingScope, second, 'Refresh');
+      await vi.waitFor(() => expect(second.snapshotLive).toHaveBeenCalledTimes(2));
     } finally {
       vi.useRealTimers();
     }
