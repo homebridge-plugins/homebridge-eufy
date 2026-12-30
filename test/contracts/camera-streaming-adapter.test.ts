@@ -1247,6 +1247,10 @@ describe('camera streaming bundle adapter', () => {
     ]);
   });
 
+  /**
+   * An unanswered snapshot is reported with the reason the SDK gave. A failed Refresh capture is reported twice,
+   * by the refresh and by the answer it left.
+   */
   it.each(UNANSWERED_SNAPSHOT_CASES)(
     'attributes an unanswered snapshot to the typed $expected the SDK acquisition reports',
     async ({ mode, member, rejection, expected }) => {
@@ -1277,25 +1281,16 @@ describe('camera streaming bundle adapter', () => {
 
       await expect(callSnapshot(controller.delegate)).resolves.toEqual(PACKAGED_PLACEHOLDER);
       expect(acquisition).toHaveBeenCalledOnce();
-      // A failed Refresh reports through the request that started it and again through the answer it left.
+      const unavailable = {
+        code: 'camera-snapshot-unavailable',
+        capability: 'camera',
+        member: 'snapshot',
+        active: true,
+        reason: expected,
+      };
       expect(
-        new Set(
-          diagnose.mock.calls
-            .map(([condition]) => condition)
-            .filter(({ code }) => code === 'camera-snapshot-unavailable')
-            .map((condition) => JSON.stringify(condition)),
-        ),
-      ).toEqual(
-        new Set([
-          JSON.stringify({
-            code: 'camera-snapshot-unavailable',
-            capability: 'camera',
-            member: 'snapshot',
-            active: true,
-            reason: expected,
-          }),
-        ]),
-      );
+        diagnose.mock.calls.map(([condition]) => condition).filter(({ code }) => code === unavailable.code),
+      ).toEqual(expected.startsWith('stored-') ? [unavailable] : [unavailable, unavailable]);
     },
   );
 
