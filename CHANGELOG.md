@@ -3,6 +3,20 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.2.0-beta.5 (2026-12-30)
+
+### Devices
+
+- Live audio plays on more cameras, and a recording keeps its video when a camera's audio cannot be read.
+- Stations on the newer cloud route answer reads that connect late or come back empty, keep each camera's view separate when several load at once, and answer control queries.
+- The device list no longer wakes devices for internal lookups, and a late refresh no longer replaces a newer list.
+- Signing in with a different eufy account now logs in again instead of reusing the old session.
+- HomeBase 3 recordings are found on every channel.
+- Battery health, motion detection types and video quality are read where the device reports them.
+- PTZ preset images match their preset.
+
+Built on mega-yfue/eufy-sdk 0.9.0-beta.39.
+
 ## 5.2.0-beta.4 (2026-12-28)
 
 ### Devices
