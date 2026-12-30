@@ -313,7 +313,7 @@ describe('security-system capability adapter', () => {
   });
 
   it.each(['delayed', 'triggered'] as const)(
-    'reports a %s alarm immediately and clears it only after an authoritative arming observation',
+    'reports a %s alarm immediately and holds it until a stop or an arming observation',
     async (phase) => {
       vi.useFakeTimers();
       const target = accessory();
@@ -341,6 +341,25 @@ describe('security-system capability adapter', () => {
       vi.useRealTimers();
     },
   );
+
+  /** A stopped alarm hands the current state back to the arming mode the station still reads. */
+  it('clears a triggered alarm when the station reports it stopped', async () => {
+    const target = accessory();
+    const adapter = attach(armingDevice({ mode: 1, setHouseMode: vi.fn(async () => undefined) }), target)!;
+    const service = target.getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!;
+    const current = service.getCharacteristic(Characteristic.SecuritySystemCurrentState);
+
+    adapter.event?.({ eventName: 'alarm', phase: 'triggered' } as AnyDeviceEvent);
+    expect(adapter.event?.({ eventName: 'alarm', phase: 'stopped' } as AnyDeviceEvent)).toMatchObject({
+      event: 'security-system-alarm',
+      observation: 'valid',
+    });
+    expect(current.value).toBe(Characteristic.SecuritySystemCurrentState.STAY_ARM);
+    await expect(current.handleGetRequest()).resolves.toBe(Characteristic.SecuritySystemCurrentState.STAY_ARM);
+    expect(service.getCharacteristic(Characteristic.SecuritySystemAlarmType).value).toBe(
+      Characteristic.SecuritySystemAlarmType.NO_ALARM,
+    );
+  });
 
   it('projects only the target until a matching or conflicting authoritative observation arrives', async () => {
     const target = accessory();

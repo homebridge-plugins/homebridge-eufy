@@ -364,6 +364,12 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
       if (event.eventName !== 'alarm') {
         return undefined;
       }
+      if (event.phase === 'stopped') {
+        state.alarmTriggered = false;
+        current.updateValue(readMode().state);
+        alarmType.updateValue(hap.Characteristic.SecuritySystemAlarmType.NO_ALARM);
+        return { event: 'security-system-alarm', observation: 'valid' };
+      }
       if (event.phase !== 'delayed' && event.phase !== 'triggered') {
         return { event: 'security-system-alarm', observation: event.phase === undefined ? 'missing' : 'malformed' };
       }
