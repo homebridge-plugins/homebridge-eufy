@@ -191,7 +191,7 @@ describe('live refresh against a busy station', () => {
       expect(second.snapshotLive).not.toHaveBeenCalled();
       expect(answered).toEqual(retained);
 
-      vi.setSystemTime(Date.now() + 30_000);
+      vi.setSystemTime(Date.now() + 120_000);
       await acquisition.acquire(siblingScope, second, 'Refresh');
       expect(second.snapshotLive).toHaveBeenCalledOnce();
     } finally {

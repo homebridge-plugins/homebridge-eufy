@@ -29,10 +29,10 @@ const LIVE_REFRESH_INTERVAL_MS = 120_000;
  */
 const LIVE_REFRESH_SPREAD_MS = LIVE_REFRESH_INTERVAL_MS / 2;
 /**
- * The least time between two refreshes started on one station. A station with up to about five cameras keeps
+ * The least time between two refreshes started on one station. A station with one or two cameras keeps about
  * the cadence above; a crowded one stretches each camera's refresh instead of keeping its session busy.
  */
-const STATION_REFRESH_GAP_MS = 30_000;
+const STATION_REFRESH_GAP_MS = 120_000;
 /**
  * How long the request that started a refresh waits for it before answering the retained image. Without it
  * that request, often the only one after the Home app opens, shows the image the refresh is replacing.
