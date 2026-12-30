@@ -969,8 +969,9 @@ Return audio has its own failure boundary. SRTP adaptation failure, SDK acquisit
 audio failure stop only the return process and talkback handle, latch one bounded `camera-talkback-failed`
 condition, and leave outbound video, outbound audio, their SDK consumer, and the HomeKit session running.
 A later talkback lifecycle that starts producing audio withdraws the condition. The camera-controls adapter
-continues to own the one SDK-backed Speaker service; the camera controller stays in legacy service mode so
-return audio does not create a duplicate speaker or microphone service.
+owns the one Speaker service, SDK-backed where the camera has a speaker switch and bare where it only offers
+talkback, because HomeKit shows Talk only beside a Speaker; the camera controller stays in legacy service mode
+so return audio does not create a duplicate speaker or microphone service.
 
 ### Recorded fragment adaptation
 
