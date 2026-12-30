@@ -133,6 +133,11 @@ export class PersistedSdkClient implements SdkClient {
     this.diagnostics = createSdkLogger(logger);
   }
 
+  /**
+   * Signs in from the persisted session and discovers the account. A first device list the SDK does not report complete
+   * withdraws nothing: on a fresh client it holds only the devices that answered, while later passes keep every device
+   * already listed, so only the first list can drop a device that was not removed.
+   */
   async start(): Promise<SdkStartResult> {
     if (!this.stores.session.load()) {
       return { state: 'authentication-required' };
@@ -182,6 +187,9 @@ export class PersistedSdkClient implements SdkClient {
       this.registry = discovery.registry;
       this.houseIds = discovery.houseIds;
       this.inventoryReady = true;
+      if (client.deviceListComplete === false) {
+        return { state: 'degraded' };
+      }
       if (realtimeReady && this.connected) {
         return { state: 'ready', registry: this.registry, snapshot: discovery.snapshot };
       }
