@@ -3,6 +3,16 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.2.0-beta.6 (2026-12-30)
+
+### Devices
+
+- Doorbells and cameras with two-way audio but no speaker switch, such as the T8210 and T8221, show the Talk button in the Home app again.
+- Identify on a vacuum in the Home app makes the robot play its locate sound, where the robot supports it.
+- A vacuum command the robot refuses now shows as a warning, and clears on the next one it accepts.
+
+Built on mega-yfue/eufy-sdk 0.9.0-beta.39.
+
 ## 5.2.0-beta.5 (2026-12-30)
 
 ### Devices
