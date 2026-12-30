@@ -931,6 +931,8 @@ interface PersistedFleet {
   readonly sdk: string;
   readonly recordedAt: string;
   readonly devices: readonly PersistedFleetEntry[];
+  /** Set where an entry was dropped, as each device past the alias pool is: it is recorded unaliased. */
+  readonly truncated?: true;
 }
 
 function fleetPath(storageRoot: string): string {
@@ -1006,9 +1008,16 @@ function readFleet(storageRoot: string): PersistedFleet | undefined {
         } satisfies PersistedFleetEntry,
       ];
     });
-    return devices.length === 0
+    const kept = devices.slice(0, MAX_ACCESSORY_ALIASES);
+    return kept.length === 0
       ? undefined
-      : { plugin, sdk, recordedAt, devices: devices.slice(0, MAX_ACCESSORY_ALIASES) };
+      : {
+          plugin,
+          sdk,
+          recordedAt,
+          devices: kept,
+          ...(kept.length < candidate.devices.length ? { truncated: true as const } : {}),
+        };
   } catch {
     return undefined;
   }
@@ -1598,7 +1607,8 @@ export class GuidedDiagnostics {
               evidence: 'fleet' as const,
               privacyClass: 'operational' as const,
               contentType: 'application/json' as const,
-              content: `${JSON.stringify({ version: 2, ...fleet })}\n`,
+              content: `${JSON.stringify({ version: 2, plugin: fleet.plugin, sdk: fleet.sdk, recordedAt: fleet.recordedAt, devices: fleet.devices })}\n`,
+              ...(fleet.truncated ? { truncated: true as const } : {}),
               /**
                * What each device is and becomes, against the alias every other record about it carries. A model
                * and an admission outcome are product facts rather than device identity; the alias is what makes

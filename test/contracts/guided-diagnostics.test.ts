@@ -2412,6 +2412,37 @@ describe('guided diagnostics issue handoff', () => {
     }
   });
 
+  /** An account past the alias pool records its extra devices unaliased; the fleet says it was cut rather than passing as whole. */
+  it('marks the fleet truncated where a device past the alias pool was dropped', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'homebridge-eufy-fleet-cut-'));
+    const diagnostics = new GuidedDiagnostics(root, () => Date.parse('2026-09-13T08:00:00.000Z'));
+
+    try {
+      recordFleet(
+        root,
+        [
+          ...Array.from({ length: 32 }, (_, index) => ({
+            accessory: `accessory-1a3abd19-1355-416e-a698-${index.toString(16).padStart(12, '0')}`,
+            represented: true,
+            services: [],
+          })),
+          { accessory: 'accessory-unaliased', represented: true, services: [] },
+        ],
+        Date.parse('2026-09-13T07:59:00.000Z'),
+      );
+      await diagnostics.authorize('live-media', 'now');
+      await diagnostics.startReproduction();
+      await diagnostics.endReproduction();
+      const record = (await diagnostics.reviewSupportArchive()).manifest.evidence.find(
+        (entry) => entry.evidence === 'fleet',
+      );
+
+      expect(record).toMatchObject({ status: 'included', truncated: true });
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
   /**
    * An archive from a host that published no inventory declares no fleet, rather than an empty one; so does one
    * holding a fleet that names no build, as an older plugin left it, since it cannot say it is current.
