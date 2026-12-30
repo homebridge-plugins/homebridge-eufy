@@ -124,7 +124,6 @@
                 "default": "Refresh",
                 "enum": [
                   "Cloud",
-                  "Live",
                   "Refresh"
                 ],
                 "type": "string"

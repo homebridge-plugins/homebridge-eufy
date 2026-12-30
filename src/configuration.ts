@@ -9,7 +9,7 @@ export const DEFAULT_POLLING_INTERVAL_MINUTES = 10;
 export const DEFAULT_MAX_CONCURRENT_MEDIA_SESSIONS = 0;
 export const DEFAULT_WARM_UP_EVENTS: readonly string[] = ['doorbellPress'];
 
-export type SnapshotMode = 'Cloud' | 'Live' | 'Refresh';
+export type SnapshotMode = 'Cloud' | 'Refresh';
 
 /**
  * The four states HomeKit's security system names, which is the whole domain a guard-mode map is keyed by.
@@ -98,7 +98,7 @@ const BOOLEAN_PREFERENCES = [
   ...CAMERA_LIVE_VIDEO_SETTINGS,
 ] as const;
 const ENTITY_PREFERENCE_KEYS = new Set<keyof EntityPreference>([...BOOLEAN_PREFERENCES, 'snapshotMode', 'armingModes']);
-const SNAPSHOT_MODES = new Set<SnapshotMode>(['Cloud', 'Live', 'Refresh']);
+const SNAPSHOT_MODES = new Set<SnapshotMode>(['Cloud', 'Refresh']);
 const ARMING_SLOTS = new Set<ArmingSlot>(['home', 'away', 'night', 'off']);
 const GUARD_MODES = ['away', 'home', 'schedule', 'custom1', 'custom2', 'custom3', 'off', 'geo', 'disarmed'];
 
@@ -141,8 +141,14 @@ function parseEntityPreferences(value: unknown): Record<string, EntityPreference
           throw new TypeError(`entityPreferences.${serial}.${key} must be a boolean`);
         }
       }
-      if (candidate.snapshotMode !== undefined && !SNAPSHOT_MODES.has(candidate.snapshotMode as SnapshotMode)) {
-        throw new TypeError(`entityPreferences.${serial}.snapshotMode must be Cloud, Live, or Refresh`);
+      // Live was removed: a stored one reads as Refresh, and the platform says so once.
+      const retiredLive = candidate.snapshotMode === 'Live';
+      if (
+        candidate.snapshotMode !== undefined &&
+        !retiredLive &&
+        !SNAPSHOT_MODES.has(candidate.snapshotMode as SnapshotMode)
+      ) {
+        throw new TypeError(`entityPreferences.${serial}.snapshotMode must be Cloud or Refresh`);
       }
       if (candidate.armingModes !== undefined) {
         if (!isRecord(candidate.armingModes)) {
@@ -165,6 +171,7 @@ function parseEntityPreferences(value: unknown): Record<string, EntityPreference
         {
           ...candidate,
           ...(candidate.armingModes === undefined ? {} : { armingModes: { ...candidate.armingModes } }),
+          ...(retiredLive ? { snapshotMode: 'Refresh' } : {}),
         } as EntityPreference,
       ];
     }),

@@ -74,10 +74,9 @@
     if (key === 'snapshotMode') {
       const descriptions = {
         Cloud: messages.snapshotModeCloudDescription,
-        Live: messages.snapshotModeLiveDescription,
         Refresh: messages.snapshotModeRefreshDescription,
       };
-      return `<div class="snapshot-setting" data-setting${dependent}><span class="setting-label">${escapeHtml(labels[key])}</span><div class="snapshot-segments" role="radiogroup" aria-label="${escapeHtml(labels[key])}">${['Cloud', 'Live', 'Refresh'].map((mode) => `<label class="snapshot-segment"><input type="radio" name="snapshot-${escapeHtml(device.serial)}" value="${mode}" data-preference="${key}" data-serial="${escapeHtml(device.serial)}" data-original="${escapeHtml(preference.snapshotMode)}" data-description="${escapeHtml(descriptions[mode])}"${preference.snapshotMode === mode ? ' checked' : ''}><span>${mode}</span></label>`).join('')}</div><p class="help" data-snapshot-description>${escapeHtml(descriptions[preference.snapshotMode])}</p><p class="help">${escapeHtml(messages.snapshotModeHelp)}</p></div>`;
+      return `<div class="snapshot-setting" data-setting${dependent}><span class="setting-label">${escapeHtml(labels[key])}</span><div class="snapshot-segments" role="radiogroup" aria-label="${escapeHtml(labels[key])}">${['Cloud', 'Refresh'].map((mode) => `<label class="snapshot-segment"><input type="radio" name="snapshot-${escapeHtml(device.serial)}" value="${mode}" data-preference="${key}" data-serial="${escapeHtml(device.serial)}" data-original="${escapeHtml(preference.snapshotMode)}" data-description="${escapeHtml(descriptions[mode])}"${preference.snapshotMode === mode ? ' checked' : ''}><span>${mode}</span></label>`).join('')}</div><p class="help" data-snapshot-description>${escapeHtml(descriptions[preference.snapshotMode])}</p><p class="help">${escapeHtml(messages.snapshotModeHelp)}</p></div>`;
     }
     return `<label class="toggle" data-setting${dependent}><input type="checkbox" data-preference="${key}" data-serial="${escapeHtml(device.serial)}" data-original="${String(preference[key])}"${preference[key] ? ' checked' : ''}><span class="setting-label">${escapeHtml(labels[key])}</span></label>`;
   }
@@ -439,7 +438,7 @@
       audio: preferences[device.serial]?.audio ?? true,
       securitySystem: preferences[device.serial]?.securitySystem ?? true,
       cameraSwitch: preferences[device.serial]?.cameraSwitch ?? true,
-      snapshotMode: preferences[device.serial]?.snapshotMode ?? 'Refresh',
+      snapshotMode: preferences[device.serial]?.snapshotMode === 'Cloud' ? 'Cloud' : 'Refresh',
       armingModes: { ...DEFAULT_ARMING_MODES, ...preferences[device.serial]?.armingModes },
     };
     const controls = device.preferences

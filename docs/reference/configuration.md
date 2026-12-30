@@ -22,7 +22,8 @@ migrated; create a fresh V5 block through the custom UI.
 | `entityPreferences`           | object            | `{}`              | Sparse serial-keyed preferences               |
 
 Entity preferences support `represented`, `audio`, `cameraSwitch`, and `snapshotMode`. Snapshot mode is
-one of `Cloud`, `Live`, or `Refresh`. `cameraSwitch: false` drops a camera's Camera Enabled switch
+`Cloud` or `Refresh`. A stored `Live`, which was removed, is read as `Refresh` and saved as `Refresh` the
+next time the plugin settings are opened. `cameraSwitch: false` drops a camera's Camera Enabled switch
 from HomeKit and keeps its other controls. Configuration cannot manufacture a capability the SDK
 did not report.
 

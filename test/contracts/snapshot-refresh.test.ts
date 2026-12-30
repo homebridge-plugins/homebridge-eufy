@@ -344,7 +344,7 @@ describe('retained live still', () => {
       })),
     };
 
-    await acquisition.acquire({ identity: {}, serial: 'SYNTHETIC0000000E' }, source, 'Live');
+    await acquisition.acquire({ identity: {}, serial: 'SYNTHETIC0000000E' }, source, 'Refresh');
 
     await vi.waitFor(() =>
       expect(images.write).toHaveBeenCalledWith('SYNTHETIC0000000E', expect.any(Buffer), 'stored-only'),
