@@ -17,6 +17,7 @@ import {
   OPERATION_FAILED_CONDITION,
   type DeviceOperationState,
 } from '../device-control.js';
+import { offersTalkback } from './camera-streaming.js';
 
 export const CAMERA_CONTROLS_ADAPTER_KEY = 'camera.controls';
 export const CAMERA_ENABLED_SERVICE_KEY = 'camera.enabled';
@@ -436,10 +437,18 @@ function attachCameraControls(context: AdapterAttachmentContext): AttachedAdapte
       clearMemberDiagnostics('audio', 'microphone');
     }
   }
+  /** The bare Speaker HomeKit needs to offer Talk on a camera with return audio, kept only while it has one. */
+  const talkbackSpeaker = (): void => {
+    if (offersTalkback(context, camera)) {
+      own(ownService(accessory, hap.Service.Speaker, 'Speaker', CAMERA_SPEAKER_SERVICE_KEY));
+    } else {
+      removeService(hap.Service.Speaker, CAMERA_SPEAKER_SERVICE_KEY);
+    }
+  };
   const speakerEvidence = evidenceState(AUDIO_SPEAKER_READ, AUDIO_SPEAKER_WRITE);
   if (speakerEvidence === 'valid') {
     if (!audio || typeof audio.setSpeaker !== 'function') {
-      removeService(hap.Service.Speaker, CAMERA_SPEAKER_SERVICE_KEY);
+      talkbackSpeaker();
       unavailable('audio', 'speaker', true, audioFault ? 'sdk-fault' : 'missing');
       const volumeEvidence = evidenceState(AUDIO_VOLUME_READ, AUDIO_VOLUME_WRITE);
       if (volumeEvidence === 'valid') {
@@ -511,7 +520,7 @@ function attachCameraControls(context: AdapterAttachmentContext): AttachedAdapte
       }
     }
   } else {
-    removeService(hap.Service.Speaker, CAMERA_SPEAKER_SERVICE_KEY);
+    talkbackSpeaker();
     if (speakerEvidence === 'malformed') {
       unavailable('audio', 'speaker', true, 'malformed');
     } else {

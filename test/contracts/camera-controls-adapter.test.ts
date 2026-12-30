@@ -493,6 +493,34 @@ describe('camera controls capability adapter', () => {
     expect(target.getServiceById(Service.Lightbulb, CAMERA_LIGHT_SERVICE_KEY)).toBeUndefined();
   });
 
+  /**
+   * A camera with return audio and no speaker switch, such as a doorbell, still publishes the Speaker HomeKit
+   * needs to offer Talk, and withdraws it once the owner turns the camera's audio off.
+   */
+  it('publishes a Speaker for talkback without a speaker switch', () => {
+    const target = accessory();
+    const sdkDevice = device({ enabled: true, talkback: vi.fn() });
+    const evidence = new Map([
+      ['camera.enabled.read', requirement('camera.enabled.read')],
+      ['camera.talkback.momentary-action', { id: 'camera.talkback.momentary-action', kind: 'momentary-action' }],
+    ]) as typeof EVIDENCE;
+
+    attach(target, sdkDevice, evidence);
+    expect(target.getServiceById(Service.Speaker, CAMERA_SPEAKER_SERVICE_KEY)).toBeDefined();
+
+    CAMERA_CONTROLS_ADAPTER.attach({
+      device: sdkDevice as never,
+      evidence,
+      accessory: target,
+      hap: HAP,
+      audioEnabled: false,
+      diagnose: vi.fn(),
+      observed: vi.fn(),
+      persist: vi.fn(),
+    });
+    expect(target.getServiceById(Service.Speaker, CAMERA_SPEAKER_SERVICE_KEY)).toBeUndefined();
+  });
+
   it('retains a late unsupported result across adapter replacement', async () => {
     const target = accessory();
     let rejectOperation!: (error: Error) => void;
