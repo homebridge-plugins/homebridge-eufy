@@ -514,9 +514,10 @@ export class RuntimeOwner {
     }
     if (result.state === 'degraded') {
       let latestSnapshot = previousSnapshot;
-      const completeTopology = result.complete === true;
+      // A drop after this generation's registry was accepted keeps that registry: transport, not discovery.
+      const completeTopology = result.complete === true || this.registryView?.generation === active.generation;
       if (!completeTopology) reportRuntimeNotice(this.log, 'discovery-incomplete');
-      if (completeTopology) {
+      if (result.complete) {
         this.acceptCompleteRegistry(active, result.registry, result.snapshot);
         latestSnapshot = result.snapshot;
       }

@@ -505,7 +505,7 @@ describe('persisted runtime owner', () => {
     );
   });
 
-  it('retains a newly published complete snapshot when a later refresh is partial', async () => {
+  it('reports a drop after a complete inventory as transport, keeping its snapshot', async () => {
     const { directory, persistence } = await activeRuntime();
     let reportInventory: ((result: { state: 'degraded' }) => void) | undefined;
     const current = snapshot('synthetic-current');
@@ -522,12 +522,9 @@ describe('persisted runtime owner', () => {
     };
     const events = lifecycle();
     const Platform = createEufyPlatform(() => client);
+    const warn = vi.fn();
 
-    new Platform(
-      { error: vi.fn(), info: vi.fn(), warn: vi.fn() },
-      { platform: 'HomebridgeEufy' },
-      events.api(directory),
-    );
+    new Platform({ error: vi.fn(), info: vi.fn(), warn }, { platform: 'HomebridgeEufy' }, events.api(directory));
     events.listeners.didFinishLaunching?.();
     const tracker = new RuntimeTracker(join(directory, 'homebridge-eufy', 'tracker.json'));
     await vi.waitFor(async () => await expect(tracker.read()).resolves.toMatchObject({ state: 'ready' }));
@@ -535,9 +532,15 @@ describe('persisted runtime owner', () => {
     reportInventory?.({ state: 'degraded' });
 
     await vi.waitFor(
-      async () => await expect(tracker.read()).resolves.toMatchObject({ state: 'degraded', snapshot: current }),
+      async () =>
+        await expect(tracker.read()).resolves.toMatchObject({
+          state: 'degraded',
+          status: 'transport-degraded',
+          snapshot: current,
+        }),
     );
     expect((await persistence.active())?.snapshot.load()).toEqual(current);
+    expect(warn).not.toHaveBeenCalledWith(expect.stringMatching(/^\[discovery-incomplete\]/));
   });
 
   it('cleans up a client and lease when the persisted session is rejected', async () => {
