@@ -1,4 +1,4 @@
-import type { SirenActions } from '@mega-yfue/eufy-sdk';
+import type { AnyDeviceEvent, SirenActions } from '@mega-yfue/eufy-sdk';
 import { Accessory, Characteristic, HAPStatus, HapStatusError, Service, uuid } from '@homebridge/hap-nodejs';
 import type { PlatformAccessory } from 'homebridge';
 import { describe, expect, it, vi } from 'vitest';
@@ -161,6 +161,26 @@ describe('indoor siren capability adapter', () => {
     replacement.detach?.();
     expect(target.getServiceById(Service.Switch, SIREN_ADAPTER_KEY)).toBeUndefined();
     vi.useRealTimers();
+  });
+
+  it('pushes the sounding state from the announced active property', () => {
+    const target = accessory();
+    const property = 'syntheticSirenActive';
+    const adapter = SIREN_ADAPTER.attach({
+      device: sirenDevice({ active: false, test: vi.fn(), stop: vi.fn() }) as never,
+      evidence: new Map([...SIREN_EVIDENCE, ['siren.active.read', { ...SIREN_ADAPTER.requires[0], property }]]),
+      accessory: target,
+      hap: HAP,
+      diagnose: vi.fn(),
+      observed: vi.fn(),
+      persist: vi.fn(),
+    })!;
+    const on = target.getServiceById(Service.Switch, SIREN_ADAPTER_KEY)!.getCharacteristic(Characteristic.On);
+
+    adapter.event!({ eventName: 'propertyChanged', property, value: true } as unknown as AnyDeviceEvent);
+    expect(on.value).toBe(true);
+    adapter.event!({ eventName: 'propertyChanged', property, value: false } as unknown as AnyDeviceEvent);
+    expect(on.value).toBe(false);
   });
 
   it('does not attach when the evidenced typed siren operations are unavailable', () => {
