@@ -3,6 +3,28 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.2.0-beta.7 (2026-12-30)
+
+### Devices
+
+- An alarm stopped from the eufy app no longer leaves the security system on Alarm Triggered in the Home app.
+- The siren switch turns on in the Home app while the siren really sounds, and off when it stops.
+- Dragging a camera's brightness or volume slider now sets the last value instead of failing and jumping back.
+
+### Live view and recording
+
+- A hardware video encoder that stops working after startup is dropped, and live view falls back to software encoding.
+- Startup warns when a custom FFmpeg lacks libfdk_aac, which audio and HomeKit Secure Video clips need, and says how to fix it.
+
+### Diagnostics
+
+- A short network drop is reported as a connection problem, not as missing devices.
+- A diagnostics file says when its device list was cut short.
+
+Thanks to @martijnpoppen for the code review these fixes come from.
+
+Built on mega-yfue/eufy-sdk 0.9.0-beta.39.
+
 ## 5.2.0-beta.6 (2026-12-30)
 
 ### Devices
