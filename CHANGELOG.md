@@ -3,6 +3,17 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.2.0-beta.8 (2026-12-30)
+
+### Snapshots
+
+- The Live snapshot mode is gone. Cameras set to Live now use Refresh, and opening the plugin settings once saves that change.
+- Refresh spaces its background stills per station: the more cameras on one HomeBase, the less often each one refreshes, so live view starts without waiting for a still to finish.
+
+Thanks to snowedin3 on Discord for comparing Refresh and Cloud on a 12 camera HomeBase.
+
+Built on mega-yfue/eufy-sdk 0.9.0-beta.39.
+
 ## 5.2.0-beta.7 (2026-12-30)
 
 ### Devices
