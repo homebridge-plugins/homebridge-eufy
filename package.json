@@ -46,7 +46,7 @@
   ],
   "dependencies": {
     "@homebridge/plugin-ui-utils": "^2.3.0",
-    "@mega-yfue/eufy-sdk": "0.9.0-beta.10",
+    "@mega-yfue/eufy-sdk": "0.9.0-beta.39",
     "ffmpeg-for-homebridge": "2.2.2"
   },
   "devDependencies": {
