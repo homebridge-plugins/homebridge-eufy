@@ -2594,9 +2594,11 @@ const CAPABILITIES = new Set([
   'camera',
   'contact',
   'light',
+  'locate',
   'lock',
   'siren',
   'smart_light',
+  'vacuum_clean',
 ]);
 const MEMBERS = new Set([
   'active',
@@ -2609,16 +2611,21 @@ const MEMBERS = new Set([
   'level',
   'isOn',
   'live',
+  'locate',
   'microphone',
   'mode',
   'nightVision',
   'open',
+  'pauseCleaning',
   'power',
   'recordFragments',
+  'resumeCleaning',
+  'returnToDock',
   'snapshot',
   'snapshotLive',
   'snapshotStored',
   'speaker',
+  'startCleaning',
   'state',
   'statusLed',
   'stop',
@@ -2975,6 +2982,7 @@ const HOMEKIT_CONDITIONS = {
   'camera-talkback-failed': ['log.homekit.cameraTalkbackFailed', 'log.action.retryTalkback'],
   'camera-talkback-capability-unavailable': ['log.homekit.cameraTalkbackUnavailable', 'log.action.waitTalkback'],
   'vacuum-matter': ['log.homekit.vacuumMatter', 'log.action.enableMatter'],
+  'vacuum-operation-failed': ['log.homekit.vacuumOperationFailed', 'log.action.retryVacuum'],
 } as const;
 
 type HomeKitConditionCode = keyof typeof HOMEKIT_CONDITIONS;
