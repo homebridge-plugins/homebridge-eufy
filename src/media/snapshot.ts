@@ -29,6 +29,11 @@ const LIVE_REFRESH_INTERVAL_MS = 120_000;
  */
 const LIVE_REFRESH_SPREAD_MS = LIVE_REFRESH_INTERVAL_MS / 2;
 /**
+ * The least time between two refreshes started on one station. A station with up to about five cameras keeps
+ * the cadence above; a crowded one stretches each camera's refresh instead of keeping its session busy.
+ */
+const STATION_REFRESH_GAP_MS = 30_000;
+/**
  * How long the request that started a refresh waits for it before answering the retained image. Without it
  * that request, often the only one after the Home app opens, shows the image the refresh is replacing.
  */
@@ -176,6 +181,7 @@ export interface LastSuccessfulImages {
 export class SnapshotAcquisition implements SnapshotMediaAdapter {
   private readonly pendingLive = new WeakMap<object, Promise<Buffer>>();
   private readonly liveRefreshDueAtMs = new Map<string, number>();
+  private readonly stationRefreshDueAtMs = new Map<string, number>();
   private readonly retentionGenerations = new Map<string, number>();
   private readonly failedLive = new Map<string, SnapshotFailure>();
 
@@ -474,6 +480,9 @@ export class SnapshotAcquisition implements SnapshotMediaAdapter {
    * answering from its retained image and the next request tries again. Spending the window on a refusal would
    * let a busy host push every camera's refresh further away precisely while they are all being asked for.
    *
+   * A station's refreshes are spaced the same way: a camera the gap skips keeps its own due time and is
+   * tried again on a later request.
+   *
    * A refresh that fails while the camera still has nothing retained explains the placeholder that camera
    * is showing, so it is reported through the request that started it. A camera whose retained image
    * already answers its requests reports nothing, because a stale real image is still a camera image.
@@ -485,6 +494,9 @@ export class SnapshotAcquisition implements SnapshotMediaAdapter {
   ): Promise<Buffer> | undefined {
     const dueAt = this.liveRefreshDueAtMs.get(scope.serial);
     if (dueAt !== undefined && Date.now() < dueAt) {
+      return;
+    }
+    if (scope.stationSn !== undefined && Date.now() < (this.stationRefreshDueAtMs.get(scope.stationSn) ?? 0)) {
       return;
     }
     if (scope.stationSn !== undefined && this.stations?.admits(scope.stationSn, scope.serial, 'snapshot') === false) {
@@ -505,6 +517,9 @@ export class SnapshotAcquisition implements SnapshotMediaAdapter {
       scope.serial,
       Date.now() + LIVE_REFRESH_INTERVAL_MS + this.random() * LIVE_REFRESH_SPREAD_MS,
     );
+    if (scope.stationSn !== undefined) {
+      this.stationRefreshDueAtMs.set(scope.stationSn, Date.now() + STATION_REFRESH_GAP_MS);
+    }
     refresh.catch(async (error: unknown) => {
       if (!(await this.images?.read(scope.serial))) {
         presentation.onUnavailable?.(unansweredBy(error));

@@ -169,6 +169,36 @@ describe('live refresh against a busy station', () => {
     await vi.waitFor(() => expect(source.snapshotLive).toHaveBeenCalledOnce());
   });
 
+  /** Refreshes on one station are spaced, so a crowded base is not kept busy by stills. */
+  it('spaces refreshes of two due cameras on one station', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const SIBLING = 'SYNTHETIC0000000D';
+      const retained = jpeg('retained sibling');
+      const images = retainedImages([
+        [SERIAL, jpeg('retained')],
+        [SIBLING, retained],
+      ]);
+      const acquisition = new SnapshotAcquisition(images, NO_CEILING, undefined, () => 0, stations());
+      const first = camera('refreshed');
+      const second = camera('refreshed sibling');
+      const siblingScope = { identity: {}, serial: SIBLING, stationSn: BASE };
+
+      await acquisition.acquire({ identity: {}, serial: SERIAL, stationSn: BASE }, first, 'Refresh');
+      const answered = await acquisition.acquire(siblingScope, second, 'Refresh');
+
+      expect(first.snapshotLive).toHaveBeenCalledOnce();
+      expect(second.snapshotLive).not.toHaveBeenCalled();
+      expect(answered).toEqual(retained);
+
+      vi.setSystemTime(Date.now() + 30_000);
+      await acquisition.acquire(siblingScope, second, 'Refresh');
+      expect(second.snapshotLive).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   /** A camera whose station the SDK did not state cannot be placed, so nothing defers it. */
   it('opens a burst for a camera with no station stated', async () => {
     const images = retainedImages([[SERIAL, jpeg('retained')]]);
