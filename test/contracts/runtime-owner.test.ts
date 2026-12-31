@@ -921,6 +921,42 @@ describe('persisted runtime owner', () => {
   });
 
   /**
+   * A first device list the SDK reports incomplete withdraws nothing; a later complete list from the same client is
+   * published.
+   */
+  it('keeps the persisted topology when the first device list is incomplete', async () => {
+    const { persistence } = await activeRuntime();
+    const active = await persistence.active();
+    const listeners = new Map<string, () => void>();
+    const client = {
+      loggedIn: true,
+      login: vi.fn(async () => ({ status: 'ok' as const, raw: { restored: true } })),
+      waitForRealtime: vi.fn(async () => realtimeReady()),
+      on: vi.fn((event: string, listener: () => void) => listeners.set(event, listener)),
+      off: vi.fn(),
+      getDevices: vi.fn(async () => []),
+      getDevice: vi.fn(),
+      deviceListComplete: false,
+    };
+    const runtime = new PersistedSdkClient(
+      parseConfig({ platform: 'HomebridgeEufy', username: 'runtime@example.invalid', password: 'persisted-password' }),
+      active!,
+      client as unknown as EufyMega,
+    );
+    const inventory = vi.fn();
+    runtime.onInventory(inventory);
+
+    await expect(runtime.start()).resolves.toEqual({ state: 'degraded' });
+    client.deviceListComplete = true;
+    listeners.get('deviceRemoved')!();
+    await vi.waitFor(() =>
+      expect(inventory).toHaveBeenCalledWith(
+        expect.objectContaining({ state: 'ready', snapshot: { version: 1, complete: true, devices: [] } }),
+      ),
+    );
+  });
+
+  /**
    * A battery device that closes its own P2P session or goes silent is named on the console as asleep; a session
    * this side closed, or a mains device losing one, states nothing, and the record never carries the name.
    */
