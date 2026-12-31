@@ -170,6 +170,15 @@ Built on mega-yfue/eufy-sdk 0.8.0-beta.3.
 
 Built on mega-yfue/eufy-sdk 0.7.0.
 
+## 5.1.4 (2026-12-31)
+
+#### Plugin
+
+- The settings have a `name`, which Homebridge shows in its log for this plugin.
+- ffmpeg-for-homebridge 2.2.3 and ws 8.23.4 fix the security advisories on tar and ws.
+
+Built on mega-yfue/eufy-sdk 0.8.0.
+
 ## 5.1.3 (2026-12-27)
 
 #### Devices
