@@ -45,6 +45,20 @@ describe('live playout', () => {
     for (const gap of gaps(left)) expect(Math.abs(gap - 64)).toBeLessThanOrEqual(2);
   });
 
+  it.each(['aac-lc', 'aac-eld', 'g711a'] as const)(
+    'spaces bursty %s audio by its source time, across a lost frame',
+    async (codec) => {
+      const times = [0, 64, 192, 256, 320];
+      const left = await play([0, 64, 250, 257, 320], (playout, index, write) =>
+        playout.pushAudio({ codec, data: ADTS_16K, sourceTimestamp: 1_766_000_000_000 + times[index]! }, write),
+      );
+      expect(gaps(left)).toHaveLength(4);
+      for (const [index, gap] of gaps(left).entries()) {
+        expect(Math.abs(gap - (times[index + 1]! - times[index]!))).toBeLessThanOrEqual(2);
+      }
+    },
+  );
+
   it('releases late frames immediately and in order', async () => {
     const left = await play([0, 67, 1_000, 1_001, 1_002], (playout, index, write) => video(playout, index * 67, write));
     expect(left.slice(2)).toEqual([

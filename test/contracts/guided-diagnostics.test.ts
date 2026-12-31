@@ -1895,8 +1895,8 @@ describe('guided diagnostics session', () => {
           ]),
         ),
     });
-    const config = { hdLiveVideo: true, ignoreHomeBitRate: false, password: 'synthetic-secret' };
-    const settings = { hdLiveVideo: true, ignoreHomeBitRate: false };
+    const config = { hdLiveVideo: true, ignoreHomeBitRate: false, smoothLiveVideo: true, password: 'synthetic-secret' };
+    const settings = { hdLiveVideo: true, ignoreHomeBitRate: false, smoothLiveVideo: true };
     const lan = { lo: '127.0.0.1', eth0: '192.0.2.10', docker0: '172.17.0.1' };
 
     expect(describeHostInstall(config, machine({ '/.dockerenv': '' }, lan))).toEqual({

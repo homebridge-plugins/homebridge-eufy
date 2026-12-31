@@ -91,7 +91,7 @@
       },
       "smoothLiveVideo": {
         "title": "Smooth out uneven live video",
-        "description": "Turn this on if live video stutters, or its sound crackles, on a camera that sends video unevenly over Wi-Fi. Live video and sound are then held for 0.4 seconds and played at the camera's own pace, so live view runs 0.4 seconds behind. Off by default.",
+        "description": "Turn this on if live video stutters on a camera that sends video unevenly over Wi-Fi. Live video and sound are then held for 0.4 seconds and played at the camera's own pace, so live view runs 0.4 seconds behind. Off by default.",
         "default": false,
         "type": "boolean"
       },

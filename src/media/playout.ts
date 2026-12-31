@@ -24,7 +24,7 @@ class Lane {
   private readonly queue: Held[] = [];
   private timer?: NodeJS.Timeout;
   private lastMs?: number;
-  private paused = false;
+  paused = false;
 
   constructor(private readonly delayMs: number) {}
 
@@ -87,16 +87,15 @@ class Lane {
 }
 
 /**
- * Holds live video and audio frames for a fixed delay and releases each one spaced by its source time. Video is timed by
- * the source timestamp in ms, and ADTS audio by the samples it carries. A frame later than the delay is released at
- * once. Nothing is dropped, so the source has to be held for as long as this is paused. With a delay of 0, every frame
+ * Holds live video and audio frames for a fixed delay and releases each one spaced by its source time. Both are timed by
+ * the source timestamp in ms. ADTS audio without one is timed by the samples it carries. A frame later than the delay is
+ * released at once. Nothing is dropped, so the source has to be held for as long as this is paused. With a delay of 0, every frame
  * is written as it is pushed.
  */
 export class LivePlayout {
   private readonly video: Lane;
   private readonly audio: Lane;
   private audioMs = 0;
-  private paused = false;
 
   constructor(delayMs: number) {
     this.video = new Lane(delayMs);
@@ -107,28 +106,31 @@ export class LivePlayout {
     this.video.push(frame.sourceTimestamp ?? performance.now(), write);
   }
 
-  /** ADTS audio is timed by counting its samples. Other formats don't say how long a frame is, so they use arrival time. */
-  pushAudio(frame: Pick<LiveAudioFrame, 'codec' | 'data'>, write: () => void): void {
+  /**
+   * Audio is timed by its source timestamp, so a lost frame leaves its gap. Without one, ADTS audio is timed by counting
+   * its samples, and other formats, which don't say how long a frame is, by arrival time.
+   */
+  pushAudio(frame: Pick<LiveAudioFrame, 'codec' | 'data' | 'sourceTimestamp'>, write: () => void): void {
     const duration = adtsDurationMs(frame.data);
-    const sourceMs = frame.codec === 'aac-lc' && duration !== undefined ? this.audioMs : performance.now();
+    const sourceMs =
+      frame.sourceTimestamp ??
+      (frame.codec === 'aac-lc' && duration !== undefined ? this.audioMs : performance.now());
     this.audioMs += duration ?? 0;
     this.audio.push(sourceMs, write);
   }
 
   pause(): void {
-    this.paused = true;
     this.video.pause();
     this.audio.pause();
   }
 
   /** Releases what is due. Writing those frames can fill FFmpeg and pause this again, so it answers whether it still runs. */
   resume(): boolean {
-    this.paused = false;
     this.video.resume();
-    if (!this.paused) {
+    if (!this.video.paused) {
       this.audio.resume();
     }
-    return !this.paused;
+    return !this.video.paused;
   }
 
   /** Drops any frames still waiting. */

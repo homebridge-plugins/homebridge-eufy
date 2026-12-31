@@ -1039,6 +1039,7 @@ const HOST_SETTINGS = [
   'hardwareVideoEncoder',
   'hdLiveVideo',
   'ignoreHomeBitRate',
+  'smoothLiveVideo',
 ] as const;
 const MAX_HOST_INTERFACES = 64;
 
