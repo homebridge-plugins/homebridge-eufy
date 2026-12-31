@@ -111,7 +111,7 @@
   "log.notice.liveSnapshotModeRemoved": "The Live snapshot mode was removed, so cameras set to it were moved to Refresh, which answers at once from the last image and refreshes it in the background. Open the Homebridge Eufy settings once to save the change.",
   "log.notice.ffmpegWithoutFdkAac": "The FFmpeg in ffmpegPath was not built with libfdk_aac, so camera audio and HomeKit Secure Video clips with audio fail. Clear ffmpegPath to use the bundled FFmpeg, or point it at a build with libfdk_aac.",
   "log.notice.cameraAsleep": "{device} went to sleep to preserve its battery; the next view wakes it.",
-  "log.notice.ownerAccount": "Homebridge Eufy is signed in with the account that owns your devices. In the Eufy app, share them with a dedicated guest account as admin, then sign in to the plugin with that account.",
+  "log.notice.ownerAccount": "Homebridge Eufy is signed in with the account that owns your devices. This works; a guest account shared as admin keeps your main password off the Homebridge host.",
   "log.runtime.authenticationRequired": "Eufy authentication is required",
   "log.runtime.failed": "The Eufy runtime failed",
   "log.runtime.ownerConflict": "Another process owns the Eufy account session",

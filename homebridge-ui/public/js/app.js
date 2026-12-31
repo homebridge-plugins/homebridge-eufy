@@ -1,9 +1,6 @@
 const shell = document.querySelector('[data-ui-shell]');
 const masthead = document.querySelector('[data-masthead]');
-const firstSetup = document.querySelector('[data-first-setup]');
 const setupContent = document.querySelector('[data-setup-content]');
-const acknowledgement = document.querySelector('[data-first-setup-ack]');
-const continueButton = document.querySelector('[data-first-setup-continue]');
 const authForm = document.querySelector('[data-auth-form]');
 const challengeForm = document.querySelector('[data-challenge-form]');
 const accountInput = document.querySelector('[data-account]');
@@ -177,16 +174,6 @@ function recordActiveUiEventBestEffort(event) {
 /** A country code that is not two letters is refused where it is typed, in the page's own words. */
 countryInput.addEventListener('input', () => {
   countryInput.setCustomValidity(countryInput.validity.patternMismatch ? (messages.countryInvalid ?? '') : '');
-});
-
-acknowledgement.addEventListener('change', () => {
-  continueButton.disabled = !acknowledgement.checked;
-});
-
-continueButton.addEventListener('click', () => {
-  if (!acknowledgement.checked) return;
-  firstSetup.hidden = true;
-  setupContent.hidden = false;
 });
 
 /**
@@ -945,12 +932,10 @@ function openDashboardPanel(panel, trigger) {
   dashboardPanelTrigger = trigger;
   panelReturn = {
     masthead: masthead.hidden,
-    firstSetup: firstSetup.hidden,
     setupContent: setupContent.hidden,
     dashboard: dashboard.hidden,
   };
   masthead.hidden = true;
-  firstSetup.hidden = true;
   setupContent.hidden = true;
   const insideDashboard = panel !== diagnosticsPanel;
   dashboard.hidden = !insideDashboard;
@@ -975,7 +960,6 @@ function closeDashboardPanel() {
   const restored = panelReturn;
   if (restored) {
     masthead.hidden = restored.masthead;
-    firstSetup.hidden = restored.firstSetup;
     setupContent.hidden = restored.setupContent;
     dashboard.hidden = restored.dashboard;
     panelReturn = undefined;
@@ -1660,10 +1644,7 @@ homebridge.addEventListener('ready', async () => {
   legacyNotice.hidden = legacyNames.length === 0 || legacyAcknowledged;
   legacySettings.textContent = legacyNames.join(', ');
 
-  firstSetup.hidden = Boolean(configured);
-  setupContent.hidden = !configured;
-  acknowledgement.checked = false;
-  continueButton.disabled = true;
+  setupContent.hidden = false;
   accountInput.value = configured?.username ?? '';
   passwordInput.value = configured?.password ?? '';
   countryInput.value = configured?.country ?? 'US';

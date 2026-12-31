@@ -1,7 +1,9 @@
 # Dedicated eufy account
 
-Use a separate eufy account for Homebridge instead of the personal account used by the official app.
-This prevents two long-lived clients from competing for the same session.
+A separate eufy account for Homebridge is recommended, not required: Homebridge and the official app can
+share one account. A guest account limits Homebridge to the home and devices you share, keeps your main password off the
+Homebridge host, and is revoked by removing the share. Two Homebridge instances on one account still need
+one account each.
 
 1. Create a secondary account with a different email address.
 2. From the primary account, share only the required home and devices.

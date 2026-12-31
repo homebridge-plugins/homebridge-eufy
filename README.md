@@ -33,9 +33,11 @@ verify.
 
 - [Homebridge](https://homebridge.io/) 2.5 or newer
 - Node.js 24.5.0 or newer
-- A dedicated guest eufy account with the relevant home and devices shared to it
+- A eufy account with the relevant home and devices; a dedicated guest account is recommended
 
-Using a guest account keeps the personal eufy app and Homebridge from competing for one session. See
+Homebridge and the eufy app can share one account. A guest account is still the safer choice: it limits
+Homebridge to the home and devices you share, keeps your main password off the Homebridge host, and is revoked by removing
+the share. Two Homebridge instances on one account still need one account each. See
 eufy's [sharing guide](https://support.eufylife.com/s/article/Share-Your-eufySecurity-Devices-With-Your-Family).
 
 ## Install
@@ -49,9 +51,9 @@ npm install -g @homebridge-plugins/homebridge-eufy
 
 ## First-time setup
 
-1. Create a dedicated guest eufy account and share the required home and devices with it.
+1. A dedicated guest eufy account is recommended: share the required home and devices with it.
 2. Install the plugin and open its custom UI from Homebridge.
-3. Enter the guest account details and complete captcha or two-factor verification if requested.
+3. Enter the account details and complete captcha or two-factor verification if requested.
 4. Wait for authentication and complete discovery to finish.
 5. Restart Homebridge so the long-lived runtime can acquire the persisted session.
 
