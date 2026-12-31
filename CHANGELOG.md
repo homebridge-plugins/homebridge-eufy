@@ -3,6 +3,15 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.1.4 (2026-12-31)
+
+#### Plugin
+
+- The settings have a `name`, which Homebridge shows in its log for this plugin.
+- ffmpeg-for-homebridge 2.2.3 and ws 8.23.4 fix the security advisories on tar and ws.
+
+Built on mega-yfue/eufy-sdk 0.8.0.
+
 ## 5.1.1 (2026-12-24)
 
 The 5.1 release. There is no 5.1.0 on npm. Built on mega-yfue/eufy-sdk 0.7.0.
