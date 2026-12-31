@@ -38,6 +38,33 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { force: true, recursive: true })));
 });
 
+describe('install openudid', () => {
+  it('generates one id for the install and keeps it', async () => {
+    const persistence = new AccountSessionPersistence(await temporaryRoot());
+    const openudid = await persistence.installOpenudid();
+    expect(openudid).toMatch(/^[0-9a-f]{32}$/);
+    expect(await persistence.installOpenudid()).toBe(openudid);
+  });
+
+  it('adopts the id an earlier session was made with, and keeps it once that session is gone', async () => {
+    const root = await temporaryRoot();
+    const persistence = new AccountSessionPersistence(root);
+    const staging = await persistence.stage('first@example.invalid');
+    staging.session.save({ ...session('first'), openudid: '0123456789abcdef' });
+    await staging.commit();
+
+    expect(await persistence.installOpenudid()).toBe('0123456789abcdef');
+    (await persistence.active())?.session.clear();
+    expect(await persistence.installOpenudid()).toBe('0123456789abcdef');
+  });
+
+  it('replaces an id that is not one', async () => {
+    const root = await temporaryRoot();
+    await writeFile(join(root, 'openudid.json'), JSON.stringify('not-an-id'));
+    expect(await new AccountSessionPersistence(root).installOpenudid()).toMatch(/^[0-9a-f]{32}$/);
+  });
+});
+
 describe('account session persistence', () => {
   it('publishes staged account, session, and push state as one active generation', async () => {
     const persistence = new AccountSessionPersistence(await temporaryRoot());

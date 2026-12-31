@@ -36,9 +36,13 @@ verify.
 - A eufy account with the relevant home and devices; a dedicated guest account is recommended
 
 Homebridge and the eufy app can share one account. A guest account is still the safer choice: it limits
-Homebridge to the home and devices you share, keeps your main password off the Homebridge host, and is revoked by removing
-the share. Two Homebridge instances on one account still need one account each. See
-eufy's [sharing guide](https://support.eufylife.com/s/article/Share-Your-eufySecurity-Devices-With-Your-Family).
+Homebridge to the home and devices you share, keeps your main password off the Homebridge host, and is
+revoked by removing the share. See eufy's
+[sharing guide](https://support.eufylife.com/s/article/Share-Your-eufySecurity-Devices-With-Your-Family).
+
+Each Homebridge install signs in as its own device, so several can share one account. An install set up
+before 5.2.0 keeps its earlier device id while it holds a session. If two of those keep signing each other
+out, stop one, delete `accounts` inside its `homebridge-eufy` storage folder, start it and sign in again.
 
 ## Install
 
