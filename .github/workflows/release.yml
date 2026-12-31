@@ -15,7 +15,8 @@ name: Release
 #
 # package.json's committed version is never what ships and is not consulted. Releasing is creating a
 # release; there is no bump commit to remember and no way for the number on the release page to
-# disagree with the number on npm.
+# disagree with the number on npm. The changelog job writes the published version back to the branch,
+# so a checkout run from source (a linked dev install) names the release it carries.
 #
 # A prerelease tag must be flagged `prerelease` on the release, and a stable tag must not be: the flag
 # is what decides whether the Homebridge UI offers the version to everyone or only to the beta channel,
@@ -210,8 +211,8 @@ jobs:
           m="$(gh api "repos/$R/milestones?state=all&per_page=100" --jq ".[] | select(.title == \"$V\") | .number")"
           [ -z "$m" ] || gh api -X PATCH "repos/$R/milestones/$m" -f state=closed >/dev/null
 
-  # The same entry goes to the `beta-X.Y.Z` branch named by the version's core, or the newest
-  # `beta-X.Y.*` when that one does not exist (a burned tag ships 5.1.0's branch as 5.1.1): master takes
+  # The entry and the published version go to the `beta-X.Y.Z` branch named by the version's core, or the
+  # newest `beta-X.Y.*` when that one does not exist (a burned tag ships 5.1.0's branch as 5.1.1): master takes
   # changes only through a pull request, so a stable release's entry reaches it with that branch.
   changelog:
     needs: publish
@@ -236,15 +237,16 @@ jobs:
         with:
           ref: ${{ steps.branch.outputs.name }}
 
-      - name: Commit the release notes
+      - name: Commit the release notes and version
         env:
           BODY: ${{ github.event.release.body }}
           BRANCH: ${{ steps.branch.outputs.name }}
         run: |
           set -euo pipefail
           node scripts/changelog-entry.mjs
+          npm version "$V" --no-git-tag-version --allow-same-version >/dev/null
           git diff --quiet && exit 0
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -qam "docs(changelog): add $V"
+          git commit -qam "chore(release): $V"
           git push origin "HEAD:$BRANCH"
