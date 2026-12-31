@@ -33,6 +33,7 @@ describe('V5 configuration', () => {
             additionalProperties?: boolean;
             default?: unknown;
             format?: string;
+            type?: string;
             patternProperties?: Record<string, unknown>;
           }
         >;
@@ -42,6 +43,7 @@ describe('V5 configuration', () => {
     expect(schema.pluginAlias).toBe('HomebridgeEufy');
     expect(schema.schema.properties.password.format).toBe('password');
     expect(schema.schema.properties.country.default).toBe(DEFAULT_COUNTRY);
+    expect(schema.schema.properties.name.type, 'the Homebridge certification needs a name setting').toBe('string');
     expect(schema.schema.properties.trustedDeviceName.default).toBe(DEFAULT_TRUSTED_DEVICE_NAME);
     expect(schema.schema.properties.pollingIntervalMinutes.default).toBe(DEFAULT_POLLING_INTERVAL_MINUTES);
     expect(schema.schema.properties.maxConcurrentMediaSessions.default).toBe(DEFAULT_MAX_CONCURRENT_MEDIA_SESSIONS);
