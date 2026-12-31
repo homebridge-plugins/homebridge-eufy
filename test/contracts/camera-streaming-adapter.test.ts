@@ -774,6 +774,57 @@ describe('camera streaming bundle adapter', () => {
     expect(snapshotLive).toHaveBeenCalledTimes(2);
   });
 
+  /**
+   * A Refresh capture that fails after the request was answered with the placeholder replaces the reason that
+   * answer gave with its own.
+   */
+  it('reports a Refresh capture that fails after its request was answered', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout'] });
+    const target = new Accessory(
+      'Synthetic late refresh camera',
+      uuid.generate('synthetic-late-refresh-camera'),
+    ) as unknown as PlatformAccessory;
+    const configureController = vi.spyOn(target, 'configureController');
+    let fail: ((error: Error) => void) | undefined;
+    const snapshotLive = vi.fn(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    const diagnose = vi.fn();
+
+    CAMERA_STREAMING_ADAPTER.attach({
+      device: { sn: SNAPSHOT_SERIAL, camera: () => ({ snapshotLive, live: vi.fn() }) } as never,
+      evidence: snapshotEvidence('snapshotLive'),
+      accessory: target,
+      hap: HAP,
+      liveMedia: { prepare: vi.fn() },
+      snapshotMedia: new SnapshotAcquisition(retainedImages(), NO_CEILING),
+      snapshotMode: 'Refresh',
+      audioEnabled: false,
+      diagnose,
+      observed: vi.fn(),
+      persist: vi.fn(),
+    } satisfies AdapterAttachmentContext);
+    const controller = configureController.mock.calls[0][0] as CameraController & {
+      delegate: CameraStreamingDelegate;
+    };
+
+    const answered = callSnapshot(streamingDelegate(controller));
+    await vi.advanceTimersByTimeAsync(3_000);
+    await expect(answered).resolves.toEqual(PACKAGED_PLACEHOLDER);
+    fail?.(new Error('synthetic late live failure'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(
+      diagnose.mock.calls
+        .map(([condition]) => condition)
+        .filter(({ code }) => code === 'camera-snapshot-unavailable')
+        .map(({ reason }) => reason),
+    ).toEqual(['no-retained-image', 'live-failed']);
+  });
+
   it('acquires a stored-only Refresh image when no last successful image exists', async () => {
     const target = new Accessory(
       'Synthetic empty refresh camera',
@@ -1264,10 +1315,7 @@ describe('camera streaming bundle adapter', () => {
     ]);
   });
 
-  /**
-   * An unanswered snapshot is reported with the reason the SDK gave. A failed Refresh capture is reported twice,
-   * by the refresh and by the answer it left.
-   */
+  /** An unanswered snapshot is reported once, with the reason the SDK gave. */
   it.each(UNANSWERED_SNAPSHOT_CASES)(
     'attributes an unanswered snapshot to the typed $expected the SDK acquisition reports',
     async ({ mode, member, rejection, expected }) => {
@@ -1307,7 +1355,7 @@ describe('camera streaming bundle adapter', () => {
       };
       expect(
         diagnose.mock.calls.map(([condition]) => condition).filter(({ code }) => code === unavailable.code),
-      ).toEqual(expected.startsWith('stored-') ? [unavailable] : [unavailable, unavailable]);
+      ).toEqual([unavailable]);
     },
   );
 
