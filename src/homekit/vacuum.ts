@@ -67,6 +67,18 @@ type VacuumDiagnostic =
 /** Every SDK operation a Matter command reaches; `locate` answers Identify. */
 type Verb = 'startCleaning' | 'pauseCleaning' | 'returnToDock' | 'resumeCleaning' | 'locate';
 
+/** The `homekit-log` record of one command the SDK acknowledged, or of the state presented to Home. */
+type VacuumTrace = { adapter: 'vacuum.clean'; serial: string; event: string; observation: 'valid'; code?: number };
+
+/** The `homekit-log` event naming each acknowledged command. */
+const COMMAND_TRACES: Readonly<Record<Verb, string>> = {
+  startCleaning: 'start-cleaning',
+  pauseCleaning: 'pause-cleaning',
+  resumeCleaning: 'resume-cleaning',
+  returnToDock: 'return-to-dock',
+  locate: 'locate',
+};
+
 /** What an acknowledged command projects until the next observation replaces it. */
 type Projected = 'cleaning' | 'paused' | 'returning';
 
@@ -83,6 +95,7 @@ export function representVacuums(
   host: MatterVacuumHost | undefined,
   diagnose: (diagnostic: VacuumDiagnostic, serials: readonly string[]) => void,
   hidden: (serial: string) => boolean,
+  trace: (trace: VacuumTrace) => void = () => {},
 ): () => void {
   const represented = new Map<string, { device: Device; accessory: MatterAccessory }>();
 
@@ -94,6 +107,13 @@ export function representVacuums(
       void host.update(entry.accessory.UUID, cluster, state).catch(() => {});
     const activity = projected ?? vacuum.activity;
     if (activity !== undefined && activity !== 'unknown') {
+      trace({
+        adapter: 'vacuum.clean',
+        serial,
+        event: 'vacuum-state',
+        observation: 'valid',
+        code: OPERATIONAL_STATE[activity],
+      });
       update('rvcOperationalState', { operationalState: OPERATIONAL_STATE[activity] });
       update('rvcRunMode', { currentMode: activity === 'cleaning' ? 1 : 0 });
     }
@@ -122,6 +142,7 @@ export function representVacuums(
       throw cause;
     }
     diagnose({ ...condition, active: false, reason: 'recovered' }, [serial]);
+    trace({ adapter: 'vacuum.clean', serial, event: COMMAND_TRACES[verb], observation: 'valid' });
     if (projected) present(serial, projected);
   };
 

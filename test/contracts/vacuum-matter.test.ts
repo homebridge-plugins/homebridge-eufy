@@ -2,6 +2,7 @@ import type { AnyDeviceEvent, Device, DeviceManifest } from '@mega-yfue/eufy-sdk
 import type { MatterAccessory } from 'homebridge';
 import { describe, expect, it, vi } from 'vitest';
 
+import { reportHomeKitEvent } from '../../src/diagnostics.js';
 import { describeHomeKitRepresentation } from '../../src/homekit/representation.js';
 import { representVacuums, type MatterVacuumHost } from '../../src/homekit/vacuum.js';
 import { answeredStatus } from '../../src/runtime/channel.js';
@@ -219,5 +220,37 @@ describe('Matter robot vacuum representation', () => {
     representVacuums(source, undefined, diagnose, () => false);
 
     expect(diagnose).toHaveBeenCalledWith({ code: 'vacuum-matter', active: true, reason: 'disabled' }, [SERIAL]);
+  });
+
+  /** An acknowledged command and the state presented to Home each leave a `homekit-log` record naming no serial. */
+  it('records each acknowledged command and each presented state', async () => {
+    const { source } = fleet();
+    const { host, registered } = matterHost();
+    const debug = vi.fn();
+    representVacuums(
+      source,
+      host,
+      vi.fn(),
+      () => false,
+      (trace) => reportHomeKitEvent({ debug }, trace, () => 'accessory-00000000-0000-4000-8000-000000000000'),
+    );
+    await settled();
+
+    await registered[0]!.handlers!.rvcOperationalState!.pause!(undefined);
+
+    const records = debug.mock.calls.map(([line]) => JSON.parse(line as string));
+    const base = {
+      scope: 'homekit',
+      level: 'debug',
+      adapter: 'vacuum.clean',
+      observation: 'valid',
+      accessory: 'accessory-00000000-0000-4000-8000-000000000000',
+    };
+    expect(records).toEqual([
+      { ...base, event: 'vacuum-state', code: 1 },
+      { ...base, event: 'pause-cleaning' },
+      { ...base, event: 'vacuum-state', code: 2 },
+    ]);
+    expect(JSON.stringify(records)).not.toContain(SERIAL);
   });
 });

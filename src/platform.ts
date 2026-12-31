@@ -264,6 +264,7 @@ export function createEufyPlatform(
           },
           (diagnostic, serials) => diagnostics.reportHomeKit(diagnostic, serials),
           (serial) => configuredConfig.entityPreferences[serial]?.represented === false,
+          (trace) => reportHomeKitEvent(diagnosticLog, trace, (serial) => diagnostics.aliasFor(serial)),
         );
         void this.runtime.start();
       });
