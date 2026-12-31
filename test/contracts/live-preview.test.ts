@@ -7,6 +7,7 @@ import type { LiveStreamConsumer } from '@mega-yfue/eufy-sdk';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { LivePreviewAdaptation } from '../../src/configuration.js';
+import { reportLivePreview } from '../../src/diagnostics.js';
 import type { AdaptationNotice } from '../../src/media/contracts.js';
 import { LIVE_PREVIEW_PICTURE_MS, startLivePreview } from '../../src/media/live-preview.js';
 import { FfmpegLiveMedia } from '../../src/media/live-stream.js';
@@ -228,7 +229,10 @@ describe('live preview', () => {
     expect(live.stop).toHaveBeenCalledOnce();
   });
 
-  /** A source that never opens ends the preview with no video, and a stop before any picture says it was stopped. */
+  /**
+   * A source that never opens ends the preview with no video and the refusal's reason, kept in the record, and a
+   * stop before any picture says it was stopped.
+   */
   it('ends with no video when the source cannot open, and stopped when stopped first', async () => {
     const onRun = vi.fn();
     const live = async () => Promise.reject(new Error('synthetic refusal'));
@@ -242,8 +246,19 @@ describe('live preview', () => {
       () => undefined,
     );
     await vi.waitFor(() =>
-      expect(onRun).toHaveBeenCalledExactlyOnceWith({ outcome: 'no-video', selection: IPHONE_SELECTION, ...WIFI }),
+      expect(onRun).toHaveBeenCalledExactlyOnceWith({
+        outcome: 'no-video',
+        failure: 'source-error',
+        selection: IPHONE_SELECTION,
+        ...WIFI,
+      }),
     );
+    const debug = vi.fn();
+    reportLivePreview({ debug }, onRun.mock.calls[0]![0]);
+    expect(JSON.parse(debug.mock.calls[0]![0] as string)).toMatchObject({
+      outcome: 'no-video',
+      failure: 'source-error',
+    });
 
     const stopped = vi.fn();
     const pending = { live: () => new Promise<never>(() => undefined) };
