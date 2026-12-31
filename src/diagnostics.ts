@@ -3613,6 +3613,7 @@ function sanitizeLivePreview(value: Record<string, unknown>): Record<string, unk
   const accessory = opaqueAccessoryAlias(value.accessory);
   const ask = allowlistedLabel(value.ask, PREVIEW_ASKS);
   const settings = PREVIEW_SETTINGS.filter((setting) => typeof value[setting] === 'boolean');
+  const failure = REASONS.has(String(value.failure)) ? String(value.failure) : undefined;
   return {
     ...selection,
     ...(encoder === undefined ? {} : { encoder }),
@@ -3621,6 +3622,7 @@ function sanitizeLivePreview(value: Record<string, unknown>): Record<string, unk
     ...(ask === undefined ? {} : { ask }),
     ...Object.fromEntries(settings.map((setting) => [setting, value[setting]])),
     outcome,
+    ...(failure === undefined ? {} : { failure }),
     ...(accessory === undefined ? {} : { accessory }),
   };
 }

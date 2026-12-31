@@ -118,7 +118,7 @@ const SOURCE_ACQUISITION_TIMEOUT = Symbol('source-acquisition-timeout');
  * and the transport worked, it just sent no usable picture. Everything else is a source error, because nothing
  * else distinguishes it from a transport that failed.
  */
-function liveSourceFailure(error: unknown): LiveSessionFailure {
+export function liveSourceFailure(error: unknown): LiveSessionFailure {
   if (!(error instanceof LiveStreamStartError)) {
     return sourceFailure(error);
   }
