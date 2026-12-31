@@ -53,6 +53,9 @@ export type SdkLogger = Partial<PlatformLogger>;
 const REALTIME_WAIT_MS = 60_000;
 /** The cloud's answer to a house guard-mode write this account may not make; the station still takes its own. */
 const HOUSE_MODE_REFUSED = 290002;
+/** The first wait before discovery is tried again after a first discovery that did not complete; it doubles up to the max. */
+const DISCOVERY_RETRY_MS = 30_000;
+const DISCOVERY_RETRY_MAX_MS = 30 * 60_000;
 
 export type SdkClientFactory = (config: EufyConfig, stores?: RuntimeClientStores, logger?: SdkLogger) => SdkClient;
 
@@ -67,6 +70,9 @@ export class PersistedSdkClient implements SdkClient {
   private epoch = 0;
   private connected = false;
   private inventoryReady = false;
+  private retryTimer?: NodeJS.Timeout;
+  /** The next wait before discovery is tried again, set while this client has listed no complete inventory. */
+  private retryMs?: number;
   private readonly diagnostics?: Logger;
   private isSessionExpired: (error: unknown) => boolean = () => false;
   /**
@@ -188,6 +194,7 @@ export class PersistedSdkClient implements SdkClient {
       this.houseIds = discovery.houseIds;
       this.inventoryReady = true;
       if (client.deviceListComplete === false) {
+        this.retryDiscovery(DISCOVERY_RETRY_MS);
         return { state: 'degraded' };
       }
       if (realtimeReady && this.connected) {
@@ -198,6 +205,10 @@ export class PersistedSdkClient implements SdkClient {
       if (this.isSessionExpired(error)) {
         return { state: 'authentication-required' };
       }
+      if (epoch === this.epoch) {
+        this.inventoryReady = true;
+        this.retryDiscovery(DISCOVERY_RETRY_MS);
+      }
       return { state: 'degraded' };
     }
   }
@@ -206,6 +217,8 @@ export class PersistedSdkClient implements SdkClient {
     this.epoch += 1;
     this.connected = false;
     this.inventoryReady = false;
+    clearTimeout(this.retryTimer);
+    this.retryMs = undefined;
     const client = this.client;
     this.client = undefined;
     this.inventoryListener = undefined;
@@ -293,6 +306,8 @@ export class PersistedSdkClient implements SdkClient {
         }
         this.registry = discovery.registry;
         this.houseIds = discovery.houseIds;
+        clearTimeout(this.retryTimer);
+        this.retryMs = undefined;
         this.inventoryListener?.(
           realtimeReady
             ? { state: 'ready', registry: this.registry, snapshot: discovery.snapshot }
@@ -302,11 +317,22 @@ export class PersistedSdkClient implements SdkClient {
         if (epoch !== this.epoch || !this.connected) {
           return;
         }
+        if (this.retryMs !== undefined && !this.isSessionExpired(error)) {
+          this.retryDiscovery(this.retryMs);
+        }
         this.inventoryListener?.(
           this.isSessionExpired(error) ? { state: 'authentication-required' } : { state: 'degraded' },
         );
       }
     });
+  }
+
+  /** Lists the account again after `delayMs`, and waits twice as long, up to the max, if that list fails too. */
+  private retryDiscovery(delayMs: number): void {
+    clearTimeout(this.retryTimer);
+    this.retryMs = Math.min(delayMs * 2, DISCOVERY_RETRY_MAX_MS);
+    this.retryTimer = setTimeout(() => this.scheduleRefresh(), delayMs);
+    this.retryTimer.unref();
   }
 
   private async realtimeReady(client: EufyMega): Promise<boolean> {
