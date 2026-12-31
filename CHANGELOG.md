@@ -3,6 +3,29 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.2.0-beta.9 (2026-12-31)
+
+### Locks
+
+- Keypad locks take lock and unlock commands the way the eufy app sends them.
+
+### Cameras and doorbells
+
+- HomeKit Secure Video records on cameras that stream over RTC.
+- A live view that starts over RTC no longer drops right after its picture arrives.
+- Detections at the edge of the picture now trigger the motion, person and vehicle sensors.
+- A doorbell that recognises a face triggers the person sensor.
+
+### Security systems
+
+- An alarm clears in HomeKit on every way the eufy app can stop it.
+
+### Under the hood
+
+- Built against Homebridge 2.6 and HAP-NodeJS 2.4.
+
+Built on mega-yfue/eufy-sdk 0.9.0-beta.49.
+
 ## 5.2.0-beta.8 (2026-12-30)
 
 ### Snapshots
