@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { chmodSync, closeSync, mkdirSync, openSync, readSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { chmod, mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -189,6 +189,23 @@ export class AccountSessionPersistence {
     private readonly hooks?: AccountPersistenceHooks,
     private readonly onAccountReplacement?: () => void | Promise<void>,
   ) {}
+
+  /**
+   * The device id this install signs in as, generated once and kept across sign-ins and account changes, as the
+   * eufy app keeps one per phone. Several installs on one account then hold a session each instead of signing each
+   * other out. An install that predates it adopts the id its active session was made with, so updating signs in as
+   * the device eufy already trusts.
+   */
+  async installOpenudid(): Promise<string> {
+    const path = join(this.root, 'openudid.json');
+    const kept = readJsonBounded(path, MAX_RECORD_BYTES);
+    if (typeof kept === 'string' && /^(?:[0-9a-f]{16}|[0-9a-f]{32})$/.test(kept)) {
+      return kept;
+    }
+    const openudid = (await this.active())?.session.load()?.openudid ?? randomBytes(16).toString('hex');
+    writeJsonAtomically(path, openudid, 'install openudid', MAX_RECORD_BYTES);
+    return openudid;
+  }
 
   async active(): Promise<ActiveAccountStores | null> {
     await this.prepareRoot();

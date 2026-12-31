@@ -1396,64 +1396,6 @@ button.diagnostics-quiet-action {
   display: none !important;
 }
 
-.first-setup h2 {
-  margin-bottom: 8px;
-}
-
-.first-setup p {
-  margin-bottom: 8px;
-}
-
-.first-setup-reason {
-  color: var(--ink-secondary);
-}
-
-.first-setup-confirmation {
-  display: grid;
-  gap: 12px;
-  margin-top: 16px;
-}
-
-.first-setup-confirmation label {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  cursor: pointer;
-}
-
-.first-setup-confirmation input {
-  appearance: none;
-  display: grid;
-  place-content: center;
-  width: 18px;
-  min-height: 18px;
-  height: 18px;
-  flex: 0 0 auto;
-  margin-top: 2px;
-  border: 2px solid var(--accent-ink);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
-  padding: 0;
-}
-
-.first-setup-confirmation input::before {
-  content: '';
-  width: 8px;
-  height: 4px;
-  border-bottom: 2px solid var(--on-accent);
-  border-left: 2px solid var(--on-accent);
-  transform: rotate(-45deg) scale(0);
-}
-
-.first-setup-confirmation input:checked {
-  border-color: var(--accent);
-  background: var(--accent);
-}
-
-.first-setup-confirmation input:checked::before {
-  transform: rotate(-45deg) scale(1);
-}
-
 .summary {
   margin: 16px 0;
   color: var(--ink-secondary);

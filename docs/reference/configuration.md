@@ -11,8 +11,8 @@ migrated; create a fresh V5 block through the custom UI.
 | Key                           | Type              | Default           | Purpose                                       |
 | ----------------------------- | ----------------- | ----------------- | --------------------------------------------- |
 | `platform`                    | string            | `HomebridgeEufy`  | Homebridge V5 platform alias                  |
-| `username`                    | string            | —                 | Dedicated account email                       |
-| `password`                    | string            | —                 | Dedicated account password                    |
+| `username`                    | string            | —                 | Eufy account email                            |
+| `password`                    | string            | —                 | Eufy account password                         |
 | `country`                     | two-letter string | `US`              | Account country/region                        |
 | `trustedDeviceName`           | string            | `Homebridge Eufy` | Name shown in eufy trusted devices            |
 | `pollingIntervalMinutes`      | integer           | `10`              | SDK cloud inventory polling interval          |

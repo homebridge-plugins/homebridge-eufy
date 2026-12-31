@@ -1,6 +1,6 @@
 # First-time setup
 
-1. Meet the [requirements](/guide/requirements) and prepare a [dedicated account](/guide/dedicated-account).
+1. Meet the [requirements](/guide/requirements) and prepare a eufy account ([a dedicated one is recommended](/guide/dedicated-account)).
 2. Install the plugin and open its custom UI in Homebridge.
 3. Enter the account, password, country, and trusted-device name.
 4. Complete captcha or two-factor verification if requested.

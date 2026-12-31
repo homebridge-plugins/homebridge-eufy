@@ -77,10 +77,7 @@ async function renderUi(
   const shell = { dataset: {} as Record<string, string>, lang: '' };
   const documentElement = { lang: '' };
   const masthead = { hidden: false };
-  const firstSetup = interactiveElement({ hidden: true });
   const setupContent = { hidden: true };
-  const acknowledgement = interactiveElement({ checked: false });
-  const continueButton = interactiveElement({ disabled: true });
   const authForm = interactiveElement({ hidden: false });
   const challengeForm = interactiveElement({ hidden: true });
   const account = { value: '' };
@@ -348,9 +345,6 @@ async function renderUi(
       documentElement,
       querySelector(selector: string) {
         return {
-          '[data-first-setup]': firstSetup,
-          '[data-first-setup-ack]': acknowledgement,
-          '[data-first-setup-continue]': continueButton,
           '[data-setup-content]': setupContent,
           '[data-ui-shell]': shell,
           '[data-masthead]': masthead,
@@ -644,15 +638,12 @@ async function renderUi(
     deviceEufySettings,
     deviceEufyStatus,
     pushListeners,
-    firstSetup,
     authForm,
     authStatus,
     account,
-    acknowledgement,
     challengeAnswer,
     challengeForm,
     challengeImage,
-    continueButton,
     country,
     password,
     dashboard,
@@ -955,7 +946,6 @@ describe('packed plugin', () => {
       ),
       'the privacy note sits above the areas, and above the attention dialog action that starts a capture',
     ).toHaveLength(2);
-    expect(document).toContain('data-first-setup hidden');
     expect(document).toMatch(/data-setup-content\s+hidden/);
     expect(document).toContain('support.eufylife.com/s/article/Share-Your-eufySecurity-Devices-With-Your-Family');
     expect(translationKeys).toEqual(
@@ -990,13 +980,6 @@ describe('packed plugin', () => {
         'authReady',
         'authSummary',
         'brand',
-        'firstSetupEyebrow',
-        'firstSetupIntro',
-        'firstSetupAcknowledgement',
-        'firstSetupContinue',
-        'firstSetupReasonBody',
-        'firstSetupReasonLabel',
-        'firstSetupTitle',
         'footnote',
         'continueAuthentication',
         'countryHelp',
@@ -1296,30 +1279,18 @@ describe('packed plugin', () => {
     expect(stylesheet, 'a finger gets a 44px row wherever the pointer is coarse').toContain('@media (pointer: coarse)');
     expect(darkTheme).not.toContain('var(--bs-');
 
-    const firstSetupUi = await renderUi(script, [], catalogs);
-    expect(firstSetupUi).toMatchObject({
-      continueButton: { disabled: true },
-      firstSetup: { hidden: false },
-      setupContent: { hidden: true },
+    // A guest account is recommended, not required: a fresh install opens straight on the sign-in form.
+    await expect(renderUi(script, [], catalogs)).resolves.toMatchObject({
+      setupContent: { hidden: false },
       saveButtonDisables: 1,
       saveButtonEnables: 0,
     });
-    await firstSetupUi.continueButton.dispatch('click');
-    expect(firstSetupUi).toMatchObject({ firstSetup: { hidden: false }, setupContent: { hidden: true } });
-    firstSetupUi.acknowledgement.checked = true;
-    await firstSetupUi.acknowledgement.dispatch('change');
-    expect(firstSetupUi.continueButton.disabled).toBe(false);
-    await firstSetupUi.continueButton.dispatch('click');
-    expect(firstSetupUi).toMatchObject({ firstSetup: { hidden: true }, setupContent: { hidden: false } });
-
     await expect(renderUi(script, [{ platform: 'HomebridgeEufy' }], catalogs)).resolves.toMatchObject({
-      firstSetup: { hidden: false },
-      setupContent: { hidden: true },
+      setupContent: { hidden: false },
     });
     await expect(
       renderUi(script, [{ platform: 'HomebridgeEufy', username: 'guest@example.invalid' }], catalogs),
     ).resolves.toMatchObject({
-      firstSetup: { hidden: true },
       setupContent: { hidden: true },
       dashboard: { hidden: false, dataset: { state: 'ready' } },
       masthead: { hidden: true },
@@ -1330,7 +1301,6 @@ describe('packed plugin', () => {
     expect(frenchUi).toMatchObject({
       shell: { lang: 'fr' },
       translations: {
-        firstSetupTitle: 'Utilisez un compte invité Eufy dédié',
         footnote:
           'Indépendant et non officiel. Non affilié, approuvé ou sponsorisé par Anker Innovations ou eufy. « eufy » et « Anker » sont des marques de leurs propriétaires respectifs. Utilisez ce logiciel de manière responsable : des connexions rapides ou échouées peuvent déclencher un captcha ou une limitation temporaire.',
         pageTitle: 'Connectez votre compte Eufy',
@@ -1989,7 +1959,7 @@ describe('packed plugin', () => {
     expect(migratedUi).toMatchObject({
       account: { value: '' },
       country: { value: 'US' },
-      firstSetup: { hidden: false },
+      setupContent: { hidden: false },
       trustedDeviceName: { value: 'Homebridge Eufy' },
     });
     migratedUi.account.value = 'replacement@example.invalid';
@@ -2799,7 +2769,7 @@ describe('packed plugin', () => {
       body: undefined,
     });
     await expect(renderUi(script, [], {}, 'fr', translationKeys)).resolves.toMatchObject({
-      firstSetup: { hidden: false },
+      setupContent: { hidden: false },
       shell: { lang: 'en' },
     });
   }, 15_000);
