@@ -6,6 +6,12 @@
   "schema": {
     "type": "object",
     "properties": {
+      "name": {
+        "title": "Name",
+        "description": "The name Homebridge shows in its log for this plugin.",
+        "default": "Eufy",
+        "type": "string"
+      },
       "username": {
         "title": "Eufy account email",
         "type": "string"
