@@ -36,7 +36,7 @@ interface HomeKitCondition {
  * which is what names one camera of a household in a record that names no device.
  */
 type HomeKitEventTrace = { adapter: string; serial?: string } & (
-  | { event: string; observation: string; announcedBy?: string; device?: number }
+  | { event: string; observation: string; announcedBy?: string; device?: number; code?: number }
   | {
       event: 'live-video-selected';
       operation: (typeof HOMEKIT_LIVE_VIDEO_OPERATIONS)[number];
@@ -2726,6 +2726,14 @@ const HOMEKIT_EVENT_ROUTES: Readonly<Record<string, ReadonlySet<string>>> = {
   'smart-light.lightbulb': new Set(['smart-light-state']),
   'camera.streaming': new Set(['camera-enabled-changed']),
   'camera.controls': new Set(['camera-enabled-changed']),
+  'vacuum.clean': new Set([
+    'start-cleaning',
+    'pause-cleaning',
+    'resume-cleaning',
+    'return-to-dock',
+    'locate',
+    'vacuum-state',
+  ]),
 };
 const HOMEKIT_OBSERVATIONS = new Set(['malformed', 'missing', 'valid', 'ignored']);
 /**
