@@ -23,6 +23,7 @@ if [ ! -d "$W" ]; then
   rm -rf "node_modules/$pkg" && mkdir -p "node_modules/$pkg" && tar xzf "$tgz" --strip-components=1 -C "node_modules/$pkg" && rm -f "$tgz"
   npm run verify >"$W.verify.log" 2>&1 || { tail -30 "$W.verify.log"; exit 1; }
   npm run qualify:release 2>&1 | tail -1
+  npm version "$v" --no-git-tag-version --allow-same-version >/dev/null
   git commit -q -am "chore(deps): pin the eufy SDK to $sdk"
 fi
 cd "$W" && git fetch -q origin
