@@ -26,12 +26,11 @@
 # edit re-runs the check and passes, and a synchronize on an already-answered pull request should not
 # repeat the comment.
 #
-# ── `pull_request_target`, and why it is safe here ──────────────────────────────────────────────
-# Commenting and closing need a writable token, and a pull request from a fork is given a read-only
-# one under `pull_request`. `pull_request_target` runs the BASE branch's copy of this file with a
-# writable token, which is dangerous only when the job checks out the pull request's code and runs
-# it. This job checks out nothing and executes nothing from the branch under review; it reads two
-# fields of the event payload.
+# ── `pull_request`, not `pull_request_target` ───────────────────────────────────────────────────
+# GitHub restricts `pull_request_target` on public repositories, and under it this job never started,
+# so the required check never reported. Under `pull_request` a fork gets a read-only token: the
+# redirect comment and close fail there, and the check still fails, which keeps the merge blocked.
+# The job runs the pull request's copy of this file, so a change to it is a change the review reads.
 #
 # ── Dependabot is exempt ────────────────────────────────────────────────────────────────────────
 # Dependabot opens against the repository's default branch, and its target is static configuration
@@ -41,7 +40,7 @@
 name: merge policy
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, edited]
     branches: [master]
 

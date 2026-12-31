@@ -2,6 +2,7 @@ import type { AnyDeviceEvent, Device, DeviceManifest } from '@mega-yfue/eufy-sdk
 import type { MatterAccessory } from 'homebridge';
 import { describe, expect, it, vi } from 'vitest';
 
+import { reportHomeKitEvent } from '../../src/diagnostics.js';
 import { describeHomeKitRepresentation } from '../../src/homekit/representation.js';
 import { representVacuums, type MatterVacuumHost } from '../../src/homekit/vacuum.js';
 import { answeredStatus } from '../../src/runtime/channel.js';
@@ -40,8 +41,9 @@ function fleet(details = manifest.details) {
     startCleaning: vi.fn(async () => {}),
     pauseCleaning: vi.fn(async () => {}),
     returnToDock: vi.fn(async () => {}),
+    locate: vi.fn(async () => {}),
   };
-  const device = { sn: SERIAL, vacuumClean: () => vacuum } as unknown as Device;
+  const device = { sn: SERIAL, vacuumClean: () => vacuum, locate: () => vacuum } as unknown as Device;
   let emit: (event: AnyDeviceEvent) => void = () => {};
   let publish: (view: never) => void = () => {};
   const registry = new Map([[SERIAL, device]]);
@@ -141,6 +143,29 @@ describe('Matter robot vacuum representation', () => {
     expect(update).toHaveBeenCalledWith(`uuid-${SERIAL}`, 'rvcRunMode', { currentMode: 0 });
   });
 
+  /** Identify makes the robot beep, and a command the SDK refuses is stated with its failure until one is acknowledged. */
+  it('locates on Identify and states a refused command until the next acknowledgement', async () => {
+    const { vacuum, source } = fleet();
+    const { host, registered } = matterHost();
+    const diagnose = vi.fn();
+    representVacuums(source, host, diagnose, () => false);
+    await settled();
+    const { identify, rvcOperationalState } = registered[0]!.handlers!;
+
+    await identify!.identify!({} as never);
+    expect(vacuum.locate).toHaveBeenCalledOnce();
+
+    vacuum.pauseCleaning.mockRejectedValueOnce(new Error('refused'));
+    await expect(rvcOperationalState!.pause!(undefined)).rejects.toThrow('refused');
+    const failed = { code: 'vacuum-operation-failed', capability: 'vacuum_clean', member: 'pauseCleaning' };
+    expect(diagnose).toHaveBeenCalledWith(
+      { ...failed, active: true, reason: 'operation-failure', failure: 'unclassified' },
+      [SERIAL],
+    );
+    await rvcOperationalState!.pause!(undefined);
+    expect(diagnose).toHaveBeenLastCalledWith({ ...failed, active: false, reason: 'recovered' }, [SERIAL]);
+  });
+
   it("keeps a vacuum's pairing when its evidence is withdrawn from a complete snapshot", async () => {
     const { source, publish } = fleet();
     const { host, unregister } = matterHost();
@@ -195,5 +220,37 @@ describe('Matter robot vacuum representation', () => {
     representVacuums(source, undefined, diagnose, () => false);
 
     expect(diagnose).toHaveBeenCalledWith({ code: 'vacuum-matter', active: true, reason: 'disabled' }, [SERIAL]);
+  });
+
+  /** An acknowledged command and the state presented to Home each leave a `homekit-log` record naming no serial. */
+  it('records each acknowledged command and each presented state', async () => {
+    const { source } = fleet();
+    const { host, registered } = matterHost();
+    const debug = vi.fn();
+    representVacuums(
+      source,
+      host,
+      vi.fn(),
+      () => false,
+      (trace) => reportHomeKitEvent({ debug }, trace, () => 'accessory-00000000-0000-4000-8000-000000000000'),
+    );
+    await settled();
+
+    await registered[0]!.handlers!.rvcOperationalState!.pause!(undefined);
+
+    const records = debug.mock.calls.map(([line]) => JSON.parse(line as string));
+    const base = {
+      scope: 'homekit',
+      level: 'debug',
+      adapter: 'vacuum.clean',
+      observation: 'valid',
+      accessory: 'accessory-00000000-0000-4000-8000-000000000000',
+    };
+    expect(records).toEqual([
+      { ...base, event: 'vacuum-state', code: 1 },
+      { ...base, event: 'pause-cleaning' },
+      { ...base, event: 'vacuum-state', code: 2 },
+    ]);
+    expect(JSON.stringify(records)).not.toContain(SERIAL);
   });
 });

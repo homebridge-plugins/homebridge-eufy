@@ -119,7 +119,7 @@ const SOURCE_ACQUISITION_TIMEOUT = Symbol('source-acquisition-timeout');
  * and the transport worked, it just sent no usable picture. Everything else is a source error, because nothing
  * else distinguishes it from a transport that failed.
  */
-function liveSourceFailure(error: unknown): LiveSessionFailure {
+export function liveSourceFailure(error: unknown): LiveSessionFailure {
   if (!(error instanceof LiveStreamStartError)) {
     return sourceFailure(error);
   }
@@ -232,9 +232,11 @@ interface FfmpegIdentity {
   readonly path: string;
   readonly source: 'bundled' | 'configured';
   readonly version?: string;
+  /** Set where the binary answered but was not built with `libfdk_aac`, which recorded and live audio require. */
+  readonly withoutFdkAac?: true;
 }
 
-/** How the version banner is read: the executable's own answer, or nothing where it did not give one. */
+/** How the version output is read: the executable's own answer, or nothing where it did not give one. */
 type FfmpegVersionProbe = (path: string) => Promise<string | undefined>;
 
 /** How long the version probe is allowed to take before the binary counts as not having answered. */
@@ -243,7 +245,7 @@ const FFMPEG_VERSION_PROBE_TIMEOUT_MS = 5_000;
 const FFMPEG_VERSION_BANNER_LENGTH = 120;
 
 /**
- * Runs `-version` on one path and returns its first banner line, or nothing where it produced none.
+ * Runs `-version` on one path and returns its output, banner first, or nothing where it produced none.
  *
  * Every failure answers the same way, because none of them can be told apart by a caller that only needs
  * to know whether this binary can be asked to encode: a missing file, a file that is not executable, one
@@ -255,7 +257,7 @@ const probeFfmpegVersion: FfmpegVersionProbe = async (path) => {
     maxBuffer: 64 * 1024,
     windowsHide: true,
   }).catch(() => ({ stdout: '' }));
-  return stdout.split(/\r?\n/, 1)[0]?.trim().slice(0, FFMPEG_VERSION_BANNER_LENGTH) || undefined;
+  return stdout || undefined;
 };
 
 /**
@@ -269,8 +271,10 @@ export async function resolveFfmpegIdentity(
   source: 'bundled' | 'configured',
   probe: FfmpegVersionProbe = probeFfmpegVersion,
 ): Promise<FfmpegIdentity> {
-  const version = await probe(path).catch(() => undefined);
-  return { path, source, ...(version === undefined ? {} : { version }) };
+  const output = await probe(path).catch(() => undefined);
+  const version = output?.split(/\r?\n/, 1)[0]?.trim().slice(0, FFMPEG_VERSION_BANNER_LENGTH) || undefined;
+  if (version === undefined) return { path, source };
+  return { path, source, version, ...(output!.includes('--enable-libfdk-aac') ? {} : { withoutFdkAac: true }) };
 }
 
 interface ReservedMediaPort {
@@ -1094,8 +1098,9 @@ export class FfmpegLiveMedia implements LiveMediaAdapter {
         const stderr = new AdaptationStderr();
         let producedOutput = false;
         child.stderr.on('data', (chunk: Buffer) => {
-          if (stderr.observe(chunk).some((line) => line.startsWith('progress='))) {
-            producedOutput = true;
+          const lines = stderr.observe(chunk);
+          producedOutput ||= lines.some((line) => /^frame=[1-9]/.test(line));
+          if (lines.some((line) => line.startsWith('progress='))) {
             observeAdaptationProgress();
           }
         });

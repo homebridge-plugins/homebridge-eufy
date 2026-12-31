@@ -87,6 +87,35 @@ describe('platform lifecycle', () => {
     expect(acknowledgedWarn).not.toHaveBeenCalled();
   });
 
+  it('reads a removed Live snapshot mode as Refresh and says so once', () => {
+    const warn = vi.fn();
+    const clientFactory = vi.fn(() => ({ start: vi.fn(), stop: vi.fn() }));
+    const Platform = createEufyPlatform(clientFactory);
+
+    new Platform(
+      { error: vi.fn(), info: vi.fn(), warn },
+      {
+        platform: 'HomebridgeEufy',
+        entityPreferences: {
+          'synthetic-camera': { snapshotMode: 'Live' },
+          'synthetic-other': { snapshotMode: 'Live' },
+        },
+      },
+      { on: vi.fn() },
+    );
+
+    expect(clientFactory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entityPreferences: {
+          'synthetic-camera': { snapshotMode: 'Refresh' },
+          'synthetic-other': { snapshotMode: 'Refresh' },
+        },
+      }),
+    );
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn.mock.calls[0]![0]).toContain('[live-snapshot-mode-removed] The Live snapshot mode was removed');
+  });
+
   /**
    * Hardware encoders are qualified for this host once Homebridge has launched, without waiting on the answer,
    * and the log names what qualified. Turned off, nothing is qualified and libx264 codes every session.

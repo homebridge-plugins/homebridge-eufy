@@ -1,10 +1,12 @@
 name: Report completeness
 
 # A report the maintainers cannot act on says so on the issue, at once, rather than waiting for someone to
-# read it. Four things are checked.
+# read it. Five things are checked.
 #
+# 0. Whether the issue came through a form at all. One with no form's checklist, no archive and no maintainer
+#    behind it is closed on the event that opened it, the same way as finding 1.
 # 1. Whether the report came through the plugin's own diagnostics flow, which is the only path that produces
-#    an archive and a filled environment block. This is the one finding that closes, and it is judged on the
+#    an archive and a filled environment block. This finding closes, and it is judged on the
 #    event that opened the report and never again: a report filed before this rule, and one whose reporter is
 #    still completing it, is not reassessed by a later edit or comment. A report that arrived with an archive
 #    anyway is not closed either, because the archive is the thing the flow exists to produce. A report closed
@@ -121,6 +123,32 @@ jobs:
             }
 
             comments = await github.paginate(github.rest.issues.listComments, { ...request, per_page: 100 });
+
+            // Blank issues are off in the web form, but the API and `gh issue create` still open one. Every form
+            // starts with its checklist, so an issue without one skipped them all and is closed on the event that
+            // opened it, unless it carries an archive, a maintainer opened it to track work, or it was transferred
+            // in with another repository's form.
+            const ANY_FORM = /^###\s+(?:Checks you have done|Preflight Checklist)\b/im;
+            if (
+              context.payload.action === 'opened' &&
+              !context.payload.changes?.old_issue &&
+              !ANY_FORM.test(body) &&
+              !ATTACHED_ARCHIVE.test(body) &&
+              !['OWNER', 'MEMBER', 'COLLABORATOR'].includes(issue.author_association)
+            ) {
+              await github.rest.issues.createComment({
+                ...request,
+                body: [
+                  '<!-- report-completeness -->',
+                  '**This issue was not opened from one of the issue forms, so it is closed.**',
+                  '',
+                  `Open a new one from **New issue** and pick the form that fits. For a problem, start from the plugin: ${HOW_TO}`,
+                ].join('\n'),
+              });
+              await github.rest.issues.update({ ...request, state: 'closed', state_reason: 'not_planned' });
+              core.warning(`#${issue.number}: closed, opened without a form`);
+              return;
+            }
 
             // Only a report whose form asked for the archive is judged on whether one arrived, which keeps
             // this off device-support requests and off issues opened without a template. Both labels are

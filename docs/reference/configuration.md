@@ -11,8 +11,8 @@ migrated; create a fresh V5 block through the custom UI.
 | Key                           | Type              | Default           | Purpose                                       |
 | ----------------------------- | ----------------- | ----------------- | --------------------------------------------- |
 | `platform`                    | string            | `HomebridgeEufy`  | Homebridge V5 platform alias                  |
-| `username`                    | string            | —                 | Dedicated account email                       |
-| `password`                    | string            | —                 | Dedicated account password                    |
+| `username`                    | string            | —                 | Eufy account email                            |
+| `password`                    | string            | —                 | Eufy account password                         |
 | `country`                     | two-letter string | `US`              | Account country/region                        |
 | `trustedDeviceName`           | string            | `Homebridge Eufy` | Name shown in eufy trusted devices            |
 | `pollingIntervalMinutes`      | integer           | `10`              | SDK cloud inventory polling interval          |
@@ -21,13 +21,19 @@ migrated; create a fresh V5 block through the custom UI.
 | `ffmpegPath`                  | string            | bundled binary    | Optional FFmpeg override                      |
 | `entityPreferences`           | object            | `{}`              | Sparse serial-keyed preferences               |
 
-Entity preferences support `represented`, `audio`, and `snapshotMode`. Snapshot mode is one of `Cloud`,
-`Live`, or `Refresh`. Configuration cannot manufacture a capability the SDK did not report.
+Entity preferences support `represented`, `audio`, `cameraSwitch`, and `snapshotMode`. Snapshot mode is
+`Cloud` or `Refresh`. A stored `Live`, which was removed, is read as `Refresh` and saved as `Refresh` the
+next time the plugin settings are opened. `cameraSwitch: false` drops a camera's Camera Enabled switch
+from HomeKit and keeps its other controls. Configuration cannot manufacture a capability the SDK
+did not report.
 
 `warmUpEvents` names the SDK's own semantic events, so an unrecognised entry is kept rather than refused;
 the custom UI offers whatever the discovered devices actually report. Warming is per camera: an event opens
 the connection of the camera that reported it and no other. A camera on its own battery is held awake for
 the idle window that follows, so a camera reporting often may never sleep.
+
+`ffmpegPath` must name a build with `libfdk_aac`, which camera audio and recordings with audio require; the
+plugin logs a warning at startup when it does not.
 
 `maxConcurrentMediaSessions` is `0` for no limit, which is the default and preserves the behaviour of every
 installation that does not set it. It counts live sessions and fresh stills together, because each is one

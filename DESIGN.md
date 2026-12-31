@@ -141,7 +141,7 @@ The palette is cool slate neutrals with one saturated teal, plus three status se
 
 ### Primary
 
-- **Lagoon Teal** (`accent`): the one accent. Fills the primary button, the checked toggle, the selected segment, the current step's rule, and the edge of a hovered device tile (mixed 45% into `line-strong`). As `accent-soft` (12% over the panel, 18% in dark) it tints the first-setup callout, and the handoff note.
+- **Lagoon Teal** (`accent`): the one accent. Fills the primary button, the checked toggle, the selected segment, the current step's rule, and the edge of a hovered device tile (mixed 45% into `line-strong`). As `accent-soft` (12% over the panel, 18% in dark) it tints the handoff note.
 - **Deep Lagoon** (`accent-ink`, dark: `accent-ink-dark`): accent text on light grounds and the color of the focus ring. It exists because the bright teal fails contrast as text.
 - **Lagoon Shadow** (`on-accent`): text and icons on a filled accent. A dark teal rather than white, so the filled button reads as a single tinted object.
 
@@ -227,7 +227,7 @@ The system is flat. Borders carry structure: `line` encloses callouts and tiles,
 
 ## Shapes
 
-Corners are gently rounded, and the radius grows with the size of the container: 4px for items inside a list, 8px for controls, 12px for cards and tiles, 16px for panels and dialogs, and a pill for chips, badges, toggles, and status dots. Nested radii are concentric, so a list item's 4px radius is the list's 8px minus its 4px padding. Callouts (first setup, handoff) add a 4px accent rule on the leading edge, and the first-setup callout adds a chevron that points into the page.
+Corners are gently rounded, and the radius grows with the size of the container: 4px for items inside a list, 8px for controls, 12px for cards and tiles, 16px for panels and dialogs, and a pill for chips, badges, toggles, and status dots. Nested radii are concentric, so a list item's 4px radius is the list's 8px minus its 4px padding. Callouts (handoff) add a 4px accent rule on the leading edge.
 
 **The Radius Is a Token Rule.** No rule states a radius as a literal; every radius is one of `rounded.sm`, `control`, `card`, `panel`, or `pill`.
 

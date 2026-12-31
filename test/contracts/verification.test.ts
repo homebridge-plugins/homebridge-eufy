@@ -94,16 +94,16 @@ describe('verification gate', () => {
   });
 
   /**
-   * Continuous integration installs from the lockfile alone and runs the whole gate on every pull request and
-   * every push to the one active beta branch, with the bundled FFmpeg binary the media contracts read.
+   * Continuous integration installs from the lockfile alone and runs the whole gate on every push to a beta
+   * branch and on every pull request into a beta branch or `master`, with the bundled FFmpeg binary the media
+   * contracts read.
    */
-  it('installs cleanly and runs the gate on pull requests and active-beta pushes', () => {
+  it('installs cleanly and runs the gate on beta pushes and on pull requests into beta or master', () => {
     const ci = workflow('ci');
-    const branches = [...ci.matchAll(/branches:\n\s+- (?<branch>\S+)/g)].map((match) => match.groups!.branch);
 
-    expect(branches, 'both triggers name one branch').toHaveLength(2);
-    expect(new Set(branches).size, 'and it is the same branch').toBe(1);
-    expect(branches[0]).toMatch(/^beta-\d+\.\d+\.\d+$/);
+    expect(ci).toMatch(
+      /^on:\n {2}push:\n {4}branches:\n {6}- 'beta-\*'\n {2}pull_request:\n {4}branches:\n {6}- 'beta-\*'\n {6}- master\n/m,
+    );
     expect(ci).toContain('run: npm ci --ignore-scripts');
     expect(ci, 'the fetch shows the install script and fails when the binary does not run').toContain(
       'npm rebuild ffmpeg-for-homebridge --foreground-scripts\n          node_modules/ffmpeg-for-homebridge/ffmpeg -version',

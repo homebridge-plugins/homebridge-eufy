@@ -1,9 +1,10 @@
-import type { SirenActions } from '@mega-yfue/eufy-sdk';
+import type { AnyDeviceEvent, SirenActions } from '@mega-yfue/eufy-sdk';
 
 import {
   ownService,
   type AdapterAttachmentContext,
   type AdapterDiagnostic,
+  type AdapterEventTrace,
   type AttachedAdapter,
   type HomeKitAdapter,
 } from '../adapter.js';
@@ -107,6 +108,7 @@ function attachSiren(context: AdapterAttachmentContext): AttachedAdapter | undef
   };
 
   on.onGet(readActive);
+  const announcedProperty = context.evidence.get(SIREN_ACTIVE_REQUIREMENT.id)?.property;
 
   on.onSet(async (value) => {
     if (value === false) {
@@ -128,6 +130,20 @@ function attachSiren(context: AdapterAttachmentContext): AttachedAdapter | undef
   });
 
   return {
+    event(event: AnyDeviceEvent): AdapterEventTrace | undefined {
+      if (
+        event.eventName !== 'propertyChanged' ||
+        announcedProperty === undefined ||
+        event.property !== announcedProperty
+      ) {
+        return undefined;
+      }
+      if (typeof event.value !== 'boolean') {
+        return { event: 'siren-state', observation: event.value === undefined ? 'missing' : 'malformed' };
+      }
+      on.updateValue(event.value);
+      return { event: 'siren-state', observation: 'valid' };
+    },
     detach(): void {
       if (SIREN_STATES.get(service)?.owner !== state.owner) {
         return;

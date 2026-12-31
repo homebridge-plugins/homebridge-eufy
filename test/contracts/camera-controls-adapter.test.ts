@@ -84,8 +84,10 @@ function attach(
   sdkDevice: CameraControlsSdkDevice,
   evidence = EVIDENCE,
   diagnose: (diagnostic: AdapterDiagnostic) => void = vi.fn(),
+  cameraSwitchEnabled?: boolean,
 ) {
   return CAMERA_CONTROLS_ADAPTER.attach({
+    ...(cameraSwitchEnabled === undefined ? {} : { cameraSwitchEnabled }),
     device: sdkDevice as never,
     evidence,
     accessory: target,
@@ -121,6 +123,29 @@ describe('camera controls capability adapter', () => {
     await expect(physicalLight.getCharacteristic(Characteristic.On).handleGetRequest()).resolves.toBe(true);
     await expect(physicalLight.getCharacteristic(Characteristic.Brightness).handleGetRequest()).resolves.toBe(45);
     await expect(enabled.getCharacteristic(Characteristic.On).handleGetRequest()).resolves.toBe(true);
+  });
+
+  /**
+   * A camera whose owner turned its switch off publishes no Camera Enabled switch, and loses the one it already
+   * had, while its light, microphone and speaker stay.
+   */
+  it('withdraws the enabled switch and keeps the other controls when the owner turns it off', () => {
+    const target = accessory();
+    const sdkDevice = device(
+      { enabled: true, setEnabled: vi.fn() },
+      { isOn: true, brightness: 45, set: vi.fn(), setBrightness: vi.fn() },
+      { microphone: true, setMicrophone: vi.fn(), speaker: true, setSpeaker: vi.fn(), volume: 50, setVolume: vi.fn() },
+    );
+    attach(target, sdkDevice, writableEnablement());
+    expect(target.getServiceById(Service.Switch, CAMERA_ENABLED_SERVICE_KEY)).toBeDefined();
+
+    const attached = attach(target, sdkDevice, writableEnablement(), vi.fn(), false)!;
+
+    expect(target.getServiceById(Service.Switch, CAMERA_ENABLED_SERVICE_KEY)).toBeUndefined();
+    expect(target.getServiceById(Service.Microphone, CAMERA_MICROPHONE_SERVICE_KEY)).toBeDefined();
+    expect(target.getServiceById(Service.Speaker, CAMERA_SPEAKER_SERVICE_KEY)).toBeDefined();
+    expect(target.getServiceById(Service.Lightbulb, CAMERA_LIGHT_SERVICE_KEY)).toBeDefined();
+    expect(attached.event?.(enablementAnnounced())).toBeUndefined();
   });
 
   it('withdraws the indicator LED switch an earlier version published for this camera', () => {
@@ -332,6 +357,24 @@ describe('camera controls capability adapter', () => {
     vi.useRealTimers();
   });
 
+  /** Writes overlapping one in flight are answered without error, and only the newest reaches the camera next. */
+  it('sends the newest of several overlapping writes once the one in flight settles', async () => {
+    const target = accessory();
+    const first = Promise.withResolvers<void>();
+    const setBrightness = vi.fn((value: number) => (value === 10 ? first.promise : Promise.resolve()));
+    attach(target, device({ enabled: true }, { isOn: true, brightness: 10, set: vi.fn(), setBrightness }));
+    const brightness = target
+      .getServiceById(Service.Lightbulb, CAMERA_LIGHT_SERVICE_KEY)!
+      .getCharacteristic(Characteristic.Brightness);
+
+    const writes = [10, 20, 30].map((value) => brightness.handleSetRequest(value));
+    await vi.waitFor(() => expect(setBrightness).toHaveBeenCalledOnce());
+    first.resolve();
+
+    await expect(Promise.all(writes)).resolves.toEqual([undefined, undefined, undefined]);
+    expect(setBrightness.mock.calls).toEqual([[10], [30]]);
+  });
+
   it('blocks later writes after the SDK reports the evidenced operation unsupported', async () => {
     const target = accessory();
     const set = vi.fn(async () => {
@@ -466,6 +509,34 @@ describe('camera controls capability adapter', () => {
     attach(target, sdkDevice, new Map([['camera.enabled.read', requirement('camera.enabled.read')]]));
 
     expect(target.getServiceById(Service.Lightbulb, CAMERA_LIGHT_SERVICE_KEY)).toBeUndefined();
+  });
+
+  /**
+   * A camera with return audio and no speaker switch, such as a doorbell, still publishes the Speaker HomeKit
+   * needs to offer Talk, and withdraws it once the owner turns the camera's audio off.
+   */
+  it('publishes a Speaker for talkback without a speaker switch', () => {
+    const target = accessory();
+    const sdkDevice = device({ enabled: true, talkback: vi.fn() });
+    const evidence = new Map([
+      ['camera.enabled.read', requirement('camera.enabled.read')],
+      ['camera.talkback.momentary-action', { id: 'camera.talkback.momentary-action', kind: 'momentary-action' }],
+    ]) as typeof EVIDENCE;
+
+    attach(target, sdkDevice, evidence);
+    expect(target.getServiceById(Service.Speaker, CAMERA_SPEAKER_SERVICE_KEY)).toBeDefined();
+
+    CAMERA_CONTROLS_ADAPTER.attach({
+      device: sdkDevice as never,
+      evidence,
+      accessory: target,
+      hap: HAP,
+      audioEnabled: false,
+      diagnose: vi.fn(),
+      observed: vi.fn(),
+      persist: vi.fn(),
+    });
+    expect(target.getServiceById(Service.Speaker, CAMERA_SPEAKER_SERVICE_KEY)).toBeUndefined();
   });
 
   it('retains a late unsupported result across adapter replacement', async () => {

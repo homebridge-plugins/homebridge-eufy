@@ -36,7 +36,7 @@ interface HomeKitCondition {
  * which is what names one camera of a household in a record that names no device.
  */
 type HomeKitEventTrace = { adapter: string; serial?: string } & (
-  | { event: string; observation: string; announcedBy?: string; device?: number }
+  | { event: string; observation: string; announcedBy?: string; device?: number; code?: number }
   | {
       event: 'live-video-selected';
       operation: (typeof HOMEKIT_LIVE_VIDEO_OPERATIONS)[number];
@@ -931,6 +931,8 @@ interface PersistedFleet {
   readonly sdk: string;
   readonly recordedAt: string;
   readonly devices: readonly PersistedFleetEntry[];
+  /** Set where an entry was dropped, as each device past the alias pool is: it is recorded unaliased. */
+  readonly truncated?: true;
 }
 
 function fleetPath(storageRoot: string): string {
@@ -1006,9 +1008,16 @@ function readFleet(storageRoot: string): PersistedFleet | undefined {
         } satisfies PersistedFleetEntry,
       ];
     });
-    return devices.length === 0
+    const kept = devices.slice(0, MAX_ACCESSORY_ALIASES);
+    return kept.length === 0
       ? undefined
-      : { plugin, sdk, recordedAt, devices: devices.slice(0, MAX_ACCESSORY_ALIASES) };
+      : {
+          plugin,
+          sdk,
+          recordedAt,
+          devices: kept,
+          ...(kept.length < candidate.devices.length ? { truncated: true as const } : {}),
+        };
   } catch {
     return undefined;
   }
@@ -1598,7 +1607,8 @@ export class GuidedDiagnostics {
               evidence: 'fleet' as const,
               privacyClass: 'operational' as const,
               contentType: 'application/json' as const,
-              content: `${JSON.stringify({ version: 2, ...fleet })}\n`,
+              content: `${JSON.stringify({ version: 2, plugin: fleet.plugin, sdk: fleet.sdk, recordedAt: fleet.recordedAt, devices: fleet.devices })}\n`,
+              ...(fleet.truncated ? { truncated: true as const } : {}),
               /**
                * What each device is and becomes, against the alias every other record about it carries. A model
                * and an admission outcome are product facts rather than device identity; the alias is what makes
@@ -2594,9 +2604,11 @@ const CAPABILITIES = new Set([
   'camera',
   'contact',
   'light',
+  'locate',
   'lock',
   'siren',
   'smart_light',
+  'vacuum_clean',
 ]);
 const MEMBERS = new Set([
   'active',
@@ -2609,16 +2621,21 @@ const MEMBERS = new Set([
   'level',
   'isOn',
   'live',
+  'locate',
   'microphone',
   'mode',
   'nightVision',
   'open',
+  'pauseCleaning',
   'power',
   'recordFragments',
+  'resumeCleaning',
+  'returnToDock',
   'snapshot',
   'snapshotLive',
   'snapshotStored',
   'speaker',
+  'startCleaning',
   'state',
   'statusLed',
   'stop',
@@ -2650,13 +2667,11 @@ const REASONS = new Set([
   'disabled-no-video',
   'expired',
   'hot',
-  'live-at-capacity',
   'live-decoder-unavailable',
   'live-failed',
   'live-no-keyframe',
   'live-source-failed',
   'live-station-unreachable',
-  'live-unavailable',
   'live-undecodable-burst',
   'malformed',
   'missing',
@@ -2702,6 +2717,7 @@ const HOMEKIT_EVENT_ROUTES: Readonly<Record<string, ReadonlySet<string>>> = {
   'contact.sensor': new Set(['contact-state']),
   'leak.sensor': new Set(['leak-state']),
   'smoke.sensor': new Set(['smoke-state']),
+  'siren.test': new Set(['siren-state']),
   'doorbell.press': new Set(['doorbell-press']),
   'doorbell.package': new Set(['package-presence']),
   'lock.mechanism': new Set(['lock-state']),
@@ -2710,6 +2726,14 @@ const HOMEKIT_EVENT_ROUTES: Readonly<Record<string, ReadonlySet<string>>> = {
   'smart-light.lightbulb': new Set(['smart-light-state']),
   'camera.streaming': new Set(['camera-enabled-changed']),
   'camera.controls': new Set(['camera-enabled-changed']),
+  'vacuum.clean': new Set([
+    'start-cleaning',
+    'pause-cleaning',
+    'resume-cleaning',
+    'return-to-dock',
+    'locate',
+    'vacuum-state',
+  ]),
 };
 const HOMEKIT_OBSERVATIONS = new Set(['malformed', 'missing', 'valid', 'ignored']);
 /**
@@ -2887,6 +2911,8 @@ const RUNTIME_NOTICES = {
   'owner-account': ['warn', 'log.notice.ownerAccount'],
   'camera-asleep': ['info', 'log.notice.cameraAsleep'],
   'discovery-incomplete': ['warn', 'log.notice.discoveryIncomplete'],
+  'ffmpeg-without-fdk-aac': ['warn', 'log.notice.ffmpegWithoutFdkAac'],
+  'live-snapshot-mode-removed': ['warn', 'log.notice.liveSnapshotModeRemoved'],
 } as const satisfies Record<string, NoticeRow>;
 
 type NoticeRow = readonly ['info' | 'warn' | 'error', string, string?];
@@ -2895,6 +2921,8 @@ type NoticeRow = readonly ['info' | 'warn' | 'error', string, string?];
 const NOTICE_SCOPES: Readonly<Partial<Record<RuntimeNoticeCode, string>>> = {
   'camera-snapshot-cache-invalid': 'media-notice',
   'discarded-v4-settings-unacknowledged': 'configuration-notice',
+  'live-snapshot-mode-removed': 'configuration-notice',
+  'ffmpeg-without-fdk-aac': 'media-notice',
 };
 
 type RuntimeNoticeCode = keyof typeof RUNTIME_NOTICES;
@@ -2975,6 +3003,7 @@ const HOMEKIT_CONDITIONS = {
   'camera-talkback-failed': ['log.homekit.cameraTalkbackFailed', 'log.action.retryTalkback'],
   'camera-talkback-capability-unavailable': ['log.homekit.cameraTalkbackUnavailable', 'log.action.waitTalkback'],
   'vacuum-matter': ['log.homekit.vacuumMatter', 'log.action.enableMatter'],
+  'vacuum-operation-failed': ['log.homekit.vacuumOperationFailed', 'log.action.retryVacuum'],
 } as const;
 
 type HomeKitConditionCode = keyof typeof HOMEKIT_CONDITIONS;
@@ -3592,6 +3621,7 @@ function sanitizeLivePreview(value: Record<string, unknown>): Record<string, unk
   const accessory = opaqueAccessoryAlias(value.accessory);
   const ask = allowlistedLabel(value.ask, PREVIEW_ASKS);
   const settings = PREVIEW_SETTINGS.filter((setting) => typeof value[setting] === 'boolean');
+  const failure = REASONS.has(String(value.failure)) ? String(value.failure) : undefined;
   return {
     ...selection,
     ...(encoder === undefined ? {} : { encoder }),
@@ -3600,6 +3630,7 @@ function sanitizeLivePreview(value: Record<string, unknown>): Record<string, unk
     ...(ask === undefined ? {} : { ask }),
     ...Object.fromEntries(settings.map((setting) => [setting, value[setting]])),
     outcome,
+    ...(failure === undefined ? {} : { failure }),
     ...(accessory === undefined ? {} : { accessory }),
   };
 }

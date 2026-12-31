@@ -9,11 +9,16 @@ const source = /script: \|\n([\s\S]*)$/
   .join('\n');
 const assess = new Function('context', 'github', 'core', `return (async () => {${source}})()`);
 
+const NO_FORM = 'In `src/x.ts` this line is wrong.';
 const ARCHIVE = 'https://github.com/user-attachments/files/1/x.eufysupport.gz';
 const FLOW_LINE = '- **Diagnostics profile**: live-media (now)';
 
 const bugReport = ({ flow, version }: { flow: boolean; version: string }) =>
   [
+    '### Checks you have done (tick only what is true)',
+    '',
+    '- [x] I have restarted Homebridge and the issue persists.',
+    '',
     '### Environment',
     '',
     '```markdown',
@@ -37,6 +42,9 @@ interface Report {
   archive?: boolean;
   version?: string;
   bugForm?: boolean;
+  body?: string;
+  maintainer?: boolean;
+  transferred?: boolean;
   closed?: boolean;
   upload?: string;
   by?: string;
@@ -50,6 +58,9 @@ async function outcomeOf({
   archive = false,
   version = '5.0.0-beta.11',
   bugForm = true,
+  body,
+  maintainer = false,
+  transferred = false,
   closed = false,
   upload,
   by = 'reporter',
@@ -59,7 +70,12 @@ async function outcomeOf({
   const acted: string[] = [];
   const issue = {
     number: 1,
-    body: bugForm ? bugReport({ flow, version }) : '### Model\n\nT8000P0000000000',
+    body:
+      body ??
+      (bugForm
+        ? bugReport({ flow, version })
+        : '### Preflight Checklist\n\n- [x] searched\n\n### Model\n\nT8000P0000000000'),
+    author_association: maintainer ? 'MEMBER' : 'NONE',
     labels: [{ name: held ? 'needs-info' : 'needs-triage' }],
     state: closed ? 'closed' : 'open',
     user: { login: 'reporter' },
@@ -90,11 +106,13 @@ async function outcomeOf({
           acted.push(
             /closed as it stands/.test(body)
               ? 'redirected'
-              : /name changed/.test(body)
-                ? 'told the name changed'
-                : /change the password/.test(body)
-                  ? 'warned'
-                  : 'asked',
+              : /issue forms/.test(body)
+                ? 'sent to the forms'
+                : /name changed/.test(body)
+                  ? 'told the name changed'
+                  : /change the password/.test(body)
+                    ? 'warned'
+                    : 'asked',
           ),
         deleteComment: async ({ comment_id }: { comment_id: number }) => {
           comments.splice(
@@ -117,10 +135,18 @@ async function outcomeOf({
     },
   };
 
-  await assess({ payload: { issue, action, comment }, repo: { owner: 'o', repo: 'r' }, eventName: 'issues' }, github, {
-    info() {},
-    warning() {},
-  });
+  await assess(
+    {
+      payload: { issue, action, comment, ...(transferred && { changes: { old_issue: {} } }) },
+      repo: { owner: 'o', repo: 'r' },
+      eventName: 'issues',
+    },
+    github,
+    {
+      info() {},
+      warning() {},
+    },
+  );
   return acted.join(', ') || 'nothing';
 }
 
@@ -152,6 +178,22 @@ const CASES: [string, Report, string][] = [
     'asked, labelled needs-info, unlabelled needs-triage',
   ],
   ['a request that was never asked for an archive is left alone', { action: 'opened', bugForm: false }, 'nothing'],
+  [
+    'an issue opened without any form is closed',
+    { action: 'opened', body: NO_FORM },
+    'sent to the forms, closed as not_planned',
+  ],
+  [
+    'a maintainer opens an issue without a form to track work',
+    { action: 'opened', body: NO_FORM, maintainer: true },
+    'nothing',
+  ],
+  [
+    'an issue transferred in without our form is left alone',
+    { action: 'opened', body: NO_FORM, transferred: true },
+    'nothing',
+  ],
+  ['an issue without a form opened before the rule is left alone', { action: 'created', body: NO_FORM }, 'nothing'],
   [
     'a diagnostics file with a changed name is removed without the password warning',
     { action: 'created', flow: true, archive: true, upload: 'homebridge-eufy-support-1.eufysupport.1.gz' },
@@ -198,4 +240,15 @@ describe('report completeness workflow', () => {
   it.each(CASES)('%s', async (_name, report, expected) => {
     expect(await outcomeOf(report)).toBe(expected);
   });
+
+  it.each(['bug_report', 'device_support', 'feature_request'])(
+    'an issue opened from the %s form is never sent back to the forms',
+    async (form) => {
+      const template = readFileSync(new URL(`../../.github/ISSUE_TEMPLATE/${form}.yml`, import.meta.url), 'utf8');
+      const label = /type: checkboxes[\s\S]*?label: (.+)/.exec(template)![1]!.trim();
+      expect(await outcomeOf({ action: 'opened', body: `### ${label}\n\n- [ ] checked` })).not.toMatch(
+        /sent to the forms/,
+      );
+    },
+  );
 });
