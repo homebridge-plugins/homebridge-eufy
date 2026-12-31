@@ -3,6 +3,36 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.2.0-beta.10 (2026-12-31)
+
+### Setup
+
+- A guest account is no longer required at first setup: you can sign in with your own account. A guest account stays recommended, and the plugin says why.
+- Each Homebridge install signs in as its own device, so two installs on one account no longer push each other out.
+
+### Cameras and doorbells
+
+- The T8214C is recognised.
+- Mains cameras the eufy cloud lists without a battery flag no longer show a battery.
+- A failed snapshot on a Refresh camera is reported once.
+
+### Discovery
+
+- A first discovery that did not complete is retried, and the devices found earlier are kept meanwhile.
+- A change made right after startup is no longer lost before the first refresh.
+
+### Diagnostics
+
+- Robot vacuum commands and the state shown in Home are now in the diagnostics file.
+- A live preview that could not start now records why.
+
+### Under the hood
+
+- Notifications are matched to the right event when the eufy cloud sends two ids.
+- A stored sign-in made under a configured device id is kept.
+
+Built on mega-yfue/eufy-sdk 0.9.0-beta.54.
+
 ## 5.2.0-beta.9 (2026-12-31)
 
 ### Locks
