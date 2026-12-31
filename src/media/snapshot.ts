@@ -300,9 +300,9 @@ export class SnapshotAcquisition implements SnapshotMediaAdapter {
     if (mode === 'Refresh') {
       const refresh =
         presentation.availability !== 'unavailable'
-          ? this.refreshLiveWhenDue(scope, source, presentation)
+          ? this.refreshLiveWhenDue(scope, source)
           : undefined;
-      return this.refreshed(scope, source, refresh);
+      return this.refreshed(scope, source, presentation, refresh);
     }
     throw new TypeError(`unsupported snapshot acquisition mode: ${mode satisfies never}`);
   }
@@ -313,10 +313,16 @@ export class SnapshotAcquisition implements SnapshotMediaAdapter {
    * Every request also offers the stored acquisition to the retained image without waiting for it, so a push
    * thumbnail newer than the retained image replaces it under the rule every other retention follows and
    * answers the next request. A refresh this request started answers it instead, when it lands in time.
+   *
+   * A refresh that fails within that wait is reported once, by the answer it left. One that fails after it,
+   * while the camera still has nothing retained, is reported through the request it left unanswered. A camera
+   * whose retained image already answers its requests reports nothing, because a stale real image is still a
+   * camera image.
    */
   private async refreshed(
     scope: SnapshotAcquisitionScope,
     source: SnapshotMediaSource,
+    presentation: SnapshotPresentation,
     refresh?: Promise<Buffer>,
   ): Promise<Buffer> {
     const stored = this.stored(scope, source);
@@ -325,10 +331,17 @@ export class SnapshotAcquisition implements SnapshotMediaAdapter {
       refresh &&
       (await Promise.race([
         refresh.catch(() => undefined),
-        new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), LIVE_REFRESH_WAIT_MS).unref()),
+        new Promise<false>((resolve) => setTimeout(() => resolve(false), LIVE_REFRESH_WAIT_MS).unref()),
       ]));
     if (fresh) {
       return fresh;
+    }
+    if (fresh === false) {
+      refresh?.catch(async (error: unknown) => {
+        if (!(await this.images?.read(scope.serial))) {
+          presentation.onUnavailable?.(unansweredBy(error));
+        }
+      });
     }
     const retained = await this.images?.read(scope.serial);
     if (retained) {
@@ -451,15 +464,10 @@ export class SnapshotAcquisition implements SnapshotMediaAdapter {
    * A refresh the declared ceiling had no room for never happened, so it commits no window: the camera keeps
    * answering from its retained image and the next request tries again. Spending the window on a refusal would
    * let a busy host push every camera's refresh further away precisely while they are all being asked for.
-   *
-   * A refresh that fails while the camera still has nothing retained explains the placeholder that camera
-   * is showing, so it is reported through the request that started it. A camera whose retained image
-   * already answers its requests reports nothing, because a stale real image is still a camera image.
    */
   private refreshLiveWhenDue(
     scope: SnapshotAcquisitionScope,
     source: SnapshotMediaSource,
-    presentation: SnapshotPresentation,
   ): Promise<Buffer> | undefined {
     const dueAt = this.liveRefreshDueAtMs.get(scope.serial);
     if (dueAt !== undefined && Date.now() < dueAt) {
@@ -490,11 +498,6 @@ export class SnapshotAcquisition implements SnapshotMediaAdapter {
         Math.max(LIVE_REFRESH_INTERVAL_MS, (siblings?.size ?? 1) * STATION_REFRESH_GAP_MS) +
         this.random() * LIVE_REFRESH_SPREAD_MS,
     );
-    refresh.catch(async (error: unknown) => {
-      if (!(await this.images?.read(scope.serial))) {
-        presentation.onUnavailable?.(unansweredBy(error));
-      }
-    });
     return refresh;
   }
 }
