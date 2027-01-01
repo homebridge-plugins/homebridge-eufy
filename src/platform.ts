@@ -1,6 +1,6 @@
 import type { API, DynamicPlatformPlugin, HAP, PlatformAccessory, PlatformConfig } from 'homebridge';
 
-import { ffmpegPathSource, parseConfig, resolveLiveVideoSettings } from './configuration.js';
+import { ffmpegPathSource, parseConfig, resolveLiveVideoSettings, type EufyConfig } from './configuration.js';
 import {
   createDiagnosticLogger,
   DiagnosticConditions,
@@ -66,15 +66,27 @@ export function createEufyPlatform(
   signalTarget?: PlatformSignalTarget,
 ): EufyPlatformConstructor {
   return class EufyPlatform implements DynamicPlatformPlugin {
-    private readonly runtime: RuntimeOwner;
+    private readonly runtime!: RuntimeOwner;
     private readonly cachedAccessories: PlatformAccessory[] = [];
     private reconciler?: HomeKitReconciler;
     private vacuums?: () => void;
     private fleet?: () => void;
 
     constructor(log: PlatformLogger, config: PlatformConfig, api: PlatformApi) {
-      const configuredConfig = parseConfig(config);
-      const storageRoot = api.user ? resolveStorageRoot(api.user.storagePath()) : undefined;
+      const ignored = new Set<string>();
+      let configuredConfig: EufyConfig;
+      let storageRoot: string | undefined;
+      try {
+        configuredConfig = parseConfig(config, (setting) => ignored.add(setting));
+        storageRoot = api.user ? resolveStorageRoot(api.user.storagePath()) : undefined;
+      } catch (error) {
+        const { code, message } = error as NodeJS.ErrnoException;
+        reportRuntimeNotice(log, 'startup-refused', {
+          detail: code ? `the storage directory could not be renamed (${code})` : message,
+        });
+        api.on('didFinishLaunching', () => refuseAccessories(this.cachedAccessories, api.hap));
+        return;
+      }
       const diagnosticLog = createDiagnosticLogger(log, storageRoot);
       const diagnostics = new DiagnosticConditions(
         diagnosticLog,
@@ -116,11 +128,14 @@ export function createEufyPlatform(
         undefined,
         stationLiveSessions,
       );
+      for (const detail of ignored) {
+        reportRuntimeNotice(diagnosticLog, 'setting-ignored', { detail });
+      }
       if (configuredConfig.discardedV4Settings.length > 0 && !configuredConfig.discardedV4Acknowledged) {
         reportRuntimeNotice(diagnosticLog, 'discarded-v4-settings-unacknowledged');
       }
       const stored: Record<string, { snapshotMode?: unknown }> = config.entityPreferences ?? {};
-      if (Object.values(stored).some((preference) => preference.snapshotMode === 'Live')) {
+      if (Object.values(stored).some((preference) => preference?.snapshotMode === 'Live')) {
         reportRuntimeNotice(diagnosticLog, 'live-snapshot-mode-removed');
       }
       const matterEnabled = api.isMatterEnabled?.() === true;
@@ -199,7 +214,10 @@ export function createEufyPlatform(
         }
         this.reconciler?.stop();
         this.vacuums?.();
-        void this.runtime.stop().finally(() => diagnosticLog.flush?.());
+        void this.runtime
+          .stop()
+          .catch(() => reportRuntimeNotice(diagnosticLog, 'shutdown-failed'))
+          .finally(() => diagnosticLog.flush?.());
       };
       for (const signal of signals) {
         signalTarget?.on(signal, stop);
@@ -214,7 +232,9 @@ export function createEufyPlatform(
                 configured: ffmpegPathSource(ffmpegPath) === 'configured',
               })
             : undefined;
-        void qualification?.then((encoders) => reportLiveVideoEncoders(diagnosticLog, encoders));
+        void qualification
+          ?.then((encoders) => reportLiveVideoEncoders(diagnosticLog, encoders))
+          .catch(() => diagnosticLog.warn('live video encoder qualification did not complete'));
         if (storageRoot) {
           const homebridge = {
             ...(typeof api.serverVersion === 'string' ? { homebridge: api.serverVersion } : {}),
@@ -222,16 +242,16 @@ export function createEufyPlatform(
           };
           recordHostEnvironment(storageRoot, homebridge);
           if (ffmpegPath) {
-            void resolveFfmpegIdentity(ffmpegPath, ffmpegPathSource(ffmpegPath)).then(
-              async ({ withoutFdkAac, ...ffmpeg }) => {
+            void resolveFfmpegIdentity(ffmpegPath, ffmpegPathSource(ffmpegPath))
+              .then(async ({ withoutFdkAac, ...ffmpeg }) => {
                 if (withoutFdkAac) reportRuntimeNotice(diagnosticLog, 'ffmpeg-without-fdk-aac');
                 recordHostEnvironment(storageRoot, { ...homebridge, ffmpeg });
                 const encoders = await qualification;
                 if (encoders) {
                   recordHostEnvironment(storageRoot, { ...homebridge, ffmpeg: { ...ffmpeg, encoders } });
                 }
-              },
-            );
+              })
+              .catch(() => diagnosticLog.warn('ffmpeg identity was not recorded'));
           }
         }
         const accessoryStore = createAccessoryStore(api);
@@ -268,7 +288,7 @@ export function createEufyPlatform(
           (serial) => configuredConfig.entityPreferences[serial]?.represented === false,
           (trace) => reportHomeKitEvent(diagnosticLog, trace, (serial) => diagnostics.aliasFor(serial)),
         );
-        void this.runtime.start();
+        void this.runtime.start().catch(() => reportRuntimeNotice(diagnosticLog, 'ownership-acquisition-failed'));
       });
       api.on('shutdown', stop);
     }
@@ -277,6 +297,20 @@ export function createEufyPlatform(
       this.cachedAccessories.push(accessory);
     }
   };
+}
+
+/** Makes every cached accessory answer No Response, its information service aside, rather than a stale value. */
+function refuseAccessories(accessories: readonly PlatformAccessory[], hap: HAP | undefined): void {
+  if (!hap) return;
+  const refuse = (): never => {
+    throw new hap.HapStatusError(hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+  };
+  for (const service of accessories.flatMap((accessory) => accessory.services)) {
+    if (service.UUID === hap.Service.AccessoryInformation.UUID) continue;
+    for (const characteristic of service.characteristics) {
+      characteristic.onGet(refuse).onSet(refuse);
+    }
+  }
 }
 
 function createAccessoryStore(api: PlatformApi): HomeKitAccessoryStore | undefined {

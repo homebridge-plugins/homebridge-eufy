@@ -8,7 +8,7 @@ import {
   type AttachedAdapter,
   type HomeKitAdapter,
 } from '../adapter.js';
-import { PersistentMemberWrites, type OperationFailure } from '../device-control.js';
+import { PersistentMemberWrites, requireAvailable, type OperationFailure } from '../device-control.js';
 
 export const LOCK_ADAPTER_KEY = 'lock.mechanism';
 
@@ -76,7 +76,7 @@ const ANNOUNCED_LOCK_STATES: ReadonlyMap<number, AnnouncedLockState> = new Map([
  *
  * A lock reports its battery, its radio, a tamper and its firmware through the same one event, and a lock that
  * has gone offline or been tampered with has not thereby become unlocked, so these leave the presented state
- * exactly as it was.
+ * exactly as it was. `LOCK_OFFLINE` additionally fails current-state reads until the lock is heard from.
  *
  * Listed rather than inferred from the absence of a state mapping, so that the two sets together are exhaustive
  * over `LockPushEvent` and a code a later SDK adds is a code this build has not read. A contract test holds
@@ -122,6 +122,8 @@ interface LockState {
   announced?: AnnouncedLockState;
   /** The target that same announcement implies, which a jam does not move. */
   announcedTarget?: 'secured' | 'unsecured';
+  /** Whether the lock announced itself offline and has not been heard from since. */
+  offline?: boolean;
 }
 
 const LOCK_STATES = new WeakMap<object, LockState>();
@@ -302,7 +304,13 @@ function attachLock(context: AdapterAttachmentContext): AttachedAdapter | undefi
     { holdAbandoned: true, supersedeOnly: true },
   );
 
-  current.onGet(currentValue);
+  current.onGet(() => {
+    requireAvailable(context);
+    if (state.offline) {
+      throw communicationFailure();
+    }
+    return currentValue();
+  });
   /**
    * Answers the target from the newest thing that established one: a write still in flight, else the last
    * settled announcement.
@@ -338,6 +346,7 @@ function attachLock(context: AdapterAttachmentContext): AttachedAdapter | undefi
    */
   const present = (announced: AnnouncedLockState): void => {
     state.announced = announced;
+    state.offline = false;
     if (announced !== 'jammed') {
       state.announcedTarget = announced;
     }
@@ -405,6 +414,9 @@ function attachLock(context: AdapterAttachmentContext): AttachedAdapter | undefi
         return { event: LOCK_STATE_TRACE, observation: 'missing' };
       }
       if (typeof code === 'number' && NON_STATE_LOCK_CODES.has(code)) {
+        if (code === LockPushEvent.LOCK_OFFLINE || code === LockPushEvent.LOCK_ONLINE) {
+          state.offline = code === LockPushEvent.LOCK_OFFLINE;
+        }
         return { event: LOCK_STATE_TRACE, observation: 'ignored', code };
       }
       const announced = typeof code === 'number' ? ANNOUNCED_LOCK_STATES.get(code) : undefined;

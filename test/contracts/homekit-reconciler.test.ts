@@ -278,6 +278,16 @@ function snapshot(...devices: DeviceManifest[]): CompleteDeviceSnapshot {
   return { version: 1, complete: true, devices };
 }
 
+/** A complete publication listing only one unrelated device, so every other serial has left the account. */
+function otherDeviceView(version: number): HomeKitRegistryView {
+  const serial = 'synthetic-other';
+  return registryView(
+    version,
+    new Map([[serial, { info: () => ({ manufacturer: 'eufy' }) } as unknown as Device]]),
+    snapshot(identityOnlyManifest(serial)),
+  );
+}
+
 function contactDevice(open: unknown, infoName = 'Synthetic contact tracer'): Device {
   return {
     contact: () => ({ open }),
@@ -724,7 +734,7 @@ describe('HomeKit registry reconciliation', () => {
     source.publishEvent({ eventName: 'smartLightState', deviceSn: serial, power: true });
     expect(service.getCharacteristic(Characteristic.On).value).toBe(true);
 
-    source.publish(registryView(2, new Map(), snapshot()));
+    source.publish(otherDeviceView(2));
     expect(recording.unregisterPlatformAccessories).toHaveBeenCalledWith([accessory]);
   });
 
@@ -781,7 +791,7 @@ describe('HomeKit registry reconciliation', () => {
       serial,
     });
 
-    source.publish(registryView(2, new Map(), snapshot()));
+    source.publish(otherDeviceView(2));
     expect(recording.unregisterPlatformAccessories).toHaveBeenCalledWith([accessory]);
   });
 
@@ -1065,7 +1075,8 @@ describe('HomeKit registry reconciliation', () => {
     expect(removeController).not.toHaveBeenCalled();
   });
 
-  it('withdraws a historically owned cached accessory only from a later complete snapshot', () => {
+  /** A complete but empty publication withdraws nothing. */
+  it('withdraws a historically owned cached accessory only from a later complete snapshot that lists a device', () => {
     const source = new RegistrySource();
     const recording = recordingApi();
     const serial = 'synthetic-cached-contact';
@@ -1075,6 +1086,8 @@ describe('HomeKit registry reconciliation', () => {
 
     expect(recording.unregisterPlatformAccessories).not.toHaveBeenCalled();
     source.publish(registryView(1, new Map(), snapshot()));
+    expect(recording.unregisterPlatformAccessories).not.toHaveBeenCalled();
+    source.publish(otherDeviceView(2));
 
     expect(recording.unregisterPlatformAccessories).toHaveBeenCalledWith([cached]);
   });
@@ -1125,7 +1138,7 @@ describe('HomeKit registry reconciliation', () => {
     source.publish(registryView(2, new Map([[serial, contactDevice(false)]]), snapshot(contactManifest(serial))));
     expect(diagnostics).toHaveLength(diagnosticCount);
 
-    source.publish(registryView(3, new Map(), snapshot()));
+    source.publish(otherDeviceView(3));
     expect(diagnostics.at(-1)).toMatchObject({
       code: 'invalid-contact-observation',
       active: false,

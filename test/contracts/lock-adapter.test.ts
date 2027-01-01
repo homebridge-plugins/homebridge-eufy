@@ -62,6 +62,41 @@ function deferred(): { promise: Promise<void>; resolve(): void } {
 }
 
 describe('T8531 lock capability adapter', () => {
+  it('fails the current-state read of an unavailable lock and of one that announced itself offline', async () => {
+    const read = (target: PlatformAccessory) =>
+      target
+        .getServiceById(Service.LockMechanism, LOCK_ADAPTER_KEY)!
+        .getCharacteristic(Characteristic.LockCurrentState)
+        .handleGetRequest();
+
+    const unavailable = accessory();
+    LOCK_ADAPTER.attach({
+      device: { sn: 'SYNTHETIC00000001', ...lockDevice(workingLock()) } as never,
+      evidence: LOCK_EVIDENCE as never,
+      accessory: unavailable,
+      hap: HAP,
+      availability: () => ({
+        entity: { kind: 'device', sn: 'SYNTHETIC00000001' },
+        availability: 'unavailable',
+        source: { transport: 'smqtt', signal: 'state-info' },
+        scope: 'device',
+        receivedAt: 1,
+      }),
+      diagnose: vi.fn(),
+      observed: vi.fn(),
+      persist: vi.fn(),
+    });
+    await expect(read(unavailable)).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+
+    const target = accessory();
+    const adapter = attach(lockDevice(workingLock()), target)!;
+    adapter.event?.(announced(LockPushEvent.MANUAL_LOCK));
+    adapter.event?.(announced(LockPushEvent.LOCK_OFFLINE));
+    await expect(read(target)).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    adapter.event?.(announced(LockPushEvent.LOCK_ONLINE));
+    await expect(read(target)).resolves.toBe(Characteristic.LockCurrentState.SECURED);
+  });
+
   it('presents no lock state until the SDK announces one, and never from command delivery alone', async () => {
     const target = accessory();
     const lock = vi.fn(async () => undefined);
@@ -508,12 +543,12 @@ describe('T8531 lock capability adapter', () => {
     vi.useRealTimers();
   });
 
-  it('waits for a timed-out operation to settle before giving a queued manual request its own attempt', async () => {
+  it('rejects a second tap queued behind a stuck one and never issues it', async () => {
     vi.useFakeTimers();
     const target = accessory();
-    const operations = [deferred(), deferred()];
-    const lock = vi.fn(() => operations[0]!.promise);
-    const unlock = vi.fn(() => operations[1]!.promise);
+    const operation = deferred();
+    const lock = vi.fn(() => operation.promise);
+    const unlock = vi.fn(async () => undefined);
     attach(lockDevice({ lock, unlock }), target);
     const desired = target
       .getServiceById(Service.LockMechanism, LOCK_ADAPTER_KEY)!
@@ -523,19 +558,15 @@ describe('T8531 lock capability adapter', () => {
       HAPStatus.SERVICE_COMMUNICATION_FAILURE,
     );
     await vi.advanceTimersByTimeAsync(1_000);
-    const retry = desired.handleSetRequest(Characteristic.LockTargetState.UNSECURED);
-    await vi.advanceTimersByTimeAsync(7_000);
-    await first;
-    expect(unlock).not.toHaveBeenCalled();
+    const retry = expect(desired.handleSetRequest(Characteristic.LockTargetState.UNSECURED)).rejects.toBe(
+      HAPStatus.SERVICE_COMMUNICATION_FAILURE,
+    );
+    await vi.advanceTimersByTimeAsync(8_000);
+    await Promise.all([first, retry]);
 
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(unlock).not.toHaveBeenCalled();
-    operations[0]!.resolve();
+    operation.resolve();
     await vi.advanceTimersByTimeAsync(0);
-    expect(unlock).toHaveBeenCalledOnce();
-
-    operations[1]!.resolve();
-    await retry;
+    expect(unlock).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
 

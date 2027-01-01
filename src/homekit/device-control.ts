@@ -10,22 +10,50 @@ import {
 
 import type { AdapterAttachmentContext, AdapterEventTrace } from './adapter.js';
 
-/**
- * How long one HomeKit-initiated SDK operation is given to settle before it is diagnosed as timed out.
- *
- * The operation itself is not cancelled, and the authoritative observation still decides what the
- * characteristic reads afterwards.
- */
-export const OPERATION_DEADLINE_MS = 8_000;
+/** Reduces only a well-formed, correctly attributed SDK observation to explicit availability. */
+export function availabilityObservation(
+  serial: string,
+  read: AdapterAttachmentContext['availability'],
+): () => 'available' | 'unavailable' | undefined {
+  return () => {
+    try {
+      const observation = read?.();
+      if (
+        !observation ||
+        observation.entity?.kind !== 'device' ||
+        observation.entity.sn !== serial ||
+        observation.scope !== 'device' ||
+        observation.source?.transport !== 'smqtt' ||
+        observation.source.signal !== 'state-info' ||
+        (observation.availability !== 'available' && observation.availability !== 'unavailable') ||
+        !Number.isFinite(observation.receivedAt) ||
+        (observation.observedAt !== undefined && !Number.isFinite(observation.observedAt)) ||
+        (observation.sequence !== undefined && !Number.isFinite(observation.sequence))
+      ) {
+        return undefined;
+      }
+      return observation.availability;
+    } catch {
+      return undefined;
+    }
+  };
+}
+
+/** Fails a HomeKit read closed for a device explicitly reported unavailable; absent availability passes. */
+export function requireAvailable(context: Pick<AdapterAttachmentContext, 'availability' | 'device' | 'hap'>): void {
+  if (availabilityObservation(context.device.sn, context.availability)() === 'unavailable') {
+    throw new context.hap.HapStatusError(context.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+  }
+}
 
 /**
- * How long a HomeKit write waits for the SDK before it is answered as accepted, below the 3 s after which HAP
- * logs a set handler as slow.
+ * How long one HomeKit write waits for the SDK, from the request, before it is failed and diagnosed as timed out.
  *
- * An operation still in flight at this bound keeps its projection and runs on; only its own rejection or
- * {@link OPERATION_DEADLINE_MS} makes it a failure, which then re-presents the authoritative observation.
+ * It stays below the 9 s at which HAP gives up on a set handler. An operation already issued is not cancelled,
+ * and the authoritative observation still decides what the characteristic reads afterwards; one still waiting
+ * its turn is never issued.
  */
-export const ANSWER_DEADLINE_MS = 2_500;
+export const OPERATION_DEADLINE_MS = 8_000;
 
 /** The diagnostic code every bounded camera-control operation failure is reported under. */
 export const OPERATION_FAILED_CONDITION = 'camera-control-operation-failed';
@@ -126,8 +154,7 @@ export interface DeviceOperationState {
  * that never answers, a member this device does not support at all, and a HomeKit value that must not be
  * left claiming a state the device never reached. A successful command acknowledges delivery and nothing
  * more, so the caller's `restore` re-reads the authoritative observation once the operation settles, and is
- * told whether it failed. HomeKit is answered by {@link ANSWER_DEADLINE_MS} at the latest; a failure after
- * that is diagnosed and restored without HomeKit being answered again.
+ * told whether it failed. HomeKit is answered by {@link OPERATION_DEADLINE_MS} at the latest.
  *
  * A member whose operation the SDK refuses as unsupported is latched, so a camera that cannot do something
  * is asked exactly once rather than on every HomeKit write, and the refusal is reported once as well.
@@ -167,6 +194,8 @@ export function deviceOperationIssuer({
       throw new hap.HapStatusError(hap.HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE);
     }
     const ahead = state.activeOperations.get(key);
+    let expired = false;
+    let unsent = false;
     const operationPromise: Promise<void> = ahead
       ? ahead
           .catch((error: unknown) => {
@@ -174,7 +203,10 @@ export function deviceOperationIssuer({
               throw error;
             }
           })
-          .then(() => (state.activeOperations.get(key) === operationPromise ? operation() : undefined))
+          .then(() => {
+            unsent = expired;
+            return !unsent && state.activeOperations.get(key) === operationPromise ? operation() : undefined;
+          })
       : Promise.resolve().then(operation);
     state.activeOperations.set(key, operationPromise);
     const superseded = (): boolean => ![undefined, operationPromise].includes(state.activeOperations.get(key));
@@ -195,9 +227,21 @@ export function deviceOperationIssuer({
         queueMicrotask(() => !detached() && owned() && restore(failed));
       }
     };
-    const deadline = setTimeout(() => report(true, 'timeout', true), OPERATION_DEADLINE_MS);
+    let abandon!: (error: unknown) => void;
+    const abandoned = new Promise<never>((_, reject) => {
+      abandon = reject;
+    });
+    const deadline = setTimeout(() => {
+      expired = true;
+      report(true, 'timeout', true);
+      abandon(new hap.HapStatusError(hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE));
+    }, OPERATION_DEADLINE_MS);
     const settled = operationPromise.then(
-      () => report(false, 'recovered', false),
+      () => {
+        if (!unsent) {
+          report(false, 'recovered', false);
+        }
+      },
       (error) => {
         const unsupported = error instanceof CapabilityNotSupportedError;
         report(
@@ -215,23 +259,11 @@ export function deviceOperationIssuer({
       () => clearTimeout(deadline),
       () => clearTimeout(deadline),
     );
-    let answer: ReturnType<typeof setTimeout> | undefined;
-    let rejectDetached!: (error: unknown) => void;
-    const detachedPromise = new Promise<never>((_, reject) => {
-      rejectDetached = reject;
-    });
-    detachRejectors.add(rejectDetached);
+    detachRejectors.add(abandon);
     try {
-      await Promise.race([
-        settled,
-        detachedPromise,
-        new Promise<void>((resolve) => {
-          answer = setTimeout(resolve, ANSWER_DEADLINE_MS);
-        }),
-      ]);
+      await Promise.race([settled, abandoned]);
     } finally {
-      detachRejectors.delete(rejectDetached);
-      clearTimeout(answer);
+      detachRejectors.delete(abandon);
     }
   };
 }
@@ -244,14 +276,14 @@ type Observation<T extends 'boolean' | 'number'> = T extends 'boolean' ? boolean
  * A camera control answers HomeKit from the device's own reading, so a reading that is absent, of another
  * shape, or faults must make HomeKit show no response rather than borrow a plausible value from somewhere
  * else: a guessed control state is a control the user cannot trust. Each outcome is reported once under its
- * own reason, and a later readable value withdraws it.
+ * own reason, and a later readable value withdraws it. An unavailable device answers no read at all.
  *
  * The expected shape is stated by the caller rather than inferred, because the SDK stores an enum member as
  * a number and a caller that accepted whatever arrived would present one member's value under another
  * member's meaning. A `valid` predicate narrows it further, to the range or set HomeKit can present.
  */
 export function observationReader<T extends 'boolean' | 'number'>(
-  context: Pick<AdapterAttachmentContext, 'diagnose' | 'hap'>,
+  context: Pick<AdapterAttachmentContext, 'availability' | 'device' | 'diagnose' | 'hap'>,
   expected: T,
   code: string = INVALID_OBSERVATION_CONDITION,
 ): (
@@ -262,6 +294,7 @@ export function observationReader<T extends 'boolean' | 'number'>(
 ) => Observation<T> {
   const { hap } = context;
   return (capability, member, read, valid) => {
+    requireAvailable(context);
     let value: unknown;
     try {
       value = read();
@@ -326,9 +359,8 @@ interface WriteBatch<T> {
  * an observation supersedes it; one that never comes is diagnosed once the reconciliation window closes. A
  * member the SDK refuses as unsupported is latched and every later request refused the same way.
  *
- * A request still unsettled at {@link ANSWER_DEADLINE_MS} is answered as accepted and keeps its projection; a
- * later rejection, or no settlement by {@link OPERATION_DEADLINE_MS} where the write is not held, is diagnosed
- * and handed to `restore`.
+ * A request still unsettled {@link OPERATION_DEADLINE_MS} after it was made is rejected, diagnosed and handed
+ * to `restore`, and a queued one is never issued.
  */
 export class PersistentMemberWrites<T> {
   private active?: WriteBatch<T>;
@@ -351,15 +383,13 @@ export class PersistentMemberWrites<T> {
     private readonly restore: (cause: 'completed' | 'late-completed' | 'failed' | 'timed-out' | 'expired') => void,
     private readonly policy: {
       /**
-       * Keep a write in flight until the SDK settles it, so a late completion lands. A write answered early is
-       * then never timed out here: only its rejection or an expired reconciliation is a failure, which relies on
-       * the SDK bounding the operation itself.
+       * Keep a timed-out write in flight until the SDK settles it, so a late completion lands and no second
+       * write runs beside it, which relies on the SDK bounding the operation itself.
        */
       readonly holdAbandoned?: boolean;
       /**
        * An observation only supersedes the projection: it neither marks the writes in flight reconciled nor
-       * clears a warning, and each request's deadline starts when its write is issued rather than requested.
-       * HomeKit is answered only once the write settles or times out, never early.
+       * clears a warning.
        */
       readonly supersedeOnly?: boolean;
     } = {},
@@ -376,14 +406,7 @@ export class PersistentMemberWrites<T> {
     this.projection = value;
     return new Promise<void>((resolve, reject) => {
       const request: WriteRequest<T> = { value, settled: false, resolve, reject };
-      if (!this.policy.supersedeOnly) {
-        request.deadline = setTimeout(() => {
-          resolve();
-          if (!this.policy.holdAbandoned) {
-            request.deadline = setTimeout(() => this.timeout(request), OPERATION_DEADLINE_MS - ANSWER_DEADLINE_MS);
-          }
-        }, ANSWER_DEADLINE_MS);
-      }
+      request.deadline = setTimeout(() => this.timeout(request), OPERATION_DEADLINE_MS);
       if (!this.active) {
         this.start({ value, requests: [request], reconciled: false, abandoned: false });
       } else if (this.queued) {
@@ -445,11 +468,6 @@ export class PersistentMemberWrites<T> {
       this.reconciliation = undefined;
     }
     this.active = batch;
-    if (this.policy.supersedeOnly) {
-      for (const request of batch.requests) {
-        request.deadline = setTimeout(() => this.timeout(request), OPERATION_DEADLINE_MS);
-      }
-    }
     Promise.resolve()
       .then(() => this.issue(batch.value))
       .then(
@@ -530,6 +548,10 @@ export class PersistentMemberWrites<T> {
     }
     this.settle(request, 'reject', this.communicationFailure());
     this.diagnose('operation', true, 'timeout');
+    const dropped = this.queued?.requests.every(({ settled }) => settled);
+    if (dropped) {
+      this.queued = undefined;
+    }
     if (this.active?.requests.every(({ settled }) => settled)) {
       this.projection = this.queued?.value;
       this.restore('timed-out');
@@ -539,17 +561,9 @@ export class PersistentMemberWrites<T> {
         this.active = undefined;
         this.startQueued();
       }
-      return;
-    }
-    if (this.queued) {
-      this.queued.requests = this.queued.requests.filter(({ settled }) => !settled);
-      if (this.queued.requests.length === 0) {
-        this.queued = undefined;
-        this.projection = this.active?.value;
-        this.restore('timed-out');
-      } else {
-        this.queued.value = this.queued.requests.at(-1)!.value;
-      }
+    } else if (dropped) {
+      this.projection = this.active?.value;
+      this.restore('timed-out');
     }
   }
 

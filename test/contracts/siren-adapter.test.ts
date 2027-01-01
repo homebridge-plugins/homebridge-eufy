@@ -1,5 +1,13 @@
 import type { AnyDeviceEvent, SirenActions } from '@mega-yfue/eufy-sdk';
-import { Accessory, Characteristic, HAPStatus, HapStatusError, Service, uuid } from '@homebridge/hap-nodejs';
+import {
+  Accessory,
+  Characteristic,
+  CharacteristicEventTypes,
+  HAPStatus,
+  HapStatusError,
+  Service,
+  uuid,
+} from '@homebridge/hap-nodejs';
 import type { PlatformAccessory } from 'homebridge';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -218,6 +226,31 @@ describe('indoor siren capability adapter', () => {
     expect(diagnostics).toContainEqual(
       expect.objectContaining({ code: 'siren-capability-unavailable', member: 'test', active: false }),
     );
+  });
+
+  it('reports a rejected siren test or stop to HAP without the SDK error message', async () => {
+    const target = accessory();
+    attach(
+      sirenDevice({
+        active: true,
+        test: vi.fn(async () => {
+          throw new Error('synthetic siren test fault');
+        }),
+        stop: vi.fn(async () => {
+          throw new Error('synthetic siren stop fault');
+        }),
+      }),
+      target,
+    );
+    const on = target.getServiceById(Service.Switch, SIREN_ADAPTER_KEY)!.getCharacteristic(Characteristic.On);
+    const warnings: string[] = [];
+    on.on(CharacteristicEventTypes.CHARACTERISTIC_WARNING, (_type: unknown, message: unknown) =>
+      warnings.push(String(message)),
+    );
+
+    await expect(on.handleSetRequest(true)).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    await expect(on.handleSetRequest(false)).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    expect(warnings.join('\n')).not.toContain('synthetic siren');
   });
 
   it('reports an unreadable siren state as an invalid observation', async () => {

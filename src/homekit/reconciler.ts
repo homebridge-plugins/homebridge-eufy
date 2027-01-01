@@ -105,7 +105,10 @@ interface AccessoryContext {
   };
 }
 
-/** Reconciles complete runtime registry publications into stable HomeKit accessory containers. */
+/**
+ * Reconciles complete runtime registry publications into stable HomeKit accessory containers. An empty publication
+ * changes nothing while accessories exist.
+ */
 export class HomeKitReconciler {
   private readonly accessories = new Map<string, PlatformAccessory>();
   private representedSerials = new Set<string>();
@@ -188,6 +191,9 @@ export class HomeKitReconciler {
     const manifests = new Map(view.snapshot.devices.map((manifest) => [manifest.sn, manifest]));
     if (manifests.size !== view.registry.size || [...manifests.keys()].some((serial) => !view.registry.has(serial))) {
       throw new TypeError('HomeKit registry view does not match its complete snapshot');
+    }
+    if (view.registry.size === 0 && this.accessories.size > 0) {
+      return;
     }
     this.snapshotMedia?.reconcile?.(manifests.keys());
     this.pendingAdapterDiagnostics = new Map();

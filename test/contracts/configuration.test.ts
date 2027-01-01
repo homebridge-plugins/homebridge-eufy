@@ -106,7 +106,7 @@ describe('V5 configuration', () => {
   /**
    * A camera's own passthrough or bit rate setting beats the general one, a setting it does not carry follows the
    * general one, and another camera keeps the general ones. Hardware encoding and packet size are general only, so a
-   * camera carrying either is refused, as is a camera setting that is not a boolean.
+   * camera carrying either has it ignored, as is a camera setting that is not a boolean.
    */
   it('resolves the camera live video settings from the camera, else the general one', () => {
     const config = parseConfig({
@@ -125,33 +125,48 @@ describe('V5 configuration', () => {
     expect(resolveLiveVideoSettings(config, 'T8000P0000000002')).toEqual(general);
     expect(serializeConfig(config).entityPreferences).toEqual(config.entityPreferences);
     const camera = (preference: Record<string, unknown>) =>
-      parseConfig({ platform: 'HomebridgeEufy', entityPreferences: { T8000P0000000001: preference } });
-    expect(() => camera({ smallVideoPackets: false })).toThrow('smallVideoPackets is not a V5 entity preference');
-    expect(() => camera({ hardwareVideoEncoder: false })).toThrow('hardwareVideoEncoder is not a V5 entity preference');
-    expect(() => camera({ ignoreHomeBitRate: 'no' })).toThrow('ignoreHomeBitRate must be a boolean');
+      parseConfig({ platform: 'HomebridgeEufy', entityPreferences: { T8000P0000000001: preference } }).entityPreferences
+        .T8000P0000000001;
+    expect(camera({ smallVideoPackets: false, audio: false })).toEqual({ audio: false });
+    expect(camera({ hardwareVideoEncoder: false })).toEqual({});
+    expect(camera({ ignoreHomeBitRate: 'no' })).toEqual({});
   });
 
-  /**
-   * A guard-mode assignment is refused rather than repaired: a HomeKit state this plugin does not name, or a mode
-   * the SDK cannot write, would be recorded as an intention and then quietly ignored on the station.
-   */
-  it('refuses a guard-mode assignment naming a state or a mode that does not exist', () => {
-    const withModes = (armingModes: unknown) =>
-      parseConfig({ platform: 'HomebridgeEufy', entityPreferences: { 'synthetic-station': { armingModes } } });
+  /** A mistake inside one preference or warm-up entry is dropped and named by setting, never by device. */
+  it('drops the mistaken setting alone and names it without the device', () => {
+    const ignored: string[] = [];
+    const config = parseConfig(
+      {
+        platform: 'HomebridgeEufy',
+        warmUpEvents: ['motion', ''],
+        entityPreferences: {
+          'synthetic-camera': { audio: false, colour: 'red', snapshotMode: 'Now' },
+          'synthetic-station': { armingModes: { evening: 'schedule', night: 'holiday', off: 'geo' } },
+          'synthetic-broken': 'off',
+        },
+      },
+      (setting) => ignored.push(setting),
+    );
 
-    expect(() => withModes({ evening: 'schedule' })).toThrowError(
-      'entityPreferences.synthetic-station.armingModes.evening is not a HomeKit security state',
+    expect(config.warmUpEvents).toEqual(['motion']);
+    expect(config.entityPreferences).toEqual({
+      'synthetic-camera': { audio: false },
+      'synthetic-station': { armingModes: { off: 'geo' } },
+    });
+    expect(ignored).toEqual([
+      'warmUpEvents',
+      'entityPreferences.colour',
+      'entityPreferences.snapshotMode',
+      'entityPreferences.armingModes.evening',
+      'entityPreferences.armingModes.night',
+      'entityPreferences',
+    ]);
+  });
+
+  it('caps the polling interval at a day, so its timer never overflows', () => {
+    expect(parseConfig({ platform: 'HomebridgeEufy', pollingIntervalMinutes: 100_000 }).pollingIntervalMinutes).toBe(
+      1440,
     );
-    expect(() => withModes({ night: 'holiday' })).toThrowError(
-      'entityPreferences.synthetic-station.armingModes.night must be one of',
-    );
-    expect(() => withModes({ night: 2 })).toThrowError(
-      'entityPreferences.synthetic-station.armingModes.night must be one of',
-    );
-    expect(() => withModes('schedule')).toThrowError(
-      'entityPreferences.synthetic-station.armingModes must be an object keyed by HomeKit state',
-    );
-    expect(withModes({ night: 'geo' }).entityPreferences['synthetic-station']?.armingModes).toEqual({ night: 'geo' });
   });
 
   it('rejects the V4 platform alias instead of registering a compatibility identity', () => {
@@ -293,16 +308,12 @@ describe('V5 configuration', () => {
   });
 
   it('rejects attempts to manufacture SDK capabilities through configuration', () => {
-    expect(() =>
+    expect(
       parseConfig({
         platform: 'HomebridgeEufy',
-        entityPreferences: {
-          'synthetic-entity': {
-            capabilities: ['lock'],
-          },
-        },
-      }),
-    ).toThrowError('entityPreferences.synthetic-entity.capabilities is not a V5 entity preference');
+        entityPreferences: { 'synthetic-entity': { capabilities: ['lock'] } },
+      }).entityPreferences['synthetic-entity'],
+    ).toEqual({});
 
     expect(() => parseConfig({ platform: 'HomebridgeEufy', capabilities: ['lock'] })).toThrowError(
       'capabilities cannot be supplied by configuration',
@@ -312,9 +323,6 @@ describe('V5 configuration', () => {
   it('refuses a warm-up list that is not a list of names', () => {
     expect(() => parseConfig({ platform: 'HomebridgeEufy', warmUpEvents: 'doorbellPress' })).toThrow(
       /warmUpEvents must be an array/,
-    );
-    expect(() => parseConfig({ platform: 'HomebridgeEufy', warmUpEvents: [''] })).toThrow(
-      /warmUpEvents entries must be non-empty strings/,
     );
   });
 

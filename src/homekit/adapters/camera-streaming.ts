@@ -20,6 +20,7 @@ import {
   CAMERA_ENABLED_WRITE,
   deviceOperationIssuer,
   enablementAnnouncement,
+  availabilityObservation,
   observationReader,
   type DeviceOperationIssuer,
   type DeviceOperationState,
@@ -1085,35 +1086,6 @@ function removeOperatingMode(context: AdapterAttachmentContext): void {
   if (service) {
     context.accessory.removeService(service as never);
   }
-}
-
-/** Reduces only a well-formed, correctly attributed SDK observation to snapshot presentation state. */
-function availabilityObservation(
-  serial: string,
-  read: AdapterAttachmentContext['availability'],
-): () => 'available' | 'unavailable' | undefined {
-  return () => {
-    try {
-      const observation = read?.();
-      if (
-        !observation ||
-        observation.entity?.kind !== 'device' ||
-        observation.entity.sn !== serial ||
-        observation.scope !== 'device' ||
-        observation.source?.transport !== 'smqtt' ||
-        observation.source.signal !== 'state-info' ||
-        (observation.availability !== 'available' && observation.availability !== 'unavailable') ||
-        !Number.isFinite(observation.receivedAt) ||
-        (observation.observedAt !== undefined && !Number.isFinite(observation.observedAt)) ||
-        (observation.sequence !== undefined && !Number.isFinite(observation.sequence))
-      ) {
-        return undefined;
-      }
-      return observation.availability;
-    } catch {
-      return undefined;
-    }
-  };
 }
 
 /** How often a streaming HomeKit session refreshes the camera's retained image from its warm source. */

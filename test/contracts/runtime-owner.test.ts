@@ -798,7 +798,7 @@ describe('persisted runtime owner', () => {
     const { persistence } = await activeRuntime();
     const active = await persistence.active();
     const getDevices = vi.fn(async () => [{ sn: 'synthetic-current', houseId: 'synthetic-house' }]);
-    const setHouseMode = vi.fn(async () => [{ sn: 'synthetic-current', result: 'ok' }]);
+    const setHouseMode = vi.fn(async () => [{ sn: 'synthetic-current', result: 'answered' }]);
     const client = {
       loggedIn: true,
       login: vi.fn(async () => ({ status: 'ok' as const, raw: { restored: true } })),
@@ -820,6 +820,14 @@ describe('persisted runtime owner', () => {
     await runtime.setHouseMode('synthetic-current', ArmingMode.away);
     expect(setHouseMode).toHaveBeenCalledExactlyOnceWith('synthetic-house', ArmingMode.away);
     expect(getDevices).toHaveBeenCalledOnce();
+
+    const skipped = (mode: string) => [{ sn: 'synthetic-current', result: 'skipped', mode }];
+    setHouseMode.mockResolvedValueOnce(skipped('away') as never);
+    await expect(runtime.setHouseMode('synthetic-current', ArmingMode.away)).resolves.toBeUndefined();
+    for (const results of [skipped('home'), []]) {
+      setHouseMode.mockResolvedValueOnce(results as never);
+      await expect(runtime.setHouseMode('synthetic-current', ArmingMode.away)).rejects.toThrow('did not confirm');
+    }
   });
 
   /**
@@ -947,6 +955,9 @@ describe('persisted runtime owner', () => {
     runtime.onInventory(inventory);
 
     await expect(runtime.start()).resolves.toEqual({ state: 'degraded' });
+    listeners.get('deviceRemoved')!();
+    await vi.waitFor(() => expect(inventory).toHaveBeenCalled());
+    expect(inventory.mock.calls).toEqual([[{ state: 'degraded' }]]);
     client.deviceListComplete = true;
     listeners.get('deviceRemoved')!();
     await vi.waitFor(() =>
@@ -1010,6 +1021,49 @@ describe('persisted runtime owner', () => {
       expect(vi.getTimerCount()).toBe(1);
       await stopped.stop();
       expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /**
+   * Once an inventory was complete, a refresh that fails is tried again on the same backoff, and the retried list is
+   * published even when the SDK reports it incomplete.
+   */
+  it('retries a failed refresh after a complete inventory and publishes a later incomplete one', async () => {
+    const { persistence } = await activeRuntime();
+    const active = await persistence.active();
+    const listeners = new Map<string, () => void>();
+    const getDevices = vi.fn(async () => [{ sn: 'synthetic-old' }]);
+    const client = {
+      loggedIn: true,
+      login: vi.fn(async () => ({ status: 'ok' as const, raw: { restored: true } })),
+      waitForRealtime: vi.fn(async () => realtimeReady()),
+      on: vi.fn((event: string, listener: () => void) => listeners.set(event, listener)),
+      off: vi.fn(),
+      getDevices,
+      getDevice: vi.fn(async () => sdkDevice('synthetic-old')),
+      disconnect: vi.fn(async () => undefined),
+      deviceListComplete: true,
+    };
+    const runtime = new PersistedSdkClient(
+      parseConfig({ platform: 'HomebridgeEufy', username: 'runtime@example.invalid', password: 'persisted-password' }),
+      active!,
+      client as unknown as EufyMega,
+    );
+    const inventory = vi.fn();
+    runtime.onInventory(inventory);
+    vi.useFakeTimers();
+    try {
+      await expect(runtime.start()).resolves.toMatchObject({ state: 'ready' });
+      getDevices.mockRejectedValueOnce(new Error('synthetic cloud outage'));
+      client.deviceListComplete = false;
+      listeners.get('deviceAdded')!();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(inventory).toHaveBeenLastCalledWith({ state: 'degraded' });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(inventory).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'ready' }));
+      await runtime.stop();
     } finally {
       vi.useRealTimers();
     }
@@ -1738,10 +1792,10 @@ describe('a runtime standing down on request and taking the session back', () =>
   });
 
   /**
-   * Only a lease another process still holds is worth another attempt. Any other outcome is a state this runtime
-   * reached and reported, and retrying it would report it again on every interval of a fifteen-minute window.
+   * Only a lease another process still holds is worth another attempt on the stand-down interval. A failed
+   * attempt waits for the slower retry instead.
    */
-  it('retries a held lease and nothing else', async () => {
+  it('retries only a held lease on the stand-down interval', async () => {
     const { acquire, client, runtime } = harness(['owner', 'unreachable'], { rearmIntervalMs: 5 });
     await runtime.start();
     expect(runtime.standDown()).toBe(true);
@@ -1837,5 +1891,104 @@ describe('child bridge recognition', () => {
     expect(isChildBridgeTitle('homebridge-config-ui-x')).toBe(false);
     expect(isChildBridgeTitle('node')).toBe(false);
     expect(isChildBridgeTitle('')).toBe(false);
+  });
+});
+
+/** A runtime that nobody stopped comes back on its own, except where only a new sign-in can help. */
+describe('a runtime retrying a start that did not succeed', () => {
+  function harness(options: { conflicts?: number; failures?: number; expired?: boolean } = {}) {
+    const config = parseConfig({
+      platform: 'HomebridgeEufy',
+      username: 'runtime@example.invalid',
+      password: 'persisted-password',
+    });
+    let conflicts = options.conflicts ?? 0;
+    let failures = options.failures ?? 0;
+    const acquire = vi.fn(async () =>
+      conflicts-- > 0
+        ? {
+            state: 'owner-conflict' as const,
+            owner: { acquiredAt: '2026-09-01T00:00:00.000Z', kind: 'temporary-authentication' as const, pid: 4242 },
+          }
+        : { state: 'owner' as const, lease: { release: releaseLease }, recovered: false },
+    );
+    const client: SdkClient = {
+      start: vi.fn(async () => {
+        if (failures-- > 0) {
+          throw new Error('synthetic start failure');
+        }
+        return options.expired
+          ? { state: 'authentication-required' as const }
+          : {
+              state: 'ready' as const,
+              registry: new Map([['synthetic-current', sdkDevice('synthetic-current')]]),
+              snapshot: snapshot('synthetic-current'),
+            };
+      }),
+      stop: vi.fn(async () => undefined),
+    };
+    const runtime = new RuntimeOwner({ error: vi.fn(), warn: vi.fn() }, config, () => client, {
+      storageRoot: '/synthetic-runtime',
+      channel: { open: vi.fn(async () => true), close: vi.fn() },
+      ownership: { acquire },
+      persistence: {
+        active: vi.fn(async () => ({
+          account: 'runtime@example.invalid',
+          generation: 'synthetic-generation',
+          configuration: { load: () => config },
+          session: { load: () => session(), save: vi.fn(), clear: vi.fn() },
+          push: { load: () => null, save: vi.fn(), clear: vi.fn() },
+          snapshot: { load: () => snapshot('synthetic-current'), save: vi.fn() },
+        })),
+      },
+      statusPublisher: { start: vi.fn(() => true), update: vi.fn(() => true), stop: vi.fn() },
+    });
+    return { acquire, client, runtime };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('takes a session held at boot once it is free', async () => {
+    vi.useFakeTimers();
+    const { client, runtime } = harness({ conflicts: 2 });
+    await runtime.start();
+    expect(runtime.currentState()).toBe('owner-conflict');
+
+    await vi.advanceTimersByTimeAsync(40_000);
+
+    expect(runtime.currentState()).toBe('ready');
+    expect(client.start).toHaveBeenCalledOnce();
+    await runtime.stop();
+  });
+
+  it('waits longer after each failed start', async () => {
+    vi.useFakeTimers();
+    const { client, runtime } = harness({ failures: 3 });
+    await runtime.start();
+
+    for (const [attempts, wait] of [10_000, 30_000, 300_000].entries()) {
+      await vi.advanceTimersByTimeAsync(wait - 1);
+      expect(client.start).toHaveBeenCalledTimes(attempts + 1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(client.start).toHaveBeenCalledTimes(attempts + 2);
+    }
+
+    expect(runtime.currentState()).toBe('ready');
+    await runtime.stop();
+  });
+
+  it('never retries a refused session', async () => {
+    vi.useFakeTimers();
+    const { acquire, client, runtime } = harness({ failures: 1, expired: true });
+    await runtime.start();
+
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+
+    expect(runtime.currentState()).toBe('authentication-required');
+    expect(client.start).toHaveBeenCalledTimes(2);
+    expect(acquire).toHaveBeenCalledTimes(2);
+    await runtime.stop();
   });
 });
