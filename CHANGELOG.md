@@ -3,6 +3,27 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.2.0-beta.11 (2027-01-01)
+
+### Cameras and doorbells
+
+- New setting: "Smooth out uneven live video". Turn it on if a Wi-Fi camera sends frames unevenly and live view stutters. Live view then runs 400 ms further behind. It is off by default.
+
+### Locks, lights and robot vacuums
+
+- A command the device or the eufy cloud refuses is now reported as failed, instead of showing as done in Home.
+
+### Requirements
+
+- Node.js 22.20+, 24.5+ or 26. A 32-bit host can stay on Node 22.
+
+### Under the hood
+
+- The settings schema names the platform, as Homebridge expects.
+- ffmpeg-for-homebridge and ws are updated, clearing two security advisories.
+
+Built on mega-yfue/eufy-sdk 0.9.0-beta.59.
+
 ## 5.2.0-beta.10 (2026-12-31)
 
 ### Setup
