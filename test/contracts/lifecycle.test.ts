@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { Accessory, Characteristic, HAPStatus, HapStatusError, Service, uuid } from '@homebridge/hap-nodejs';
 import { describe, expect, it, vi } from 'vitest';
 import type { PersistedSession } from '@mega-yfue/eufy-sdk';
 
@@ -114,6 +115,49 @@ describe('platform lifecycle', () => {
     );
     expect(warn).toHaveBeenCalledOnce();
     expect(warn.mock.calls[0]![0]).toContain('[live-snapshot-mode-removed] The Live snapshot mode was removed');
+  });
+
+  it('names an ignored preference in the log without its device', () => {
+    const warn = vi.fn();
+    const Platform = createEufyPlatform(() => ({ start: vi.fn(), stop: vi.fn() }));
+
+    new Platform(
+      { error: vi.fn(), info: vi.fn(), warn },
+      { platform: 'HomebridgeEufy', entityPreferences: { 'synthetic-camera': { colour: 'red' } } },
+      { on: vi.fn() },
+    );
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('entityPreferences.colour'));
+    expect(warn.mock.calls[0]![0]).not.toContain('synthetic-camera');
+  });
+
+  /** A setting that cannot be read leaves the runtime off and the cached accessories kept, answering No Response. */
+  it('keeps cached accessories unresponsive when a setting stops the start', async () => {
+    const error = vi.fn();
+    const clientFactory = vi.fn(() => ({ start: vi.fn(), stop: vi.fn() }));
+    const listeners: Partial<Record<PlatformLifecycleEvent, () => void>> = {};
+    const Platform = createEufyPlatform(clientFactory);
+    const platform = new Platform(
+      { error, info: vi.fn(), warn: vi.fn() },
+      { platform: 'HomebridgeEufy', country: 'USA' },
+      {
+        hap: { HAPStatus, HapStatusError, Service } as never,
+        on(event, listener): void {
+          listeners[event] = listener;
+        },
+      },
+    );
+    const accessory = new Accessory('Synthetic', uuid.generate('synthetic'));
+    const on = accessory.addService(Service.Switch).getCharacteristic(Characteristic.On);
+    on.updateValue(true);
+
+    platform.configureAccessory(accessory as never);
+    listeners.didFinishLaunching?.();
+
+    await expect(on.handleGetRequest()).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    await expect(on.handleSetRequest(false)).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    expect(error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('country must be a two-letter'));
+    expect(clientFactory).not.toHaveBeenCalled();
   });
 
   /**
