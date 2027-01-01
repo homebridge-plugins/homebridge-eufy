@@ -147,6 +147,14 @@ function attachBattery(context: AdapterAttachmentContext): AttachedAdapter | und
     service.updateCharacteristic(hap.Characteristic.BatteryLevel, level);
     service.updateCharacteristic(hap.Characteristic.StatusLowBattery, lowValue(level));
   };
+  const currentLevel = (): number | undefined => {
+    try {
+      const level: unknown = battery.level;
+      return isBatteryLevel(level) ? level : undefined;
+    } catch {
+      return undefined;
+    }
+  };
   const readLevel = (): number => {
     let level: unknown;
     try {
@@ -190,6 +198,11 @@ function attachBattery(context: AdapterAttachmentContext): AttachedAdapter | und
   service.getCharacteristic(hap.Characteristic.StatusLowBattery).onGet(() => {
     if (!hasLevel) {
       return flagValue(readLow());
+    }
+    const level = currentLevel();
+    if (level !== undefined && level !== state.observedLevel) {
+      state.observedLevel = level;
+      state.lowAlert = level <= LOW_BATTERY_THRESHOLD;
     }
     if (state.lowAlert) {
       return hap.Characteristic.StatusLowBattery.BATTERY_LEVEL_LOW;
@@ -250,6 +263,7 @@ function attachBattery(context: AdapterAttachmentContext): AttachedAdapter | und
       }
       if (event.state === 'low') {
         state.lowAlert = true;
+        state.observedLevel = currentLevel() ?? state.observedLevel;
         service.updateCharacteristic(
           hap.Characteristic.StatusLowBattery,
           hap.Characteristic.StatusLowBattery.BATTERY_LEVEL_LOW,
