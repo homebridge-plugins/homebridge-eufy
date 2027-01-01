@@ -144,6 +144,22 @@ describe('Matter robot vacuum representation', () => {
     expect(update).toHaveBeenCalledWith(`uuid-${SERIAL}`, 'rvcRunMode', { currentMode: 0 });
   });
 
+  it('sends pause only while the robot is cleaning and passes a refused pause to Matter', async () => {
+    const { vacuum, source } = fleet();
+    const { host, registered } = matterHost();
+    representVacuums(source, host, vi.fn(), () => false);
+    await settled();
+    const { rvcRunMode } = registered[0]!.handlers!;
+
+    vacuum.activity = 'docked';
+    await rvcRunMode!.changeToMode!({ newMode: 0 });
+    expect(vacuum.pauseCleaning).not.toHaveBeenCalled();
+
+    vacuum.activity = 'cleaning';
+    vacuum.pauseCleaning.mockRejectedValueOnce(new Error('refused'));
+    await expect(rvcRunMode!.changeToMode!({ newMode: 0 })).rejects.toThrow('refused');
+  });
+
   /** Identify makes the robot beep, and a command the SDK refuses is stated with its failure until one is acknowledged. */
   it('locates on Identify and states a refused command until the next acknowledgement', async () => {
     const { vacuum, source } = fleet();

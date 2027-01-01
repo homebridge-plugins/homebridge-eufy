@@ -184,10 +184,12 @@ export function representVacuums(
         },
         handlers: {
           rvcRunMode: {
-            changeToMode: ({ newMode }: { newMode: number }) =>
-              newMode === 1
-                ? act(manifest.sn, 'startCleaning', 'cleaning')
-                : act(manifest.sn, 'pauseCleaning', 'paused'),
+            changeToMode: async ({ newMode }: { newMode: number }) => {
+              if (newMode === 1) return act(manifest.sn, 'startCleaning', 'cleaning');
+              if (represented.get(manifest.sn)?.device.vacuumClean?.()?.activity === 'cleaning') {
+                await act(manifest.sn, 'pauseCleaning', 'paused');
+              }
+            },
           },
           rvcOperationalState: {
             pause: () => act(manifest.sn, 'pauseCleaning', 'paused'),
