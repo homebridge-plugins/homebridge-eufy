@@ -71,6 +71,8 @@ export interface EufyConfig {
   /** Whether live video may be coded by a qualified hardware encoder. On unless set to `false`. */
   hardwareVideoEncoder: boolean;
   hdLiveVideo: boolean;
+  /** Whether live video and sound are held in a playout buffer and released at the camera's own pace. */
+  smoothLiveVideo: boolean;
   ignoreHomeBitRate: boolean;
   entityPreferences: Record<string, EntityPreference>;
   discardedV4Settings: string[];
@@ -239,6 +241,7 @@ export function parseConfig(value: unknown): EufyConfig {
     liveVideoPassthrough: value.liveVideoPassthrough === true,
     hardwareVideoEncoder: value.hardwareVideoEncoder !== false,
     hdLiveVideo: value.hdLiveVideo === true,
+    smoothLiveVideo: value.smoothLiveVideo === true,
     ignoreHomeBitRate: value.ignoreHomeBitRate === true,
     entityPreferences: parseEntityPreferences(value.entityPreferences),
     discardedV4Settings: parseDiscardedV4Settings(value.discardedV4Settings),
@@ -296,6 +299,7 @@ export function serializeConfig(config: EufyConfig): Record<string, unknown> {
     ...(config.liveVideoPassthrough ? { liveVideoPassthrough: true } : {}),
     ...(config.hardwareVideoEncoder ? {} : { hardwareVideoEncoder: false }),
     ...(config.hdLiveVideo ? { hdLiveVideo: true } : {}),
+    ...(config.smoothLiveVideo ? { smoothLiveVideo: true } : {}),
     ...(config.ignoreHomeBitRate ? { ignoreHomeBitRate: true } : {}),
     entityPreferences: Object.fromEntries(
       Object.entries(config.entityPreferences).map(([serial, preference]) => [serial, { ...preference }]),

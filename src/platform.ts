@@ -22,6 +22,7 @@ import { describeHomeKitRepresentation } from './homekit/representation.js';
 import { representVacuums } from './homekit/vacuum.js';
 import type { AdaptationDiagnostics } from './media/contracts.js';
 import { FfmpegLiveMedia, resolveFfmpegIdentity, SMALL_VIDEO_PACKET_SIZE } from './media/live-stream.js';
+import { PLAYOUT_DELAY_MS } from './media/playout.js';
 import { FfmpegRecordingMedia } from './media/recording.js';
 import { PersistedLastSuccessfulImages } from './media/last-successful-image.js';
 import { livePreviewResult, startLivePreview } from './media/live-preview.js';
@@ -96,6 +97,7 @@ export function createEufyPlatform(
             configuredConfig.smallVideoPackets ? SMALL_VIDEO_PACKET_SIZE : undefined,
             configuredConfig.liveVideoPassthrough,
             configuredConfig.ignoreHomeBitRate,
+            configuredConfig.smoothLiveVideo ? PLAYOUT_DELAY_MS : 0,
           )
         : undefined;
       const recordingMedia = configuredConfig.ffmpegPath
