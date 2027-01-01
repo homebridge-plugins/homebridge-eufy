@@ -508,12 +508,12 @@ describe('T8531 lock capability adapter', () => {
     vi.useRealTimers();
   });
 
-  it('waits for a timed-out operation to settle before giving a queued manual request its own attempt', async () => {
+  it('rejects a second tap queued behind a stuck one and never issues it', async () => {
     vi.useFakeTimers();
     const target = accessory();
-    const operations = [deferred(), deferred()];
-    const lock = vi.fn(() => operations[0]!.promise);
-    const unlock = vi.fn(() => operations[1]!.promise);
+    const operation = deferred();
+    const lock = vi.fn(() => operation.promise);
+    const unlock = vi.fn(async () => undefined);
     attach(lockDevice({ lock, unlock }), target);
     const desired = target
       .getServiceById(Service.LockMechanism, LOCK_ADAPTER_KEY)!
@@ -523,19 +523,15 @@ describe('T8531 lock capability adapter', () => {
       HAPStatus.SERVICE_COMMUNICATION_FAILURE,
     );
     await vi.advanceTimersByTimeAsync(1_000);
-    const retry = desired.handleSetRequest(Characteristic.LockTargetState.UNSECURED);
-    await vi.advanceTimersByTimeAsync(7_000);
-    await first;
-    expect(unlock).not.toHaveBeenCalled();
+    const retry = expect(desired.handleSetRequest(Characteristic.LockTargetState.UNSECURED)).rejects.toBe(
+      HAPStatus.SERVICE_COMMUNICATION_FAILURE,
+    );
+    await vi.advanceTimersByTimeAsync(8_000);
+    await Promise.all([first, retry]);
 
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(unlock).not.toHaveBeenCalled();
-    operations[0]!.resolve();
+    operation.resolve();
     await vi.advanceTimersByTimeAsync(0);
-    expect(unlock).toHaveBeenCalledOnce();
-
-    operations[1]!.resolve();
-    await retry;
+    expect(unlock).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
 
