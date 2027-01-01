@@ -88,7 +88,7 @@ type Projected = 'cleaning' | 'paused' | 'returning';
  * A command acknowledged by the SDK presents the state it asked for, which the next observation replaces: Homebridge
  * refuses a pause, resume or go-home that contradicts the presented state. A `paused` robot shows run mode Idle, so
  * Home's Stop holds. The accessory lives on its own Matter server, so withdrawn evidence does not unregister it, which
- * would lose its pairing; only a serial gone from the registry or hidden by the user does.
+ * would lose its pairing; only a serial gone from a non-empty registry or hidden by the user does.
  */
 export function representVacuums(
   source: VacuumSource,
@@ -147,6 +147,7 @@ export function representVacuums(
   };
 
   const reconcile = (view: { registry: ReadonlyMap<string, Device>; snapshot: CompleteDeviceSnapshot }): void => {
+    if (view.registry.size === 0 && represented.size > 0) return;
     const admitted = view.snapshot.devices.filter(
       (manifest) => !hidden(manifest.sn) && admitsVacuum(indexDeviceEvidence(manifest).members),
     );

@@ -947,6 +947,9 @@ describe('persisted runtime owner', () => {
     runtime.onInventory(inventory);
 
     await expect(runtime.start()).resolves.toEqual({ state: 'degraded' });
+    listeners.get('deviceRemoved')!();
+    await vi.waitFor(() => expect(inventory).toHaveBeenCalled());
+    expect(inventory.mock.calls).toEqual([[{ state: 'degraded' }]]);
     client.deviceListComplete = true;
     listeners.get('deviceRemoved')!();
     await vi.waitFor(() =>
@@ -1010,6 +1013,49 @@ describe('persisted runtime owner', () => {
       expect(vi.getTimerCount()).toBe(1);
       await stopped.stop();
       expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /**
+   * Once an inventory was complete, a refresh that fails is tried again on the same backoff, and the retried list is
+   * published even when the SDK reports it incomplete.
+   */
+  it('retries a failed refresh after a complete inventory and publishes a later incomplete one', async () => {
+    const { persistence } = await activeRuntime();
+    const active = await persistence.active();
+    const listeners = new Map<string, () => void>();
+    const getDevices = vi.fn(async () => [{ sn: 'synthetic-old' }]);
+    const client = {
+      loggedIn: true,
+      login: vi.fn(async () => ({ status: 'ok' as const, raw: { restored: true } })),
+      waitForRealtime: vi.fn(async () => realtimeReady()),
+      on: vi.fn((event: string, listener: () => void) => listeners.set(event, listener)),
+      off: vi.fn(),
+      getDevices,
+      getDevice: vi.fn(async () => sdkDevice('synthetic-old')),
+      disconnect: vi.fn(async () => undefined),
+      deviceListComplete: true,
+    };
+    const runtime = new PersistedSdkClient(
+      parseConfig({ platform: 'HomebridgeEufy', username: 'runtime@example.invalid', password: 'persisted-password' }),
+      active!,
+      client as unknown as EufyMega,
+    );
+    const inventory = vi.fn();
+    runtime.onInventory(inventory);
+    vi.useFakeTimers();
+    try {
+      await expect(runtime.start()).resolves.toMatchObject({ state: 'ready' });
+      getDevices.mockRejectedValueOnce(new Error('synthetic cloud outage'));
+      client.deviceListComplete = false;
+      listeners.get('deviceAdded')!();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(inventory).toHaveBeenLastCalledWith({ state: 'degraded' });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(inventory).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'ready' }));
+      await runtime.stop();
     } finally {
       vi.useRealTimers();
     }

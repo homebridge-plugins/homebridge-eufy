@@ -56,6 +56,7 @@ function fleet(details = manifest.details) {
   };
   return {
     vacuum,
+    registry,
     source,
     emit: (event: AnyDeviceEvent) => emit(event),
     publish: (devices: DeviceManifest[], present = true) => {
@@ -167,13 +168,16 @@ describe('Matter robot vacuum representation', () => {
   });
 
   it("keeps a vacuum's pairing when its evidence is withdrawn from a complete snapshot", async () => {
-    const { source, publish } = fleet();
+    const { registry, source, publish } = fleet();
     const { host, unregister } = matterHost();
     representVacuums(source, host, vi.fn(), () => false);
     await settled();
 
     publish([{ ...manifest, details: [] }]);
     expect(unregister).not.toHaveBeenCalled();
+    publish([], false);
+    expect(unregister).not.toHaveBeenCalled();
+    registry.set('synthetic-other', {} as Device);
     publish([], false);
     expect(unregister).toHaveBeenCalledOnce();
   });

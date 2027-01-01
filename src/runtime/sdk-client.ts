@@ -71,8 +71,10 @@ export class PersistedSdkClient implements SdkClient {
   private connected = false;
   private inventoryReady = false;
   private retryTimer?: NodeJS.Timeout;
-  /** The next wait before discovery is tried again, set while this client has listed no complete inventory. */
+  /** The next wait before discovery is tried again, set while the latest discovery has not been published. */
   private retryMs?: number;
+  /** Whether this client has published a complete inventory since it started. */
+  private published = false;
   private readonly diagnostics?: Logger;
   private isSessionExpired: (error: unknown) => boolean = () => false;
   /**
@@ -197,6 +199,7 @@ export class PersistedSdkClient implements SdkClient {
         this.retryDiscovery(DISCOVERY_RETRY_MS);
         return { state: 'degraded' };
       }
+      this.published = true;
       if (realtimeReady && this.connected) {
         return { state: 'ready', registry: this.registry, snapshot: discovery.snapshot };
       }
@@ -219,6 +222,7 @@ export class PersistedSdkClient implements SdkClient {
     this.inventoryReady = false;
     clearTimeout(this.retryTimer);
     this.retryMs = undefined;
+    this.published = false;
     const client = this.client;
     this.client = undefined;
     this.inventoryListener = undefined;
@@ -306,6 +310,12 @@ export class PersistedSdkClient implements SdkClient {
         }
         this.registry = discovery.registry;
         this.houseIds = discovery.houseIds;
+        if (!this.published && this.client.deviceListComplete === false) {
+          this.retryDiscovery(this.retryMs ?? DISCOVERY_RETRY_MS);
+          this.inventoryListener?.({ state: 'degraded' });
+          return;
+        }
+        this.published = true;
         clearTimeout(this.retryTimer);
         this.retryMs = undefined;
         this.inventoryListener?.(
@@ -317,8 +327,8 @@ export class PersistedSdkClient implements SdkClient {
         if (epoch !== this.epoch || !this.connected) {
           return;
         }
-        if (this.retryMs !== undefined && !this.isSessionExpired(error)) {
-          this.retryDiscovery(this.retryMs);
+        if (!this.isSessionExpired(error)) {
+          this.retryDiscovery(this.retryMs ?? DISCOVERY_RETRY_MS);
         }
         this.inventoryListener?.(
           this.isSessionExpired(error) ? { state: 'authentication-required' } : { state: 'degraded' },
