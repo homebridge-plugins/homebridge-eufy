@@ -275,12 +275,14 @@ export class RuntimeOwner {
     }
     this.standingDown = true;
     this.rearmGeneration = this.activeGeneration;
-    void this.stopOwnership().finally(() => {
-      this.standingDown = false;
-      if (!this.shuttingDown) {
-        this.scheduleRearm(Date.now() + this.rearmWindowMs);
-      }
-    });
+    void this.stopOwnership()
+      .catch(() => reportRuntimeNotice(this.log, 'ownership-release-failed'))
+      .finally(() => {
+        this.standingDown = false;
+        if (!this.shuttingDown) {
+          this.scheduleRearm(Date.now() + this.rearmWindowMs);
+        }
+      });
     return true;
   }
 
@@ -328,7 +330,10 @@ export class RuntimeOwner {
       reportRuntimeNotice(this.log, 'stand-down-not-rearmed');
       return;
     }
-    this.rearmTimer = setTimeout(() => void this.attemptRearm(deadline), this.rearmIntervalMs);
+    this.rearmTimer = setTimeout(
+      () => void this.attemptRearm(deadline).catch(() => reportRuntimeNotice(this.log, 'ownership-acquisition-failed')),
+      this.rearmIntervalMs,
+    );
     this.rearmTimer.unref();
   }
 

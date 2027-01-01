@@ -1844,10 +1844,9 @@ function spawnReturnAudioProcess(executable: string, args: readonly string[]): R
 function reserveMediaPort(addressVersion: 'ipv4' | 'ipv6'): Promise<ReservedMediaPort> {
   return new Promise((resolve, reject) => {
     const socket = createSocket(addressVersion === 'ipv6' ? 'udp6' : 'udp4');
-    socket.once('error', reject);
+    socket.on('error', reject);
     socket.bind(0, () => {
       const address = socket.address();
-      socket.removeListener('error', reject);
       let closing: Promise<void> | undefined;
       resolve({
         port: address.port,

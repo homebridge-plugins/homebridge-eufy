@@ -549,6 +549,19 @@ describe('recording media adaptation', () => {
     expect(children[0].kill).toHaveBeenCalledWith('SIGTERM');
   });
 
+  it('does not throw when the adaptation output errors', async () => {
+    const source = new SyntheticFragmentRecording();
+    const children: ReturnType<typeof adaptationProcess>[] = [];
+    const media = new FfmpegRecordingMedia('/synthetic/ffmpeg', undefined, () => {
+      const child = adaptationProcess();
+      children.push(child);
+      return child;
+    });
+    media.record({ recordFragments: () => source }, NEGOTIATED);
+    await settle();
+    expect(() => children[0].stdout.emit('error', new Error('synthetic output failure'))).not.toThrow();
+  });
+
   it('extends a source media budget only while the recording is being consumed', async () => {
     const session = recordingSession();
     await settle();

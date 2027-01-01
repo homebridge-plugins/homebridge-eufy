@@ -214,7 +214,10 @@ export function createEufyPlatform(
         }
         this.reconciler?.stop();
         this.vacuums?.();
-        void this.runtime.stop().finally(() => diagnosticLog.flush?.());
+        void this.runtime
+          .stop()
+          .catch(() => reportRuntimeNotice(diagnosticLog, 'shutdown-failed'))
+          .finally(() => diagnosticLog.flush?.());
       };
       for (const signal of signals) {
         signalTarget?.on(signal, stop);
@@ -229,7 +232,9 @@ export function createEufyPlatform(
                 configured: ffmpegPathSource(ffmpegPath) === 'configured',
               })
             : undefined;
-        void qualification?.then((encoders) => reportLiveVideoEncoders(diagnosticLog, encoders));
+        void qualification
+          ?.then((encoders) => reportLiveVideoEncoders(diagnosticLog, encoders))
+          .catch(() => diagnosticLog.warn('live video encoder qualification did not complete'));
         if (storageRoot) {
           const homebridge = {
             ...(typeof api.serverVersion === 'string' ? { homebridge: api.serverVersion } : {}),
@@ -237,16 +242,16 @@ export function createEufyPlatform(
           };
           recordHostEnvironment(storageRoot, homebridge);
           if (ffmpegPath) {
-            void resolveFfmpegIdentity(ffmpegPath, ffmpegPathSource(ffmpegPath)).then(
-              async ({ withoutFdkAac, ...ffmpeg }) => {
+            void resolveFfmpegIdentity(ffmpegPath, ffmpegPathSource(ffmpegPath))
+              .then(async ({ withoutFdkAac, ...ffmpeg }) => {
                 if (withoutFdkAac) reportRuntimeNotice(diagnosticLog, 'ffmpeg-without-fdk-aac');
                 recordHostEnvironment(storageRoot, { ...homebridge, ffmpeg });
                 const encoders = await qualification;
                 if (encoders) {
                   recordHostEnvironment(storageRoot, { ...homebridge, ffmpeg: { ...ffmpeg, encoders } });
                 }
-              },
-            );
+              })
+              .catch(() => diagnosticLog.warn('ffmpeg identity was not recorded'));
           }
         }
         const accessoryStore = createAccessoryStore(api);
@@ -283,7 +288,7 @@ export function createEufyPlatform(
           (serial) => configuredConfig.entityPreferences[serial]?.represented === false,
           (trace) => reportHomeKitEvent(diagnosticLog, trace, (serial) => diagnostics.aliasFor(serial)),
         );
-        void this.runtime.start();
+        void this.runtime.start().catch(() => reportRuntimeNotice(diagnosticLog, 'ownership-acquisition-failed'));
       });
       api.on('shutdown', stop);
     }
