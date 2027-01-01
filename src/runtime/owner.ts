@@ -2,7 +2,6 @@ import { join } from 'node:path';
 
 import type {
   AnyDeviceEvent,
-  ArmingMode,
   AvailabilityObservation,
   Device,
   DeviceManifest,
@@ -235,7 +234,7 @@ export class RuntimeOwner {
     return this.client?.batteryPowered?.(serial) === true;
   }
 
-  setHouseMode(serial: string, mode: ArmingMode): Promise<void> {
+  setHouseMode(serial: string, mode: string): Promise<void> {
     return this.client?.setHouseMode
       ? this.client.setHouseMode(serial, mode)
       : Promise.reject(new Error('the runtime has no SDK client'));
@@ -515,9 +514,10 @@ export class RuntimeOwner {
     }
     if (result.state === 'degraded') {
       let latestSnapshot = previousSnapshot;
-      const completeTopology = result.complete === true;
+      // A drop after this generation's registry was accepted keeps that registry: transport, not discovery.
+      const completeTopology = result.complete === true || this.registryView?.generation === active.generation;
       if (!completeTopology) reportRuntimeNotice(this.log, 'discovery-incomplete');
-      if (completeTopology) {
+      if (result.complete) {
         this.acceptCompleteRegistry(active, result.registry, result.snapshot);
         latestSnapshot = result.snapshot;
       }

@@ -866,7 +866,6 @@ describe('diagnostic conditions', () => {
       'stored-pending': true,
       'stored-download-failed': true,
       'stored-invalid-image': true,
-      'live-unavailable': true,
       'live-failed': true,
       'live-station-unreachable': true,
       'live-no-keyframe': true,

@@ -266,6 +266,13 @@ export const CAMERA_STREAMING_ADAPTER = {
   attach: attachCameraStreaming,
 } as const satisfies HomeKitAdapter;
 
+/** Whether HomeKit is offered this camera's return audio: evidenced, bound by the SDK, and audio not turned off. */
+export function offersTalkback(context: AdapterAttachmentContext, camera: CameraActions): boolean {
+  return (
+    context.evidence.has(CAMERA_TALKBACK.id) && typeof camera.talkback === 'function' && context.audioEnabled !== false
+  );
+}
+
 function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapter | undefined {
   const device = context.device as CameraStreamingSdkDevice;
   let camera: CameraActions | undefined;
@@ -301,7 +308,7 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
         ? 'recovered'
         : 'missing';
   const requiresStored = snapshotMode === 'Cloud' || (snapshotMode === 'Refresh' && !liveAvailable);
-  const requiresLive = snapshotMode === 'Live' || (snapshotMode === 'Refresh' && !storedAvailable);
+  const requiresLive = snapshotMode === 'Refresh' && !storedAvailable;
   context.diagnose(snapshotUnavailable(requiresStored && storedReason !== 'recovered', 'snapshotStored', storedReason));
   context.diagnose(snapshotUnavailable(requiresLive && liveReason !== 'recovered', 'snapshotLive', liveReason));
   const recordingEvidence = context.evidence.has(CAMERA_RECORD_FRAGMENTS.id);
@@ -311,8 +318,7 @@ function attachCameraStreaming(context: AdapterAttachmentContext): AttachedAdapt
   const recordingConfigured =
     recordingAvailable && context.recordingMedia !== undefined && (recordingMotion || recordingPress);
   const talkbackEvidence = context.evidence.has(CAMERA_TALKBACK.id);
-  const talkbackConfigured =
-    talkbackEvidence && typeof camera.talkback === 'function' && context.audioEnabled !== false;
+  const talkbackConfigured = offersTalkback(context, camera);
   context.diagnose({
     code: CAMERA_TALKBACK_UNAVAILABLE_CONDITION,
     capability: 'camera',

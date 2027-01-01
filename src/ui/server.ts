@@ -251,19 +251,22 @@ export function parseDiagnosticsUiEvent(value: unknown): DiagnosticsUiEvent {
 }
 
 /** Creates the production SDK client without enabling realtime ownership. */
-const createTemporaryAuthenticationClient: TemporaryAuthenticationClientFactory = (options) =>
-  observationOnlyAuthenticationClient(
-    new EufyMega({
-      email: options.account,
-      password: options.password,
-      countryCode: options.country,
-      phoneModel: options.trustedDeviceName,
-      store: options.sessionStore,
-      pushStore: options.pushStore,
-      autoRealtime: false,
-      storedSnapshotCache: false,
-    }),
-  );
+const createTemporaryAuthenticationClient =
+  (openudid: string): TemporaryAuthenticationClientFactory =>
+  (options) =>
+    observationOnlyAuthenticationClient(
+      new EufyMega({
+        email: options.account,
+        password: options.password,
+        countryCode: options.country,
+        phoneModel: options.trustedDeviceName,
+        openudid,
+        store: options.sessionStore,
+        pushStore: options.pushStore,
+        autoRealtime: false,
+        storedSnapshotCache: false,
+      }),
+    );
 
 /** Homebridge custom-UI child process that exclusively owns interactive authentication. */
 export class EufyAuthenticationUiServer extends HomebridgePluginUiServer {
@@ -379,13 +382,14 @@ export class EufyAuthenticationUiServer extends HomebridgePluginUiServer {
     const generation = this.flowGeneration;
     try {
       await this.authentication?.close();
+      const openudid = await this.persistence.installOpenudid();
       if (generation !== this.flowGeneration) {
         return { status: 'closed' };
       }
       this.authentication = new TemporaryAuthentication(
         this.ownership,
         this.persistence,
-        createTemporaryAuthenticationClient,
+        createTemporaryAuthenticationClient(openudid),
         {
           flowTimeoutMs: AUTHENTICATION_FLOW_TIMEOUT_MS,
           cleanupTimeoutMs: AUTHENTICATION_CLEANUP_TIMEOUT_MS,

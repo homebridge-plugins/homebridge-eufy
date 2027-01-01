@@ -33,29 +33,6 @@
     <button type="button" data-legacy-acknowledge data-i18n="acknowledge"></button>
   </aside>
 
-  <aside class="callout first-setup" data-first-setup hidden aria-labelledby="first-setup-title">
-    <p class="eyebrow" data-i18n="firstSetupEyebrow"></p>
-    <h2 id="first-setup-title" data-i18n="firstSetupTitle"></h2>
-    <p data-i18n="firstSetupIntro"></p>
-    <p class="first-setup-reason">
-      <strong data-i18n="firstSetupReasonLabel"></strong>
-      <span data-i18n="firstSetupReasonBody"></span>
-    </p>
-    <a
-      href="https://support.eufylife.com/s/article/Share-Your-eufySecurity-Devices-With-Your-Family"
-      target="_blank"
-      rel="noopener noreferrer"
-      data-i18n="shareLink"
-    ></a>
-    <div class="first-setup-confirmation">
-      <label>
-        <input type="checkbox" data-first-setup-ack />
-        <span data-i18n="firstSetupAcknowledgement"></span>
-      </label>
-      <button type="button" data-first-setup-continue disabled data-i18n="firstSetupContinue"></button>
-    </div>
-  </aside>
-
   <section data-dashboard hidden aria-labelledby="dashboard-title">
     <div class="dashboard-status" data-dashboard-state>
       <img class="status-icon" src="assets/icons/inventory.svg" alt="" />
@@ -89,7 +66,7 @@
       <button type="button" data-update-restart data-i18n="updatePendingAction"></button>
     </aside>
     <aside class="callout update-pending" data-owner-account hidden aria-labelledby="owner-account-title">
-      <img class="notice-icon" src="assets/icons/warning.svg" alt="" />
+      <img class="notice-icon" src="assets/icons/info.svg" alt="" />
       <div>
         <h2 id="owner-account-title" data-i18n="ownerAccountTitle"></h2>
         <p data-i18n="ownerAccountSummary"></p>
@@ -204,6 +181,11 @@
           <span class="setting-label" data-i18n="advancedHdLiveVideoLabel"></span>
           <input type="checkbox" data-advanced-hd-live-video />
           <small class="help" data-i18n="advancedHdLiveVideoHelp"></small>
+        </label>
+        <label class="toggle">
+          <span class="setting-label" data-i18n="advancedSmoothLiveVideoLabel"></span>
+          <input type="checkbox" data-advanced-smooth-live-video />
+          <small class="help" data-i18n="advancedSmoothLiveVideoHelp"></small>
         </label>
         <label class="toggle">
           <span class="setting-label" data-i18n="advancedIgnoreHomeBitRateLabel"></span>

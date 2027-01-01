@@ -9,7 +9,7 @@ export const DEFAULT_POLLING_INTERVAL_MINUTES = 10;
 export const DEFAULT_MAX_CONCURRENT_MEDIA_SESSIONS = 0;
 export const DEFAULT_WARM_UP_EVENTS: readonly string[] = ['doorbellPress'];
 
-export type SnapshotMode = 'Cloud' | 'Live' | 'Refresh';
+export type SnapshotMode = 'Cloud' | 'Refresh';
 
 /**
  * The four states HomeKit's security system names, which is the whole domain a guard-mode map is keyed by.
@@ -36,6 +36,7 @@ interface EntityPreference extends Partial<Pick<LiveVideoSettings, CameraLiveVid
   represented?: boolean;
   audio?: boolean;
   securitySystem?: boolean;
+  cameraSwitch?: boolean;
   snapshotMode?: SnapshotMode;
   armingModes?: ArmingModeMap;
 }
@@ -70,6 +71,8 @@ export interface EufyConfig {
   /** Whether live video may be coded by a qualified hardware encoder. On unless set to `false`. */
   hardwareVideoEncoder: boolean;
   hdLiveVideo: boolean;
+  /** Whether live video and sound are held in a playout buffer and released at the camera's own pace. */
+  smoothLiveVideo: boolean;
   ignoreHomeBitRate: boolean;
   entityPreferences: Record<string, EntityPreference>;
   discardedV4Settings: string[];
@@ -89,9 +92,15 @@ export interface LivePreviewAdaptation extends LiveVideoSettings {
 
 const CAMERA_LIVE_VIDEO_SETTINGS = ['liveVideoPassthrough', 'ignoreHomeBitRate'] as const;
 type CameraLiveVideoSetting = (typeof CAMERA_LIVE_VIDEO_SETTINGS)[number];
-const BOOLEAN_PREFERENCES = ['represented', 'audio', 'securitySystem', ...CAMERA_LIVE_VIDEO_SETTINGS] as const;
+const BOOLEAN_PREFERENCES = [
+  'represented',
+  'audio',
+  'securitySystem',
+  'cameraSwitch',
+  ...CAMERA_LIVE_VIDEO_SETTINGS,
+] as const;
 const ENTITY_PREFERENCE_KEYS = new Set<keyof EntityPreference>([...BOOLEAN_PREFERENCES, 'snapshotMode', 'armingModes']);
-const SNAPSHOT_MODES = new Set<SnapshotMode>(['Cloud', 'Live', 'Refresh']);
+const SNAPSHOT_MODES = new Set<SnapshotMode>(['Cloud', 'Refresh']);
 const ARMING_SLOTS = new Set<ArmingSlot>(['home', 'away', 'night', 'off']);
 const GUARD_MODES = ['away', 'home', 'schedule', 'custom1', 'custom2', 'custom3', 'off', 'geo', 'disarmed'];
 
@@ -134,8 +143,14 @@ function parseEntityPreferences(value: unknown): Record<string, EntityPreference
           throw new TypeError(`entityPreferences.${serial}.${key} must be a boolean`);
         }
       }
-      if (candidate.snapshotMode !== undefined && !SNAPSHOT_MODES.has(candidate.snapshotMode as SnapshotMode)) {
-        throw new TypeError(`entityPreferences.${serial}.snapshotMode must be Cloud, Live, or Refresh`);
+      // Live was removed: a stored one reads as Refresh, and the platform says so once.
+      const retiredLive = candidate.snapshotMode === 'Live';
+      if (
+        candidate.snapshotMode !== undefined &&
+        !retiredLive &&
+        !SNAPSHOT_MODES.has(candidate.snapshotMode as SnapshotMode)
+      ) {
+        throw new TypeError(`entityPreferences.${serial}.snapshotMode must be Cloud or Refresh`);
       }
       if (candidate.armingModes !== undefined) {
         if (!isRecord(candidate.armingModes)) {
@@ -158,6 +173,7 @@ function parseEntityPreferences(value: unknown): Record<string, EntityPreference
         {
           ...candidate,
           ...(candidate.armingModes === undefined ? {} : { armingModes: { ...candidate.armingModes } }),
+          ...(retiredLive ? { snapshotMode: 'Refresh' } : {}),
         } as EntityPreference,
       ];
     }),
@@ -225,6 +241,7 @@ export function parseConfig(value: unknown): EufyConfig {
     liveVideoPassthrough: value.liveVideoPassthrough === true,
     hardwareVideoEncoder: value.hardwareVideoEncoder !== false,
     hdLiveVideo: value.hdLiveVideo === true,
+    smoothLiveVideo: value.smoothLiveVideo === true,
     ignoreHomeBitRate: value.ignoreHomeBitRate === true,
     entityPreferences: parseEntityPreferences(value.entityPreferences),
     discardedV4Settings: parseDiscardedV4Settings(value.discardedV4Settings),
@@ -282,6 +299,7 @@ export function serializeConfig(config: EufyConfig): Record<string, unknown> {
     ...(config.liveVideoPassthrough ? { liveVideoPassthrough: true } : {}),
     ...(config.hardwareVideoEncoder ? {} : { hardwareVideoEncoder: false }),
     ...(config.hdLiveVideo ? { hdLiveVideo: true } : {}),
+    ...(config.smoothLiveVideo ? { smoothLiveVideo: true } : {}),
     ...(config.ignoreHomeBitRate ? { ignoreHomeBitRate: true } : {}),
     entityPreferences: Object.fromEntries(
       Object.entries(config.entityPreferences).map(([serial, preference]) => [serial, { ...preference }]),

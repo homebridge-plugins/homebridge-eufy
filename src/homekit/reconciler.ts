@@ -1,4 +1,4 @@
-import type { AnyDeviceEvent, ArmingMode, AvailabilityObservation, Device, DeviceManifest } from '@mega-yfue/eufy-sdk';
+import type { AnyDeviceEvent, AvailabilityObservation, Device, DeviceManifest } from '@mega-yfue/eufy-sdk';
 import type { PlatformAccessory } from 'homebridge';
 
 import type { CompleteDeviceSnapshot } from '../device/snapshot.js';
@@ -40,7 +40,7 @@ export interface HomeKitRegistrySource {
   subscribeEvents(listener: (event: AnyDeviceEvent) => void): () => void;
   currentAvailability?(serial: string): AvailabilityObservation | undefined;
   batteryPowered?(serial: string): boolean;
-  setHouseMode?(serial: string, mode: ArmingMode): Promise<void>;
+  setHouseMode?(serial: string, mode: string): Promise<void>;
 }
 
 /** Homebridge operations used to create and persist accessory containers. */
@@ -88,6 +88,7 @@ type HomeKitEntityPreferences = Readonly<
       represented?: boolean;
       audio?: boolean;
       securitySystem?: boolean;
+      cameraSwitch?: boolean;
       snapshotMode?: SnapshotMode;
       armingModes?: Readonly<Partial<Record<'home' | 'away' | 'night' | 'off', string>>>;
     }
@@ -254,6 +255,7 @@ export class HomeKitReconciler {
           ...(this.guidedDevice ? { guidedDevice: () => this.guidedDevice!(serial) } : {}),
           audioEnabled: this.entityPreferences[serial]?.audio !== false,
           securitySystemEnabled: this.entityPreferences[serial]?.securitySystem !== false,
+          cameraSwitchEnabled: this.entityPreferences[serial]?.cameraSwitch !== false,
           snapshotMode: this.entityPreferences[serial]?.snapshotMode ?? 'Refresh',
           ...(this.entityPreferences[serial]?.armingModes === undefined
             ? {}

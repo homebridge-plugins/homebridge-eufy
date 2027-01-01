@@ -169,6 +169,44 @@ describe('live refresh against a busy station', () => {
     await vi.waitFor(() => expect(source.snapshotLive).toHaveBeenCalledOnce());
   });
 
+  /**
+   * Each camera on a station refreshes at its own pace, stretched by how many cameras the station carries, so a
+   * crowded base is not kept busy by stills and no camera waits on another's turn.
+   */
+  it('stretches each camera refresh by the cameras on its station', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const SIBLING = 'SYNTHETIC0000000D';
+      const images = retainedImages([
+        [SERIAL, jpeg('retained')],
+        [SIBLING, jpeg('retained sibling')],
+      ]);
+      const acquisition = new SnapshotAcquisition(images, NO_CEILING, undefined, () => 0, stations());
+      const first = camera('refreshed');
+      const second = camera('refreshed sibling');
+      const firstScope = { identity: {}, serial: SERIAL, stationSn: BASE };
+      const siblingScope = { identity: {}, serial: SIBLING, stationSn: BASE };
+      const askBoth = async (): Promise<void> => {
+        await acquisition.acquire(firstScope, first, 'Refresh');
+        await vi.waitFor(() => expect(first.snapshotLive).toHaveBeenCalled());
+        await acquisition.acquire(siblingScope, second, 'Refresh');
+      };
+
+      await askBoth();
+      await vi.waitFor(() => expect(second.snapshotLive).toHaveBeenCalledOnce());
+
+      vi.setSystemTime(Date.now() + 200_000);
+      await acquisition.acquire(siblingScope, second, 'Refresh');
+      expect(second.snapshotLive).toHaveBeenCalledOnce();
+
+      vi.setSystemTime(Date.now() + 40_000);
+      await acquisition.acquire(siblingScope, second, 'Refresh');
+      await vi.waitFor(() => expect(second.snapshotLive).toHaveBeenCalledTimes(2));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   /** A camera whose station the SDK did not state cannot be placed, so nothing defers it. */
   it('opens a burst for a camera with no station stated', async () => {
     const images = retainedImages([[SERIAL, jpeg('retained')]]);
@@ -306,7 +344,7 @@ describe('retained live still', () => {
       })),
     };
 
-    await acquisition.acquire({ identity: {}, serial: 'SYNTHETIC0000000E' }, source, 'Live');
+    await acquisition.acquire({ identity: {}, serial: 'SYNTHETIC0000000E' }, source, 'Refresh');
 
     await vi.waitFor(() =>
       expect(images.write).toHaveBeenCalledWith('SYNTHETIC0000000E', expect.any(Buffer), 'stored-only'),

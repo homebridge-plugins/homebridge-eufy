@@ -8,14 +8,14 @@
       .replaceAll("'", '&#039;');
   }
 
-  /** The nine modes a station reports; a house is set only to the three marked settable. */
+  /** The nine modes a station reports; HomeKit sets the house modes and a station's custom ones, marked settable. */
   const EUFY_MODES = [
     { value: 'away', label: 'Away', settable: true },
     { value: 'home', label: 'Home', settable: true },
     { value: 'schedule', label: 'Schedule' },
-    { value: 'custom1', label: 'Custom 1' },
-    { value: 'custom2', label: 'Custom 2' },
-    { value: 'custom3', label: 'Custom 3' },
+    { value: 'custom1', label: 'Custom 1', settable: true },
+    { value: 'custom2', label: 'Custom 2', settable: true },
+    { value: 'custom3', label: 'Custom 3', settable: true },
     { value: 'off', label: 'Off' },
     { value: 'geo', label: 'Geofencing' },
     { value: 'disarmed', label: 'Disarmed', settable: true },
@@ -63,6 +63,7 @@
       represented: messages.preferenceRepresented,
       audio: messages.preferenceAudio,
       securitySystem: messages.preferenceSecuritySystem,
+      cameraSwitch: messages.preferenceCameraSwitch,
       snapshotMode: messages.preferenceSnapshotMode,
     };
     if (key === 'armingModes') {
@@ -73,10 +74,9 @@
     if (key === 'snapshotMode') {
       const descriptions = {
         Cloud: messages.snapshotModeCloudDescription,
-        Live: messages.snapshotModeLiveDescription,
         Refresh: messages.snapshotModeRefreshDescription,
       };
-      return `<div class="snapshot-setting" data-setting${dependent}><span class="setting-label">${escapeHtml(labels[key])}</span><div class="snapshot-segments" role="radiogroup" aria-label="${escapeHtml(labels[key])}">${['Cloud', 'Live', 'Refresh'].map((mode) => `<label class="snapshot-segment"><input type="radio" name="snapshot-${escapeHtml(device.serial)}" value="${mode}" data-preference="${key}" data-serial="${escapeHtml(device.serial)}" data-original="${escapeHtml(preference.snapshotMode)}" data-description="${escapeHtml(descriptions[mode])}"${preference.snapshotMode === mode ? ' checked' : ''}><span>${mode}</span></label>`).join('')}</div><p class="help" data-snapshot-description>${escapeHtml(descriptions[preference.snapshotMode])}</p><p class="help">${escapeHtml(messages.snapshotModeHelp)}</p></div>`;
+      return `<div class="snapshot-setting" data-setting${dependent}><span class="setting-label">${escapeHtml(labels[key])}</span><div class="snapshot-segments" role="radiogroup" aria-label="${escapeHtml(labels[key])}">${['Cloud', 'Refresh'].map((mode) => `<label class="snapshot-segment"><input type="radio" name="snapshot-${escapeHtml(device.serial)}" value="${mode}" data-preference="${key}" data-serial="${escapeHtml(device.serial)}" data-original="${escapeHtml(preference.snapshotMode)}" data-description="${escapeHtml(descriptions[mode])}"${preference.snapshotMode === mode ? ' checked' : ''}><span>${mode}</span></label>`).join('')}</div><p class="help" data-snapshot-description>${escapeHtml(descriptions[preference.snapshotMode])}</p><p class="help">${escapeHtml(messages.snapshotModeHelp)}</p></div>`;
     }
     return `<label class="toggle" data-setting${dependent}><input type="checkbox" data-preference="${key}" data-serial="${escapeHtml(device.serial)}" data-original="${String(preference[key])}"${preference[key] ? ' checked' : ''}><span class="setting-label">${escapeHtml(labels[key])}</span></label>`;
   }
@@ -346,7 +346,7 @@
       const key = control?.dataset?.preference;
       const existing = getConfig();
       if (!existing || !serial || !key) return;
-      const defaults = { represented: true, audio: true, securitySystem: true, snapshotMode: 'Refresh' };
+      const defaults = { represented: true, audio: true, securitySystem: true, cameraSwitch: true, snapshotMode: 'Refresh' };
       if (key === 'armingModes') {
         await saveArmingMode(control, serial, existing, saveConfig, getMessages, elements);
         return;
@@ -437,7 +437,8 @@
       represented: preferences[device.serial]?.represented ?? true,
       audio: preferences[device.serial]?.audio ?? true,
       securitySystem: preferences[device.serial]?.securitySystem ?? true,
-      snapshotMode: preferences[device.serial]?.snapshotMode ?? 'Refresh',
+      cameraSwitch: preferences[device.serial]?.cameraSwitch ?? true,
+      snapshotMode: preferences[device.serial]?.snapshotMode === 'Cloud' ? 'Cloud' : 'Refresh',
       armingModes: { ...DEFAULT_ARMING_MODES, ...preferences[device.serial]?.armingModes },
     };
     const controls = device.preferences

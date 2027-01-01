@@ -4,13 +4,20 @@ import type { Readable, Writable } from 'node:stream';
 import type { LiveStreamConsumer, LiveVideoFrame } from '@mega-yfue/eufy-sdk';
 
 import type { LivePreviewAdaptation } from '../configuration.js';
-import type { AdaptationDiagnostics, AdaptationRole, LiveMediaSource, NegotiatedLiveVideo } from './contracts.js';
+import type {
+  AdaptationDiagnostics,
+  AdaptationRole,
+  LiveMediaSource,
+  LiveSessionFailure,
+  NegotiatedLiveVideo,
+} from './contracts.js';
 import {
   adaptationReporter,
   AdaptationStderr,
   commonArguments,
   type FfmpegLiveMedia,
   keepX264OnNeon,
+  liveSourceFailure,
   stopProcess,
 } from './live-stream.js';
 
@@ -43,6 +50,8 @@ interface LivePreviewResult extends LivePreviewAdaptation {
   encoder?: string;
   source?: LiveVideoFrame['codec'];
   kbps?: number;
+  /** Why the camera refused the live start, where it did. */
+  failure?: LiveSessionFailure;
 }
 
 /** What an iPhone asks a camera for, on Wi-Fi and on cellular: High 4.0 at 30 fps over a 1378-byte MTU. */
@@ -113,6 +122,7 @@ export function startLivePreview(
   let wanted = true;
   let last: LivePreviewResult | undefined;
   let ended = false;
+  let failure: LiveSessionFailure | undefined;
   const finish = (stopped: boolean): void => {
     const run = homekit;
     homekit = undefined;
@@ -126,6 +136,7 @@ export function startLivePreview(
       ...(run ? { encoder: run.coding.encoder } : {}),
       ...(codec ? { source: codec } : {}),
       ...(run?.coding.kbps === undefined ? {} : { kbps: run.coding.kbps }),
+      ...(failure ? { failure } : {}),
     };
     onRun(last);
   };
@@ -255,7 +266,10 @@ export function startLivePreview(
         if (homekit) feed(homekit.processes[0]!.stdin!, frame.data);
       });
     },
-    () => end(),
+    (error: unknown) => {
+      failure = liveSourceFailure(error);
+      end();
+    },
   );
   return {
     stop: () => end(true),

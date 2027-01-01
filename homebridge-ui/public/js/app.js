@@ -1,9 +1,6 @@
 const shell = document.querySelector('[data-ui-shell]');
 const masthead = document.querySelector('[data-masthead]');
-const firstSetup = document.querySelector('[data-first-setup]');
 const setupContent = document.querySelector('[data-setup-content]');
-const acknowledgement = document.querySelector('[data-first-setup-ack]');
-const continueButton = document.querySelector('[data-first-setup-continue]');
 const authForm = document.querySelector('[data-auth-form]');
 const challengeForm = document.querySelector('[data-challenge-form]');
 const accountInput = document.querySelector('[data-account]');
@@ -93,6 +90,7 @@ const advancedSmallVideoPackets = document.querySelector('[data-advanced-small-v
 const advancedLiveVideoPassthrough = document.querySelector('[data-advanced-live-video-passthrough]');
 const advancedHardwareVideoEncoder = document.querySelector('[data-advanced-hardware-video-encoder]');
 const advancedHdLiveVideo = document.querySelector('[data-advanced-hd-live-video]');
+const advancedSmoothLiveVideo = document.querySelector('[data-advanced-smooth-live-video]');
 const advancedIgnoreHomeBitRate = document.querySelector('[data-advanced-ignore-home-bit-rate]');
 const warmUpAvailable = document.querySelector('[data-warm-up-available]');
 const warmUpChosen = document.querySelector('[data-warm-up-chosen]');
@@ -177,16 +175,6 @@ function recordActiveUiEventBestEffort(event) {
 /** A country code that is not two letters is refused where it is typed, in the page's own words. */
 countryInput.addEventListener('input', () => {
   countryInput.setCustomValidity(countryInput.validity.patternMismatch ? (messages.countryInvalid ?? '') : '');
-});
-
-acknowledgement.addEventListener('change', () => {
-  continueButton.disabled = !acknowledgement.checked;
-});
-
-continueButton.addEventListener('click', () => {
-  if (!acknowledgement.checked) return;
-  firstSetup.hidden = true;
-  setupContent.hidden = false;
 });
 
 /**
@@ -945,12 +933,10 @@ function openDashboardPanel(panel, trigger) {
   dashboardPanelTrigger = trigger;
   panelReturn = {
     masthead: masthead.hidden,
-    firstSetup: firstSetup.hidden,
     setupContent: setupContent.hidden,
     dashboard: dashboard.hidden,
   };
   masthead.hidden = true;
-  firstSetup.hidden = true;
   setupContent.hidden = true;
   const insideDashboard = panel !== diagnosticsPanel;
   dashboard.hidden = !insideDashboard;
@@ -975,7 +961,6 @@ function closeDashboardPanel() {
   const restored = panelReturn;
   if (restored) {
     masthead.hidden = restored.masthead;
-    firstSetup.hidden = restored.firstSetup;
     setupContent.hidden = restored.setupContent;
     dashboard.hidden = restored.dashboard;
     panelReturn = undefined;
@@ -1039,6 +1024,7 @@ menuAdvanced.addEventListener('click', async () => {
   advancedLiveVideoPassthrough.checked = config.liveVideoPassthrough === true;
   advancedHardwareVideoEncoder.checked = config.hardwareVideoEncoder !== false;
   advancedHdLiveVideo.checked = config.hdLiveVideo === true;
+  advancedSmoothLiveVideo.checked = config.smoothLiveVideo === true;
   advancedIgnoreHomeBitRate.checked = config.ignoreHomeBitRate === true;
   openDashboardPanel(advancedPanel, menuAdvanced);
   /**
@@ -1103,6 +1089,8 @@ async function updateAdvancedSettings() {
   else next.hardwareVideoEncoder = false;
   if (advancedHdLiveVideo.checked) next.hdLiveVideo = true;
   else delete next.hdLiveVideo;
+  if (advancedSmoothLiveVideo.checked) next.smoothLiveVideo = true;
+  else delete next.smoothLiveVideo;
   if (advancedIgnoreHomeBitRate.checked) next.ignoreHomeBitRate = true;
   else delete next.ignoreHomeBitRate;
   // The default is what the plugin applies when the key is absent, so storing it would only pin today's default.
@@ -1124,6 +1112,7 @@ advancedSmallVideoPackets.addEventListener('change', updateAdvancedSettings);
 advancedLiveVideoPassthrough.addEventListener('change', updateAdvancedSettings);
 advancedHardwareVideoEncoder.addEventListener('change', updateAdvancedSettings);
 advancedHdLiveVideo.addEventListener('change', updateAdvancedSettings);
+advancedSmoothLiveVideo.addEventListener('change', updateAdvancedSettings);
 advancedIgnoreHomeBitRate.addEventListener('change', updateAdvancedSettings);
 warmUpAdd.addEventListener('click', () => moveWarmUp('available'));
 warmUpAddAll.addEventListener('click', () => moveWarmUp('available', true));
@@ -1606,6 +1595,30 @@ function legacySettingNames(block) {
     .sort();
 }
 
+/**
+ * Moves every camera still set to the removed Live snapshot mode to Refresh and saves it, so the plugin stops
+ * reading a value it no longer offers. A save that fails leaves the plugin reading Live as Refresh until the next open.
+ */
+async function moveLiveSnapshotModeToRefresh() {
+  const block = configuredBlock();
+  const preferences = block?.entityPreferences ?? {};
+  if (!Object.values(preferences).some((preference) => preference?.snapshotMode === 'Live')) return;
+  const entityPreferences = Object.fromEntries(
+    Object.entries(preferences).map(([serial, preference]) => [
+      serial,
+      preference?.snapshotMode === 'Live' ? { ...preference, snapshotMode: 'Refresh' } : preference,
+    ]),
+  );
+  try {
+    await updateConfig({ ...block, entityPreferences });
+    await homebridge.savePluginConfig();
+    savedConfigSignature = configSignature(pluginConfig);
+    homebridge.disableSaveButton();
+  } catch {
+    // Nothing to show: the plugin keeps reading Live as Refresh and says so in its log.
+  }
+}
+
 homebridge.addEventListener('ready', async () => {
   homebridge.disableSaveButton();
   shell.dataset.theme = await homebridge.userCurrentLightingMode();
@@ -1632,13 +1645,11 @@ homebridge.addEventListener('ready', async () => {
       legacyNames = legacySettingNames(legacyBlock);
     }
   }
+  await moveLiveSnapshotModeToRefresh();
   legacyNotice.hidden = legacyNames.length === 0 || legacyAcknowledged;
   legacySettings.textContent = legacyNames.join(', ');
 
-  firstSetup.hidden = Boolean(configured);
-  setupContent.hidden = !configured;
-  acknowledgement.checked = false;
-  continueButton.disabled = true;
+  setupContent.hidden = false;
   accountInput.value = configured?.username ?? '';
   passwordInput.value = configured?.password ?? '';
   countryInput.value = configured?.country ?? 'US';

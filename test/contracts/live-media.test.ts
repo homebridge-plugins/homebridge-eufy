@@ -342,7 +342,8 @@ async function liveSession(
     audio,
     stalling,
     video = NEGOTIATED_VIDEO,
-  }: { audio?: NegotiatedLiveAudio; stalling?: boolean; video?: NegotiatedLiveVideo } = {},
+    playoutDelayMs = 0,
+  }: { audio?: NegotiatedLiveAudio; stalling?: boolean; video?: NegotiatedLiveVideo; playoutDelayMs?: number } = {},
 ) {
   const stream = new SyntheticLiveStream();
   const onVideoFailure = vi.fn();
@@ -373,6 +374,11 @@ async function liveSession(
       },
       close: vi.fn(),
     }),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    playoutDelayMs,
   );
   const prepared = await media.prepare({
     addressVersion: 'ipv4',
@@ -435,6 +441,38 @@ describe('live media adaptation', () => {
     expect(session.stream.flow).toBe('flowing');
     expect(session.stream.resume).toHaveBeenCalledOnce();
     session.prepared.stop();
+  });
+
+  it('keeps the source held when the smoothed frames alone fill the adaptation again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const session = await liveSession(undefined, { stalling: true, playoutDelayMs: 400 });
+      await session.start();
+      const frame = (ms: number) =>
+        session.stream.video({ ...KEYFRAME, keyframe: ms === 0, sourceTimestamp: 1_766_000_000_000 + ms });
+      frame(0);
+      await vi.advanceTimersByTimeAsync(67);
+      frame(67);
+      await vi.advanceTimersByTimeAsync(67);
+      frame(134);
+      await vi.advanceTimersByTimeAsync(267);
+      const input = session.inputs[0]!;
+      input.stall();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect([input.written.length, session.stream.flow]).toEqual([2, 'held']);
+
+      input.prependOnceListener('drain', () => input.stall());
+      input.release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect([input.written.length, session.stream.flow]).toEqual([3, 'held']);
+
+      input.release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(session.stream.flow).toBe('flowing');
+      session.prepared.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the source held while a second adaptation is the one that cannot keep up', async () => {
@@ -746,7 +784,7 @@ describe('live media adaptation', () => {
     const session = await liveSession();
     await session.start();
     session.stream.video(KEYFRAME);
-    session.children[0]!.stderr.push('progress=continue\n');
+    session.children[0]!.stderr.push('frame=1\nprogress=continue\n');
     await settle();
     session.children[0]!.emit('exit', null, 'SIGSEGV');
     await settle();
@@ -765,7 +803,7 @@ describe('live media adaptation', () => {
         sourceWidth: 1280,
         sourceHeight: 720,
       },
-      { role: 'live-video', event: 'exited-while-streaming', signal: 'SIGSEGV' },
+      { role: 'live-video', event: 'exited-while-streaming', signal: 'SIGSEGV', stderr: ['frame=1'] },
     ]);
   });
 
@@ -2515,7 +2553,10 @@ describe('adaptation binary identity', () => {
    * distinguishes a missing or wrong configured path from an encoder the resolved build does not have.
    */
   it('reports the resolved path, which build it is, and the binary\u2019s own banner', async () => {
-    const probe = vi.fn(async () => 'ffmpeg version 8.0 Copyright (c) 2000-2026 the FFmpeg developers');
+    const probe = vi.fn(
+      async () =>
+        'ffmpeg version 8.0 Copyright (c) 2000-2026 the FFmpeg developers\nconfiguration: --enable-nonfree --enable-libfdk-aac\n',
+    );
 
     await expect(resolveFfmpegIdentity('/synthetic/bin/ffmpeg', 'configured', probe)).resolves.toEqual({
       path: '/synthetic/bin/ffmpeg',
@@ -2523,6 +2564,18 @@ describe('adaptation binary identity', () => {
       version: 'ffmpeg version 8.0 Copyright (c) 2000-2026 the FFmpeg developers',
     });
     expect(probe).toHaveBeenCalledWith('/synthetic/bin/ffmpeg');
+  });
+
+  it('flags a binary that answered but was built without libfdk_aac, which recorded and live audio require', async () => {
+    const probe = async () =>
+      'ffmpeg version 7.1 Copyright (c) 2000-2026 the FFmpeg developers\nconfiguration: --enable-gpl\n';
+
+    await expect(resolveFfmpegIdentity('/synthetic/bin/ffmpeg', 'configured', probe)).resolves.toEqual({
+      path: '/synthetic/bin/ffmpeg',
+      source: 'configured',
+      version: 'ffmpeg version 7.1 Copyright (c) 2000-2026 the FFmpeg developers',
+      withoutFdkAac: true,
+    });
   });
 
   it('reports a binary that did not answer without inventing a version for it', async () => {
@@ -2545,6 +2598,7 @@ describe('adaptation binary identity', () => {
     expect(bundled.version, 'the default probe runs the binary, so this is the build that would encode').toMatch(
       /^ffmpeg version /,
     );
+    expect(bundled.withoutFdkAac, 'the bundled build carries libfdk_aac').toBeUndefined();
     expect(
       absent.version,
       'a path naming nothing runnable answers nothing, which is what tells it from a missing encoder',
@@ -2931,7 +2985,7 @@ describe('a live session on a qualified encoder', () => {
     await media.qualify(CONFIGURED_LINUX, run);
 
     const streamed = await open();
-    streamed.child.stderr.push('progress=continue\n');
+    streamed.child.stderr.push('frame=1\nprogress=continue\n');
     await settle();
     streamed.child.emit('exit', 1, null);
     await settle();
@@ -2939,7 +2993,8 @@ describe('a live session on a qualified encoder', () => {
     for (let session = 0; session < 4; session += 1) {
       const next = await open();
       served.push(next.encoder!);
-      next.child.emit('exit', 1, null);
+      next.child.stderr.push('frame=0\nfps=0.00\nprogress=end\n');
+      next.child.emit('exit', 234, null);
       await settle();
     }
 

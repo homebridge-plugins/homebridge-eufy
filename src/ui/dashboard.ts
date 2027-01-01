@@ -36,7 +36,7 @@ export interface DashboardDevice {
   controllable: boolean;
   diagnosticOnly: boolean;
   artwork?: string;
-  preferences: Array<'represented' | 'audio' | 'snapshotMode' | 'securitySystem' | 'armingModes'>;
+  preferences: Array<'represented' | 'audio' | 'snapshotMode' | 'securitySystem' | 'cameraSwitch' | 'armingModes'>;
   /**
    * The adapters that will represent this device in HomeKit, so the interface can name what it becomes.
    *
@@ -178,6 +178,9 @@ function projectDevice(
   }
   if (streams && admission.services.includes('arming.security-system')) {
     preferences.push('securitySystem');
+  }
+  if (admission.services.includes('camera.controls')) {
+    preferences.push('cameraSwitch');
   }
   if (admission.services.includes('arming.security-system')) {
     preferences.push('armingModes');

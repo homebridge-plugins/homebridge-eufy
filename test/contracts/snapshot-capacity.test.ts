@@ -34,39 +34,6 @@ describe('snapshot acquisition under a declared ceiling', () => {
     snapshotLive: vi.fn(async () => ({ jpeg: jpeg(marker), width: 1280, height: 720 })),
   });
 
-  it('answers a Live request with the retained image rather than taking a still it has no room for', async () => {
-    const retained = jpeg('retained');
-    const budget = new DeclaredMediaSessionBudget(1);
-    const acquisition = new SnapshotAcquisition(retainedImages([[SERIAL, retained]]), budget);
-    const source = camera('fresh');
-    const held = budget.claim();
-
-    await expect(acquisition.acquire(scope(), source, 'Live')).resolves.toEqual(retained);
-    expect(
-      source.snapshotLive,
-      'no decoder may be started for work the host declared no room for',
-    ).not.toHaveBeenCalled();
-
-    held!.release();
-    await expect(acquisition.acquire(scope(), source, 'Live')).resolves.toEqual(jpeg('fresh'));
-    expect(source.snapshotLive).toHaveBeenCalledOnce();
-  });
-
-  it('names the ceiling as the reason a camera with nothing retained went unanswered', async () => {
-    const budget = new DeclaredMediaSessionBudget(1);
-    const acquisition = new SnapshotAcquisition(retainedImages([]), budget);
-    const onUnavailable = vi.fn();
-    const held = budget.claim();
-
-    await acquisition.acquire(scope(), camera('fresh'), 'Live', { onUnavailable }).catch(() => undefined);
-
-    expect(
-      onUnavailable,
-      'a placeholder with no reason beside it is indistinguishable from a camera that is broken',
-    ).toHaveBeenCalledWith('live-at-capacity');
-    held!.release();
-  });
-
   it('does not spend a refresh window on a refresh the ceiling refused', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
@@ -97,7 +64,7 @@ describe('snapshot acquisition under a declared ceiling', () => {
     const acquisition = new SnapshotAcquisition(retainedImages([]), budget);
     const failing = { snapshotLive: vi.fn(async () => Promise.reject(new Error('synthetic decode failure'))) };
 
-    await acquisition.acquire(scope(), failing, 'Live', {}).catch(() => undefined);
+    await acquisition.acquire(scope(), failing, 'Refresh', {}).catch(() => undefined);
 
     expect(
       budget.claim(),
@@ -111,9 +78,9 @@ describe('snapshot acquisition under a declared ceiling', () => {
     const source = camera('fresh');
     const target = scope();
 
-    const requests = [acquisition.acquire(target, source, 'Live'), acquisition.acquire(target, source, 'Live')];
+    const requests = [acquisition.acquire(target, source, 'Refresh'), acquisition.acquire(target, source, 'Refresh')];
     const spare = budget.claim();
-    await Promise.all(requests);
+    await Promise.allSettled(requests);
 
     expect(source.snapshotLive).toHaveBeenCalledOnce();
     expect(spare, 'two requests answered by one decoder process cost one share, not two').toBeDefined();

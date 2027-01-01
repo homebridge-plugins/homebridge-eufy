@@ -118,6 +118,10 @@ export interface DeviceOperationState {
 /**
  * Issues one persistent HomeKit-initiated SDK operation under bounded, single-flight discipline.
  *
+ * A write arriving while one is in flight for the same member waits for it, and only the newest waiting
+ * write is sent: an older one it supersedes resolves without reaching the device, and only the newest write
+ * reports or restores.
+ *
  * Every camera control HomeKit can write shares this, because they share the same three hazards: a device
  * that never answers, a member this device does not support at all, and a HomeKit value that must not be
  * left claiming a state the device never reached. A successful command acknowledges delivery and nothing
@@ -162,22 +166,31 @@ export function deviceOperationIssuer({
     if (state.blockedOperations.has(key)) {
       throw new hap.HapStatusError(hap.HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE);
     }
-    if (state.activeOperations.has(key)) {
-      throw new hap.HapStatusError(hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
-    }
-    const operationPromise = Promise.resolve().then(operation);
+    const ahead = state.activeOperations.get(key);
+    const operationPromise: Promise<void> = ahead
+      ? ahead
+          .catch((error: unknown) => {
+            if (error instanceof CapabilityNotSupportedError) {
+              throw error;
+            }
+          })
+          .then(() => (state.activeOperations.get(key) === operationPromise ? operation() : undefined))
+      : Promise.resolve().then(operation);
     state.activeOperations.set(key, operationPromise);
-    void operationPromise.then(
-      () => state.activeOperations.delete(key),
-      (error) => {
+    const superseded = (): boolean => ![undefined, operationPromise].includes(state.activeOperations.get(key));
+    const release = (): void => {
+      if (state.activeOperations.get(key) === operationPromise) {
         state.activeOperations.delete(key);
-        if (error instanceof CapabilityNotSupportedError) {
-          state.blockedOperations.add(key);
-        }
-      },
-    );
+      }
+    };
+    void operationPromise.then(release, (error) => {
+      release();
+      if (error instanceof CapabilityNotSupportedError) {
+        state.blockedOperations.add(key);
+      }
+    });
     const report = (active: boolean, reason: string, failed: boolean, detail?: OperationFailure): void => {
-      if (!detached() && owned()) {
+      if (!detached() && owned() && !superseded()) {
         context.diagnose({ code: OPERATION_FAILED_CONDITION, capability, member, active, reason, ...detail });
         queueMicrotask(() => !detached() && owned() && restore(failed));
       }

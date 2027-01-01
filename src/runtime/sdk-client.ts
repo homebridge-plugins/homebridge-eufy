@@ -1,7 +1,7 @@
 import {
   MegaApiError,
   type AnyDeviceEvent,
-  type ArmingMode,
+  ArmingMode,
   type AvailabilityObservation,
   type Device,
   type EufyMega,
@@ -38,7 +38,7 @@ export interface SdkClient {
   onEvent?(listener: (event: AnyDeviceEvent) => void): void;
   deviceAvailability?(serial: string): AvailabilityObservation | undefined;
   batteryPowered?(serial: string): boolean;
-  setHouseMode?(serial: string, mode: ArmingMode): Promise<void>;
+  setHouseMode?(serial: string, mode: string): Promise<void>;
 }
 
 export interface RuntimeClientStores {
@@ -53,6 +53,9 @@ export type SdkLogger = Partial<PlatformLogger>;
 const REALTIME_WAIT_MS = 60_000;
 /** The cloud's answer to a house guard-mode write this account may not make; the station still takes its own. */
 const HOUSE_MODE_REFUSED = 290002;
+/** The first wait before discovery is tried again after a first discovery that did not complete; it doubles up to the max. */
+const DISCOVERY_RETRY_MS = 30_000;
+const DISCOVERY_RETRY_MAX_MS = 30 * 60_000;
 
 export type SdkClientFactory = (config: EufyConfig, stores?: RuntimeClientStores, logger?: SdkLogger) => SdkClient;
 
@@ -67,6 +70,9 @@ export class PersistedSdkClient implements SdkClient {
   private epoch = 0;
   private connected = false;
   private inventoryReady = false;
+  private retryTimer?: NodeJS.Timeout;
+  /** The next wait before discovery is tried again, set while this client has listed no complete inventory. */
+  private retryMs?: number;
   private readonly diagnostics?: Logger;
   private isSessionExpired: (error: unknown) => boolean = () => false;
   /**
@@ -133,6 +139,11 @@ export class PersistedSdkClient implements SdkClient {
     this.diagnostics = createSdkLogger(logger);
   }
 
+  /**
+   * Signs in from the persisted session and discovers the account. A first device list the SDK does not report complete
+   * withdraws nothing: on a fresh client it holds only the devices that answered, while later passes keep every device
+   * already listed, so only the first list can drop a device that was not removed.
+   */
   async start(): Promise<SdkStartResult> {
     if (!this.stores.session.load()) {
       return { state: 'authentication-required' };
@@ -182,6 +193,10 @@ export class PersistedSdkClient implements SdkClient {
       this.registry = discovery.registry;
       this.houseIds = discovery.houseIds;
       this.inventoryReady = true;
+      if (client.deviceListComplete === false) {
+        this.retryDiscovery(DISCOVERY_RETRY_MS);
+        return { state: 'degraded' };
+      }
       if (realtimeReady && this.connected) {
         return { state: 'ready', registry: this.registry, snapshot: discovery.snapshot };
       }
@@ -189,6 +204,10 @@ export class PersistedSdkClient implements SdkClient {
     } catch (error) {
       if (this.isSessionExpired(error)) {
         return { state: 'authentication-required' };
+      }
+      if (epoch === this.epoch) {
+        this.inventoryReady = true;
+        this.retryDiscovery(DISCOVERY_RETRY_MS);
       }
       return { state: 'degraded' };
     }
@@ -198,6 +217,8 @@ export class PersistedSdkClient implements SdkClient {
     this.epoch += 1;
     this.connected = false;
     this.inventoryReady = false;
+    clearTimeout(this.retryTimer);
+    this.retryMs = undefined;
     const client = this.client;
     this.client = undefined;
     this.inventoryListener = undefined;
@@ -234,11 +255,11 @@ export class PersistedSdkClient implements SdkClient {
 
   /**
    * Arms the house `serial` is in, and rejects only where that station's own write failed: every other station
-   * of the house reports its mode on its own `armingModeChanged`. A device the device list places in no house,
-   * or in a house whose guard mode the cloud refuses this account with `290002`, is written its own guard mode
-   * instead, by the integer its `arming.mode` read labels with `mode`.
+   * of the house reports its mode on its own `armingModeChanged`. A mode no house is armed in (a custom one), a
+   * device the device list places in no house, or one in a house whose guard mode the cloud refuses this account
+   * with `290002`, is written its own guard mode instead, by the integer its `arming.mode` read labels with `mode`.
    */
-  async setHouseMode(serial: string, mode: ArmingMode): Promise<void> {
+  async setHouseMode(serial: string, mode: string): Promise<void> {
     if (!this.client) {
       throw new Error('the SDK client is not running');
     }
@@ -255,10 +276,10 @@ export class PersistedSdkClient implements SdkClient {
       }
       return arming.setMode(Number(wire));
     };
-    if (!houseId) {
+    if (!houseId || !Object.hasOwn(ArmingMode, mode)) {
       return ownMode();
     }
-    const results = await this.client.setHouseMode(houseId, mode).catch((error: unknown) => {
+    const results = await this.client.setHouseMode(houseId, mode as ArmingMode).catch((error: unknown) => {
       if (error instanceof MegaApiError && error.code === HOUSE_MODE_REFUSED) return undefined;
       throw error;
     });
@@ -285,6 +306,8 @@ export class PersistedSdkClient implements SdkClient {
         }
         this.registry = discovery.registry;
         this.houseIds = discovery.houseIds;
+        clearTimeout(this.retryTimer);
+        this.retryMs = undefined;
         this.inventoryListener?.(
           realtimeReady
             ? { state: 'ready', registry: this.registry, snapshot: discovery.snapshot }
@@ -294,11 +317,22 @@ export class PersistedSdkClient implements SdkClient {
         if (epoch !== this.epoch || !this.connected) {
           return;
         }
+        if (this.retryMs !== undefined && !this.isSessionExpired(error)) {
+          this.retryDiscovery(this.retryMs);
+        }
         this.inventoryListener?.(
           this.isSessionExpired(error) ? { state: 'authentication-required' } : { state: 'degraded' },
         );
       }
     });
+  }
+
+  /** Lists the account again after `delayMs`, and waits twice as long, up to the max, if that list fails too. */
+  private retryDiscovery(delayMs: number): void {
+    clearTimeout(this.retryTimer);
+    this.retryMs = Math.min(delayMs * 2, DISCOVERY_RETRY_MAX_MS);
+    this.retryTimer = setTimeout(() => this.scheduleRefresh(), delayMs);
+    this.retryTimer.unref();
   }
 
   private async realtimeReady(client: EufyMega): Promise<boolean> {

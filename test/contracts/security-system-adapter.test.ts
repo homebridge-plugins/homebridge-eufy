@@ -50,7 +50,7 @@ function accessory(): PlatformAccessory {
 }
 
 /** Arming actions, with the house write the adapter is handed beside them. */
-type ArmingFake = Partial<ArmingActions> & { setHouseMode?: (mode: ArmingMode) => Promise<void> };
+type ArmingFake = Partial<ArmingActions> & { setHouseMode?: (mode: string) => Promise<void> };
 
 function armingDevice(actions: ArmingFake): SecuritySystemSdkDevice {
   return { arming: () => actions as ArmingActions };
@@ -205,7 +205,7 @@ describe('security-system capability adapter', () => {
 
   /**
    * HomeKit names four states and a station reports nine, so a user assigns the pairing. An assignment makes the
-   * mode read exactly; only one a house can be set to makes its HomeKit state writable, and any other is reported.
+   * mode read exactly; a house mode or a custom one makes its HomeKit state writable, and any other is reported.
    */
   it('reads the modes a user assigned to HomeKit states and writes only the settable ones', async () => {
     const target = accessory();
@@ -238,6 +238,15 @@ describe('security-system capability adapter', () => {
       .getCharacteristic(Characteristic.SecuritySystemTargetState)
       .handleSetRequest(Characteristic.SecuritySystemTargetState.NIGHT_ARM);
     expect(setHouseMode).toHaveBeenCalledExactlyOnceWith(ArmingMode.away);
+
+    const customTarget = accessory();
+    setHouseMode.mockClear();
+    attach(armingDevice({ mode: 2, setHouseMode }), customTarget, vi.fn(), { night: 'custom2' });
+    await customTarget
+      .getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!
+      .getCharacteristic(Characteristic.SecuritySystemTargetState)
+      .handleSetRequest(Characteristic.SecuritySystemTargetState.NIGHT_ARM);
+    expect(setHouseMode).toHaveBeenCalledExactlyOnceWith('custom2');
   });
 
   /** Two states may name one mode, and the first assignment in HomeKit's own order is what the station reads as. */
@@ -304,7 +313,7 @@ describe('security-system capability adapter', () => {
   });
 
   it.each(['delayed', 'triggered'] as const)(
-    'reports a %s alarm immediately and clears it only after an authoritative arming observation',
+    'reports a %s alarm immediately and holds it until a stop or an arming observation',
     async (phase) => {
       vi.useFakeTimers();
       const target = accessory();
@@ -332,6 +341,25 @@ describe('security-system capability adapter', () => {
       vi.useRealTimers();
     },
   );
+
+  /** A stopped alarm hands the current state back to the arming mode the station still reads. */
+  it('clears a triggered alarm when the station reports it stopped', async () => {
+    const target = accessory();
+    const adapter = attach(armingDevice({ mode: 1, setHouseMode: vi.fn(async () => undefined) }), target)!;
+    const service = target.getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!;
+    const current = service.getCharacteristic(Characteristic.SecuritySystemCurrentState);
+
+    adapter.event?.({ eventName: 'alarm', phase: 'triggered' } as AnyDeviceEvent);
+    expect(adapter.event?.({ eventName: 'alarm', phase: 'stopped' } as AnyDeviceEvent)).toMatchObject({
+      event: 'security-system-alarm',
+      observation: 'valid',
+    });
+    expect(current.value).toBe(Characteristic.SecuritySystemCurrentState.STAY_ARM);
+    await expect(current.handleGetRequest()).resolves.toBe(Characteristic.SecuritySystemCurrentState.STAY_ARM);
+    expect(service.getCharacteristic(Characteristic.SecuritySystemAlarmType).value).toBe(
+      Characteristic.SecuritySystemAlarmType.NO_ALARM,
+    );
+  });
 
   it('projects only the target until a matching or conflicting authoritative observation arrives', async () => {
     const target = accessory();

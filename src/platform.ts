@@ -22,6 +22,7 @@ import { describeHomeKitRepresentation } from './homekit/representation.js';
 import { representVacuums } from './homekit/vacuum.js';
 import type { AdaptationDiagnostics } from './media/contracts.js';
 import { FfmpegLiveMedia, resolveFfmpegIdentity, SMALL_VIDEO_PACKET_SIZE } from './media/live-stream.js';
+import { PLAYOUT_DELAY_MS } from './media/playout.js';
 import { FfmpegRecordingMedia } from './media/recording.js';
 import { PersistedLastSuccessfulImages } from './media/last-successful-image.js';
 import { livePreviewResult, startLivePreview } from './media/live-preview.js';
@@ -96,6 +97,7 @@ export function createEufyPlatform(
             configuredConfig.smallVideoPackets ? SMALL_VIDEO_PACKET_SIZE : undefined,
             configuredConfig.liveVideoPassthrough,
             configuredConfig.ignoreHomeBitRate,
+            configuredConfig.smoothLiveVideo ? PLAYOUT_DELAY_MS : 0,
           )
         : undefined;
       const recordingMedia = configuredConfig.ffmpegPath
@@ -116,6 +118,10 @@ export function createEufyPlatform(
       );
       if (configuredConfig.discardedV4Settings.length > 0 && !configuredConfig.discardedV4Acknowledged) {
         reportRuntimeNotice(diagnosticLog, 'discarded-v4-settings-unacknowledged');
+      }
+      const stored: Record<string, { snapshotMode?: unknown }> = config.entityPreferences ?? {};
+      if (Object.values(stored).some((preference) => preference.snapshotMode === 'Live')) {
+        reportRuntimeNotice(diagnosticLog, 'live-snapshot-mode-removed');
       }
       const matterEnabled = api.isMatterEnabled?.() === true;
       this.runtime = new RuntimeOwner(diagnosticLog, configuredConfig, clientFactory, {
@@ -216,13 +222,16 @@ export function createEufyPlatform(
           };
           recordHostEnvironment(storageRoot, homebridge);
           if (ffmpegPath) {
-            void resolveFfmpegIdentity(ffmpegPath, ffmpegPathSource(ffmpegPath)).then(async (ffmpeg) => {
-              recordHostEnvironment(storageRoot, { ...homebridge, ffmpeg });
-              const encoders = await qualification;
-              if (encoders) {
-                recordHostEnvironment(storageRoot, { ...homebridge, ffmpeg: { ...ffmpeg, encoders } });
-              }
-            });
+            void resolveFfmpegIdentity(ffmpegPath, ffmpegPathSource(ffmpegPath)).then(
+              async ({ withoutFdkAac, ...ffmpeg }) => {
+                if (withoutFdkAac) reportRuntimeNotice(diagnosticLog, 'ffmpeg-without-fdk-aac');
+                recordHostEnvironment(storageRoot, { ...homebridge, ffmpeg });
+                const encoders = await qualification;
+                if (encoders) {
+                  recordHostEnvironment(storageRoot, { ...homebridge, ffmpeg: { ...ffmpeg, encoders } });
+                }
+              },
+            );
           }
         }
         const accessoryStore = createAccessoryStore(api);
@@ -257,6 +266,7 @@ export function createEufyPlatform(
           },
           (diagnostic, serials) => diagnostics.reportHomeKit(diagnostic, serials),
           (serial) => configuredConfig.entityPreferences[serial]?.represented === false,
+          (trace) => reportHomeKitEvent(diagnosticLog, trace, (serial) => diagnostics.aliasFor(serial)),
         );
         void this.runtime.start();
       });

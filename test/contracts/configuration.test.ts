@@ -68,9 +68,10 @@ describe('V5 configuration', () => {
           represented: { default: true, type: 'boolean' },
           audio: { default: true, type: 'boolean' },
           securitySystem: { default: true, type: 'boolean' },
+          cameraSwitch: { default: true, type: 'boolean' },
           liveVideoPassthrough: { type: 'boolean' },
           ignoreHomeBitRate: { type: 'boolean' },
-          snapshotMode: { default: 'Refresh', enum: ['Cloud', 'Live', 'Refresh'], type: 'string' },
+          snapshotMode: { default: 'Refresh', enum: ['Cloud', 'Refresh'], type: 'string' },
           armingModes: {
             additionalProperties: false,
             patternProperties: {
@@ -197,6 +198,7 @@ describe('V5 configuration', () => {
       liveVideoPassthrough: true,
       hardwareVideoEncoder: false,
       hdLiveVideo: true,
+      smoothLiveVideo: true,
       ignoreHomeBitRate: true,
       maxConcurrentMediaSessions: 4,
       entityPreferences: {
@@ -225,6 +227,7 @@ describe('V5 configuration', () => {
       liveVideoPassthrough: true,
       hardwareVideoEncoder: false,
       hdLiveVideo: true,
+      smoothLiveVideo: true,
       ignoreHomeBitRate: true,
       maxConcurrentMediaSessions: 4,
       entityPreferences: {
