@@ -56,6 +56,7 @@ function fleet(details = manifest.details) {
   };
   return {
     vacuum,
+    registry,
     source,
     emit: (event: AnyDeviceEvent) => emit(event),
     publish: (devices: DeviceManifest[], present = true) => {
@@ -143,6 +144,22 @@ describe('Matter robot vacuum representation', () => {
     expect(update).toHaveBeenCalledWith(`uuid-${SERIAL}`, 'rvcRunMode', { currentMode: 0 });
   });
 
+  it('sends pause only while the robot is cleaning and passes a refused pause to Matter', async () => {
+    const { vacuum, source } = fleet();
+    const { host, registered } = matterHost();
+    representVacuums(source, host, vi.fn(), () => false);
+    await settled();
+    const { rvcRunMode } = registered[0]!.handlers!;
+
+    vacuum.activity = 'docked';
+    await rvcRunMode!.changeToMode!({ newMode: 0 });
+    expect(vacuum.pauseCleaning).not.toHaveBeenCalled();
+
+    vacuum.activity = 'cleaning';
+    vacuum.pauseCleaning.mockRejectedValueOnce(new Error('refused'));
+    await expect(rvcRunMode!.changeToMode!({ newMode: 0 })).rejects.toThrow('refused');
+  });
+
   /** Identify makes the robot beep, and a command the SDK refuses is stated with its failure until one is acknowledged. */
   it('locates on Identify and states a refused command until the next acknowledgement', async () => {
     const { vacuum, source } = fleet();
@@ -167,13 +184,16 @@ describe('Matter robot vacuum representation', () => {
   });
 
   it("keeps a vacuum's pairing when its evidence is withdrawn from a complete snapshot", async () => {
-    const { source, publish } = fleet();
+    const { registry, source, publish } = fleet();
     const { host, unregister } = matterHost();
     representVacuums(source, host, vi.fn(), () => false);
     await settled();
 
     publish([{ ...manifest, details: [] }]);
     expect(unregister).not.toHaveBeenCalled();
+    publish([], false);
+    expect(unregister).not.toHaveBeenCalled();
+    registry.set('synthetic-other', {} as Device);
     publish([], false);
     expect(unregister).toHaveBeenCalledOnce();
   });

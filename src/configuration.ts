@@ -120,7 +120,7 @@ function optionalString(config: Record<string, unknown>, key: string): string | 
   return value;
 }
 
-function parseEntityPreferences(value: unknown): Record<string, EntityPreference> {
+function parseEntityPreferences(value: unknown, ignore: IgnoredSetting): Record<string, EntityPreference> {
   if (value === undefined) {
     return {};
   }
@@ -129,53 +129,51 @@ function parseEntityPreferences(value: unknown): Record<string, EntityPreference
   }
 
   return Object.fromEntries(
-    Object.entries(value).map(([serial, candidate]) => {
+    Object.entries(value).flatMap(([serial, candidate]) => {
       if (serial.length === 0 || !isRecord(candidate)) {
-        throw new TypeError(`entityPreferences.${serial || '<empty>'} must be an object`);
+        ignore('entityPreferences');
+        return [];
       }
+      const preference: Record<string, unknown> = { ...candidate };
+      const drop = (key: string): void => {
+        delete preference[key];
+        ignore(`entityPreferences.${key}`);
+      };
       for (const key of Object.keys(candidate)) {
         if (!ENTITY_PREFERENCE_KEYS.has(key as keyof EntityPreference)) {
-          throw new TypeError(`entityPreferences.${serial}.${key} is not a V5 entity preference`);
+          drop(key);
         }
       }
       for (const key of BOOLEAN_PREFERENCES) {
-        if (candidate[key] !== undefined && typeof candidate[key] !== 'boolean') {
-          throw new TypeError(`entityPreferences.${serial}.${key} must be a boolean`);
+        if (preference[key] !== undefined && typeof preference[key] !== 'boolean') {
+          drop(key);
         }
       }
-      // Live was removed: a stored one reads as Refresh, and the platform says so once.
-      const retiredLive = candidate.snapshotMode === 'Live';
-      if (
-        candidate.snapshotMode !== undefined &&
-        !retiredLive &&
-        !SNAPSHOT_MODES.has(candidate.snapshotMode as SnapshotMode)
+      if (preference.snapshotMode === 'Live') {
+        preference.snapshotMode = 'Refresh';
+      } else if (
+        preference.snapshotMode !== undefined &&
+        !SNAPSHOT_MODES.has(preference.snapshotMode as SnapshotMode)
       ) {
-        throw new TypeError(`entityPreferences.${serial}.snapshotMode must be Cloud or Refresh`);
+        drop('snapshotMode');
       }
-      if (candidate.armingModes !== undefined) {
-        if (!isRecord(candidate.armingModes)) {
-          throw new TypeError(`entityPreferences.${serial}.armingModes must be an object keyed by HomeKit state`);
-        }
-        for (const [slot, mode] of Object.entries(candidate.armingModes)) {
-          if (!ARMING_SLOTS.has(slot as ArmingSlot)) {
-            throw new TypeError(`entityPreferences.${serial}.armingModes.${slot} is not a HomeKit security state`);
-          }
-          if (typeof mode !== 'string' || !GUARD_MODES.includes(mode)) {
-            throw new TypeError(
-              `entityPreferences.${serial}.armingModes.${slot} must be one of ${GUARD_MODES.join(', ')}`,
-            );
-          }
+      if (preference.armingModes !== undefined) {
+        if (!isRecord(preference.armingModes)) {
+          drop('armingModes');
+        } else {
+          preference.armingModes = Object.fromEntries(
+            Object.entries(preference.armingModes).filter(([slot, mode]) => {
+              const valid = ARMING_SLOTS.has(slot as ArmingSlot) && GUARD_MODES.includes(mode as string);
+              if (!valid) {
+                ignore(`entityPreferences.armingModes.${slot}`);
+              }
+              return valid;
+            }),
+          );
         }
       }
 
-      return [
-        serial,
-        {
-          ...candidate,
-          ...(candidate.armingModes === undefined ? {} : { armingModes: { ...candidate.armingModes } }),
-          ...(retiredLive ? { snapshotMode: 'Refresh' } : {}),
-        } as EntityPreference,
-      ];
+      return [[serial, preference as EntityPreference]];
     }),
   );
 }
@@ -193,8 +191,11 @@ function parseDiscardedV4Settings(value: unknown): string[] {
   return [...new Set(value)].sort();
 }
 
-/** Validates a Homebridge block and resolves the current defaults. */
-export function parseConfig(value: unknown): EufyConfig {
+/** Receives the name of a mistaken setting that was dropped; never a value or a device serial. */
+type IgnoredSetting = (setting: string) => void;
+
+/** Validates a Homebridge block and resolves the current defaults, dropping a mistaken preference or warm-up entry. */
+export function parseConfig(value: unknown, ignore: IgnoredSetting = () => {}): EufyConfig {
   if (!isRecord(value)) {
     throw new TypeError('configuration must be an object');
   }
@@ -221,7 +222,7 @@ export function parseConfig(value: unknown): EufyConfig {
   if (!Number.isInteger(maxConcurrentMediaSessions) || (maxConcurrentMediaSessions as number) < 0) {
     throw new TypeError('maxConcurrentMediaSessions must be a non-negative integer');
   }
-  const warmUpEvents = parseWarmUpEvents(value.warmUpEvents);
+  const warmUpEvents = parseWarmUpEvents(value.warmUpEvents, ignore);
   const configuredFfmpegPath = optionalString(value, 'ffmpegPath');
   if (configuredFfmpegPath === '') {
     throw new TypeError('ffmpegPath must not be empty');
@@ -233,7 +234,7 @@ export function parseConfig(value: unknown): EufyConfig {
     password: optionalString(value, 'password'),
     country: country.toUpperCase(),
     trustedDeviceName,
-    pollingIntervalMinutes: pollingIntervalMinutes as number,
+    pollingIntervalMinutes: Math.min(pollingIntervalMinutes as number, 1440),
     maxConcurrentMediaSessions: maxConcurrentMediaSessions as number,
     warmUpEvents,
     ffmpegPath: configuredFfmpegPath ?? bundledFfmpegPath,
@@ -243,7 +244,7 @@ export function parseConfig(value: unknown): EufyConfig {
     hdLiveVideo: value.hdLiveVideo === true,
     smoothLiveVideo: value.smoothLiveVideo === true,
     ignoreHomeBitRate: value.ignoreHomeBitRate === true,
-    entityPreferences: parseEntityPreferences(value.entityPreferences),
+    entityPreferences: parseEntityPreferences(value.entityPreferences, ignore),
     discardedV4Settings: parseDiscardedV4Settings(value.discardedV4Settings),
     discardedV4Acknowledged: value.discardedV4Acknowledged === true,
   };
@@ -263,25 +264,23 @@ export function ffmpegPathSource(path: string): 'bundled' | 'configured' {
 }
 
 /**
- * The chosen warm-up events, refusing anything unrecognised rather than dropping it.
+ * The chosen warm-up events, dropping and naming an entry that is not a name.
  *
- * Silently ignoring an unknown entry would leave a user who mistyped one believing a camera is warmed when it
- * is not. Duplicates collapse and the declared order is restored, so the stored list is comparable however the
+ * Duplicates collapse and the declared order is restored, so the stored list is comparable however the
  * interface happened to build it.
  */
-function parseWarmUpEvents(value: unknown): string[] {
+function parseWarmUpEvents(value: unknown, ignore: IgnoredSetting): string[] {
   if (value === undefined) {
     return [...DEFAULT_WARM_UP_EVENTS];
   }
   if (!Array.isArray(value)) {
     throw new TypeError('warmUpEvents must be an array');
   }
-  for (const entry of value) {
-    if (typeof entry !== 'string' || entry.length === 0) {
-      throw new TypeError('warmUpEvents entries must be non-empty strings');
-    }
+  const names = value.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0);
+  if (names.length < value.length) {
+    ignore('warmUpEvents');
   }
-  return [...new Set(value as string[])].sort();
+  return [...new Set(names)].sort();
 }
 
 export function serializeConfig(config: EufyConfig): Record<string, unknown> {

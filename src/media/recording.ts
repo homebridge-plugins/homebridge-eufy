@@ -235,6 +235,7 @@ export class FfmpegRecordingMedia implements RecordingMediaAdapter {
         fail('adaptation-failed');
       }
     });
+    adaptation.stdout.on('error', () => undefined);
     adaptation.on('error', () => {
       if (!stopped) {
         report(producedOutput ? 'exited-while-streaming' : 'spawn-failed');

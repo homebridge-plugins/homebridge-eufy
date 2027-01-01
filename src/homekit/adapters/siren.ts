@@ -110,10 +110,13 @@ function attachSiren(context: AdapterAttachmentContext): AttachedAdapter | undef
   on.onGet(readActive);
   const announcedProperty = context.evidence.get(SIREN_ACTIVE_REQUIREMENT.id)?.property;
 
+  const communicationFailure = (): never => {
+    throw new hap.HapStatusError(hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+  };
   on.onSet(async (value) => {
     if (value === false) {
       if (readActive()) {
-        await siren.stop!();
+        await siren.stop!().catch(communicationFailure);
       }
       return;
     }
@@ -121,7 +124,7 @@ function attachSiren(context: AdapterAttachmentContext): AttachedAdapter | undef
       return;
     }
     try {
-      await siren.test!();
+      await siren.test!().catch(communicationFailure);
     } finally {
       state.reset = setTimeout(() => {
         service.updateCharacteristic(hap.Characteristic.On, false);

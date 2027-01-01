@@ -173,13 +173,14 @@ export function startLivePreview(
       } else if (homekit?.processes.includes(process)) fail();
     };
     process.stderr!.on('data', (chunk: Buffer) => stderr.observe(chunk));
-    process.once('error', lost);
+    process.on('error', lost);
     process.once('exit', (code, signal) => {
       keepX264OnNeon(signal);
       report(role, 'output', stderr, code, signal);
       lost();
     });
     process.stdin!.on('error', lost);
+    process.stdout!.on('error', lost);
     return process;
   };
 
