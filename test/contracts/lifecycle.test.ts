@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -29,6 +29,23 @@ describe('platform lifecycle', () => {
       tokenExpiresAt: 0,
       savedAt: 1,
     } as PersistedSession;
+  }
+
+  /**
+   * Holds until a launched and shut down platform has made its last storage writes, which the host's shutdown
+   * event does not await: the FFmpeg identity record and the `stopped` log record.
+   */
+  async function storageSettled(directory: string): Promise<void> {
+    const root = join(directory, 'homebridge-eufy');
+    await vi.waitFor(
+      async () => {
+        await expect(readFile(join(root, 'diagnostics', 'host.json'), 'utf8')).resolves.toContain('"ffmpeg":');
+        await expect(readFile(join(root, 'logs', 'homebridge-eufy.jsonl'), 'utf8')).resolves.toContain(
+          '"event":"stopped"',
+        );
+      },
+      { timeout: 10_000 },
+    );
   }
 
   it('passes validated V5 configuration to its SDK client factory', () => {
@@ -270,6 +287,7 @@ describe('platform lifecycle', () => {
       if (acquired.state === 'owner') {
         await acquired.lease.release();
       }
+      await storageSettled(directory);
     } finally {
       await rm(directory, { force: true, recursive: true });
     }
@@ -357,6 +375,7 @@ describe('platform lifecycle', () => {
       if (acquiredAfterShutdown?.state === 'owner') {
         await acquiredAfterShutdown.lease.release();
       }
+      await storageSettled(directory);
     } finally {
       await rm(directory, { force: true, recursive: true });
     }
