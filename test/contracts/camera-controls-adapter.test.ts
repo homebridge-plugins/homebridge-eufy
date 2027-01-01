@@ -99,6 +99,37 @@ function attach(
 }
 
 describe('camera controls capability adapter', () => {
+  it('fails reads of an unavailable camera and still answers one with no availability', async () => {
+    for (const availability of ['unavailable', undefined] as const) {
+      const target = accessory();
+      CAMERA_CONTROLS_ADAPTER.attach({
+        device: { sn: 'SYNTHETIC00000001', ...device({ enabled: true }) } as never,
+        evidence: EVIDENCE,
+        accessory: target,
+        hap: HAP,
+        availability: () =>
+          availability && {
+            entity: { kind: 'device', sn: 'SYNTHETIC00000001' },
+            availability,
+            source: { transport: 'smqtt', signal: 'state-info' },
+            scope: 'device',
+            receivedAt: 1,
+          },
+        diagnose: vi.fn(),
+        observed: vi.fn(),
+        persist: vi.fn(),
+      });
+      const read = target.services
+        .find((service) => service.UUID === Service.Switch.UUID)!
+        .getCharacteristic(Characteristic.On)
+        .handleGetRequest();
+
+      await (availability
+        ? expect(read).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+        : expect(read).resolves.toBe(true));
+    }
+  });
+
   it('keeps the physical camera light distinct from the enabled state and from mute', async () => {
     const target = accessory();
     attach(

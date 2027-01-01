@@ -10,6 +10,42 @@ import {
 
 import type { AdapterAttachmentContext, AdapterEventTrace } from './adapter.js';
 
+/** Reduces only a well-formed, correctly attributed SDK observation to explicit availability. */
+export function availabilityObservation(
+  serial: string,
+  read: AdapterAttachmentContext['availability'],
+): () => 'available' | 'unavailable' | undefined {
+  return () => {
+    try {
+      const observation = read?.();
+      if (
+        !observation ||
+        observation.entity?.kind !== 'device' ||
+        observation.entity.sn !== serial ||
+        observation.scope !== 'device' ||
+        observation.source?.transport !== 'smqtt' ||
+        observation.source.signal !== 'state-info' ||
+        (observation.availability !== 'available' && observation.availability !== 'unavailable') ||
+        !Number.isFinite(observation.receivedAt) ||
+        (observation.observedAt !== undefined && !Number.isFinite(observation.observedAt)) ||
+        (observation.sequence !== undefined && !Number.isFinite(observation.sequence))
+      ) {
+        return undefined;
+      }
+      return observation.availability;
+    } catch {
+      return undefined;
+    }
+  };
+}
+
+/** Fails a HomeKit read closed for a device explicitly reported unavailable; absent availability passes. */
+export function requireAvailable(context: Pick<AdapterAttachmentContext, 'availability' | 'device' | 'hap'>): void {
+  if (availabilityObservation(context.device.sn, context.availability)() === 'unavailable') {
+    throw new context.hap.HapStatusError(context.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+  }
+}
+
 /**
  * How long one HomeKit write waits for the SDK, from the request, before it is failed and diagnosed as timed out.
  *
@@ -240,14 +276,14 @@ type Observation<T extends 'boolean' | 'number'> = T extends 'boolean' ? boolean
  * A camera control answers HomeKit from the device's own reading, so a reading that is absent, of another
  * shape, or faults must make HomeKit show no response rather than borrow a plausible value from somewhere
  * else: a guessed control state is a control the user cannot trust. Each outcome is reported once under its
- * own reason, and a later readable value withdraws it.
+ * own reason, and a later readable value withdraws it. An unavailable device answers no read at all.
  *
  * The expected shape is stated by the caller rather than inferred, because the SDK stores an enum member as
  * a number and a caller that accepted whatever arrived would present one member's value under another
  * member's meaning. A `valid` predicate narrows it further, to the range or set HomeKit can present.
  */
 export function observationReader<T extends 'boolean' | 'number'>(
-  context: Pick<AdapterAttachmentContext, 'diagnose' | 'hap'>,
+  context: Pick<AdapterAttachmentContext, 'availability' | 'device' | 'diagnose' | 'hap'>,
   expected: T,
   code: string = INVALID_OBSERVATION_CONDITION,
 ): (
@@ -258,6 +294,7 @@ export function observationReader<T extends 'boolean' | 'number'>(
 ) => Observation<T> {
   const { hap } = context;
   return (capability, member, read, valid) => {
+    requireAvailable(context);
     let value: unknown;
     try {
       value = read();

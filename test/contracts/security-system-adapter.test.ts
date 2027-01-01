@@ -4,6 +4,7 @@ import {
   CommandResultError,
   type AnyDeviceEvent,
   type ArmingActions,
+  type AvailabilityObservation,
 } from '@mega-yfue/eufy-sdk';
 import { Accessory, Characteristic, HAPStatus, HapStatusError, Service, uuid } from '@homebridge/hap-nodejs';
 import type { PlatformAccessory } from 'homebridge';
@@ -53,7 +54,7 @@ function accessory(): PlatformAccessory {
 type ArmingFake = Partial<ArmingActions> & { setHouseMode?: (mode: string) => Promise<void> };
 
 function armingDevice(actions: ArmingFake): SecuritySystemSdkDevice {
-  return { arming: () => actions as ArmingActions };
+  return { sn: 'SYNTHETIC00000001', arming: () => actions as ArmingActions } as SecuritySystemSdkDevice;
 }
 
 function houseWrite(device: SecuritySystemSdkDevice) {
@@ -66,10 +67,12 @@ function attach(
   target: PlatformAccessory,
   diagnose: (diagnostic: SecuritySystemDiagnostic) => void = vi.fn(),
   armingModes?: Partial<Record<'home' | 'away' | 'night' | 'off', string>>,
+  availability?: () => AvailabilityObservation,
 ) {
   return SECURITY_SYSTEM_ADAPTER.attach({
     device: device as never,
     ...houseWrite(device),
+    ...(availability ? { availability } : {}),
     evidence: ARMING_EVIDENCE,
     accessory: target,
     hap: HAP,
@@ -79,6 +82,14 @@ function attach(
     persist: vi.fn(),
   });
 }
+
+const UNAVAILABLE = (): AvailabilityObservation => ({
+  entity: { kind: 'device', sn: 'SYNTHETIC00000001' },
+  availability: 'unavailable',
+  source: { transport: 'smqtt', signal: 'state-info' },
+  scope: 'device',
+  receivedAt: 1,
+});
 
 function deferred(): { promise: Promise<void>; resolve(): void; reject(error: Error): void } {
   let resolve!: () => void;
@@ -166,22 +177,24 @@ describe('security-system capability adapter', () => {
     expect(diagnostics).not.toContainEqual(expect.objectContaining({ code: 'unsupported-arming-mode', active: true }));
   });
 
-  /**
-   * A mode nothing can be read from answers with the last state read exactly, and disarmed where the station
-   * has reported none, because HomeKit has no way to show that a state is unknown other than not answering —
-   * which costs the accessory.
-   */
-  it('answers an unreadable mode with the last exact state, and faults until one is read', async () => {
+  /** A mode nothing can be read from fails the read and pushes no value, on attach or on an announcement. */
+  it('fails an unreadable mode instead of inventing one, and faults until one is read', async () => {
     const target = accessory();
     const diagnostics: SecuritySystemDiagnostic[] = [];
     const setHouseMode = vi.fn(async () => undefined);
     const actions = { mode: undefined as unknown as number, setHouseMode };
+    const update = vi.spyOn(Characteristic.prototype, 'updateValue');
     const adapter = attach(armingDevice(actions), target, (diagnostic) => diagnostics.push(diagnostic))!;
     const service = target.getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!;
     const current = service.getCharacteristic(Characteristic.SecuritySystemCurrentState);
+    const desired = service.getCharacteristic(Characteristic.SecuritySystemTargetState);
     const fault = service.getCharacteristic(Characteristic.StatusFault);
 
-    await expect(current.handleGetRequest()).resolves.toBe(Characteristic.SecuritySystemCurrentState.DISARMED);
+    expect(update.mock.contexts).not.toContain(current);
+    expect(update.mock.contexts).not.toContain(desired);
+    update.mockRestore();
+    await expect(current.handleGetRequest()).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    await expect(desired.handleGetRequest()).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
     expect(fault.value).toBe(Characteristic.StatusFault.GENERAL_FAULT);
     expect(diagnostics).toContainEqual(
       expect.objectContaining({ code: 'unsupported-arming-mode', member: 'mode', active: true, reason: 'missing' }),
@@ -196,11 +209,25 @@ describe('security-system capability adapter', () => {
     expect(fault.value).toBe(Characteristic.StatusFault.NO_FAULT);
 
     actions.mode = 'nonsense' as unknown as number;
-    await expect(current.handleGetRequest()).resolves.toBe(Characteristic.SecuritySystemCurrentState.AWAY_ARM);
+    await expect(current.handleGetRequest()).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
     expect(fault.value).toBe(Characteristic.StatusFault.GENERAL_FAULT);
     expect(diagnostics).toContainEqual(
       expect.objectContaining({ code: 'unsupported-arming-mode', member: 'mode', active: true, reason: 'malformed' }),
     );
+  });
+
+  it('fails reads of an unavailable station, except a triggered alarm', async () => {
+    const target = accessory();
+    const device = armingDevice({ mode: 0, setHouseMode: vi.fn(async () => undefined) });
+    const adapter = attach(device, target, vi.fn(), undefined, UNAVAILABLE)!;
+    const service = target.getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!;
+    const current = service.getCharacteristic(Characteristic.SecuritySystemCurrentState);
+    const desired = service.getCharacteristic(Characteristic.SecuritySystemTargetState);
+
+    await expect(current.handleGetRequest()).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    await expect(desired.handleGetRequest()).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    adapter.event?.({ eventName: 'alarm', phase: 'triggered' } as AnyDeviceEvent);
+    await expect(current.handleGetRequest()).resolves.toBe(Characteristic.SecuritySystemCurrentState.ALARM_TRIGGERED);
   });
 
   /**
@@ -281,8 +308,8 @@ describe('security-system capability adapter', () => {
     } as never);
     const service = target.getServiceById(Service.SecuritySystem, SECURITY_SYSTEM_ADAPTER_KEY)!;
 
-    await expect(service.getCharacteristic(Characteristic.SecuritySystemCurrentState).handleGetRequest()).resolves.toBe(
-      Characteristic.SecuritySystemCurrentState.DISARMED,
+    await expect(service.getCharacteristic(Characteristic.SecuritySystemCurrentState).handleGetRequest()).rejects.toBe(
+      HAPStatus.SERVICE_COMMUNICATION_FAILURE,
     );
     expect(service.getCharacteristic(Characteristic.StatusFault).value).toBe(Characteristic.StatusFault.GENERAL_FAULT);
     expect(diagnostics).toContainEqual(
