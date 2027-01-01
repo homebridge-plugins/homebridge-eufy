@@ -373,6 +373,7 @@ describe('security-system capability adapter', () => {
     const write = desired.handleSetRequest(Characteristic.SecuritySystemTargetState.AWAY_ARM);
     await vi.waitFor(() => expect(actions.setHouseMode).toHaveBeenCalledExactlyOnceWith(ArmingMode.away));
     await expect(current.handleGetRequest()).resolves.toBe(Characteristic.SecuritySystemCurrentState.STAY_ARM);
+    expect(desired.value).toBe(Characteristic.SecuritySystemTargetState.STAY_ARM);
     await expect(desired.handleGetRequest()).resolves.toBe(Characteristic.SecuritySystemTargetState.AWAY_ARM);
     operation.resolve();
     await write;

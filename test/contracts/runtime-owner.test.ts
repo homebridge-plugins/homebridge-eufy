@@ -798,7 +798,7 @@ describe('persisted runtime owner', () => {
     const { persistence } = await activeRuntime();
     const active = await persistence.active();
     const getDevices = vi.fn(async () => [{ sn: 'synthetic-current', houseId: 'synthetic-house' }]);
-    const setHouseMode = vi.fn(async () => [{ sn: 'synthetic-current', result: 'ok' }]);
+    const setHouseMode = vi.fn(async () => [{ sn: 'synthetic-current', result: 'answered' }]);
     const client = {
       loggedIn: true,
       login: vi.fn(async () => ({ status: 'ok' as const, raw: { restored: true } })),
@@ -820,6 +820,14 @@ describe('persisted runtime owner', () => {
     await runtime.setHouseMode('synthetic-current', ArmingMode.away);
     expect(setHouseMode).toHaveBeenCalledExactlyOnceWith('synthetic-house', ArmingMode.away);
     expect(getDevices).toHaveBeenCalledOnce();
+
+    const skipped = (mode: string) => [{ sn: 'synthetic-current', result: 'skipped', mode }];
+    setHouseMode.mockResolvedValueOnce(skipped('away') as never);
+    await expect(runtime.setHouseMode('synthetic-current', ArmingMode.away)).resolves.toBeUndefined();
+    for (const results of [skipped('home'), []]) {
+      setHouseMode.mockResolvedValueOnce(results as never);
+      await expect(runtime.setHouseMode('synthetic-current', ArmingMode.away)).rejects.toThrow('did not confirm');
+    }
   });
 
   /**

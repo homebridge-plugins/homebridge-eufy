@@ -258,8 +258,8 @@ export class PersistedSdkClient implements SdkClient {
   }
 
   /**
-   * Arms the house `serial` is in, and rejects only where that station's own write failed: every other station
-   * of the house reports its mode on its own `armingModeChanged`. A mode no house is armed in (a custom one), a
+   * Arms the house `serial` is in, and resolves only where that station answered the write or was already in the
+   * mode: every other station of the house reports its mode on its own `armingModeChanged`. A mode no house is armed in (a custom one), a
    * device the device list places in no house, or one in a house whose guard mode the cloud refuses this account
    * with `290002`, is written its own guard mode instead, by the integer its `arming.mode` read labels with `mode`.
    */
@@ -291,8 +291,8 @@ export class PersistedSdkClient implements SdkClient {
       return ownMode();
     }
     const own = results.find((result) => result.sn === serial);
-    if (own?.result === 'failed') {
-      throw own.error ?? new Error('the station did not confirm the mode');
+    if (own?.result !== 'answered' && !(own?.result === 'skipped' && own.mode === mode)) {
+      throw own?.error ?? new Error('the station did not confirm the mode');
     }
   }
 

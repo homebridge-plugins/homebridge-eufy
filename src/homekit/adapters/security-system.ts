@@ -352,7 +352,6 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
   });
   target.onSet((value) => {
     sdkMode(value);
-    target.updateValue(value);
     return state.writes!.request(value as number);
   });
 
