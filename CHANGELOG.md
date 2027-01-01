@@ -3,6 +3,12 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.3.0-beta.0 (2027-01-01)
+
+Opens the 5.3.0 beta channel. Same features as 5.2.0: its notes list everything 5.2 brought.
+
+Built on mega-yfue/eufy-sdk 0.10.0-beta.0.
+
 ## 5.2.0 (2027-01-01)
 
 ### Setup
