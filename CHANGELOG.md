@@ -3,193 +3,47 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
-## 5.2.0-beta.11 (2027-01-01)
-
-### Cameras and doorbells
-
-- New setting: "Smooth out uneven live video". Turn it on if a Wi-Fi camera sends frames unevenly and live view stutters. Live view then runs 400 ms further behind. It is off by default.
-
-### Locks, lights and robot vacuums
-
-- A command the device or the eufy cloud refuses is now reported as failed, instead of showing as done in Home.
-
-### Requirements
-
-- Node.js 22.20+, 24.5+ or 26. A 32-bit host can stay on Node 22.
-
-### Under the hood
-
-- The settings schema names the platform, as Homebridge expects.
-- ffmpeg-for-homebridge and ws are updated, clearing two security advisories.
-
-Built on mega-yfue/eufy-sdk 0.9.0-beta.59.
-
-## 5.2.0-beta.10 (2026-12-31)
+## 5.2.0 (2027-01-01)
 
 ### Setup
 
 - A guest account is no longer required at first setup: you can sign in with your own account. A guest account stays recommended, and the plugin says why.
 - Each Homebridge install signs in as its own device, so two installs on one account no longer push each other out.
+- Node.js 22.20+, 24.5+ or 26. A 32-bit host can stay on Node 22.
 
 ### Cameras and doorbells
 
-- The T8214C is recognised.
-- Mains cameras the eufy cloud lists without a battery flag no longer show a battery.
-- A failed snapshot on a Refresh camera is reported once.
-
-### Discovery
-
-- A first discovery that did not complete is retried, and the devices found earlier are kept meanwhile.
-- A change made right after startup is no longer lost before the first refresh.
-
-### Diagnostics
-
-- Robot vacuum commands and the state shown in Home are now in the diagnostics file.
-- A live preview that could not start now records why.
-
-### Under the hood
-
-- Notifications are matched to the right event when the eufy cloud sends two ids.
-- A stored sign-in made under a configured device id is kept.
-
-Built on mega-yfue/eufy-sdk 0.9.0-beta.54.
-
-## 5.2.0-beta.9 (2026-12-31)
-
-### Locks
-
-- Keypad locks take lock and unlock commands the way the eufy app sends them.
-
-### Cameras and doorbells
-
-- HomeKit Secure Video records on cameras that stream over RTC.
-- A live view that starts over RTC no longer drops right after its picture arrives.
-- Detections at the edge of the picture now trigger the motion, person and vehicle sensors.
-- A doorbell that recognises a face triggers the person sensor.
-
-### Security systems
-
-- An alarm clears in HomeKit on every way the eufy app can stop it.
-
-### Under the hood
-
-- Built against Homebridge 2.6 and HAP-NodeJS 2.4.
-
-Built on mega-yfue/eufy-sdk 0.9.0-beta.49.
-
-## 5.2.0-beta.8 (2026-12-30)
+- HomeKit Secure Video records on cameras that stream over RTC, and live view over RTC no longer drops right after its picture arrives.
+- Cameras behind a HomeBase or an NVR start live the way the current eufy app does. Live audio plays on more cameras.
+- New setting: "Smooth out uneven live video", for Wi-Fi cameras whose live view stutters. It is off by default.
+- A camera's Camera Enabled switch can be turned off in its device settings, so a scene or Siri no longer switches the camera off by mistake.
+- Detections at the edge of the picture trigger the motion, person and vehicle sensors, and a doorbell that recognises a face triggers the person sensor.
+- Doorbells and cameras with two-way audio but no speaker switch, such as the T8210 and T8221, show the Talk button again.
+- Battery cameras and doorbells no longer drain from the plugin's requests, and listing devices no longer wakes them.
+- HomeBase 3 recordings are found on every channel. The T8214C is recognised.
 
 ### Snapshots
 
 - The Live snapshot mode is gone. Cameras set to Live now use Refresh, and opening the plugin settings once saves that change.
-- Refresh spaces its background stills per station: the more cameras on one HomeBase, the less often each one refreshes, so live view starts without waiting for a still to finish.
+- Refresh spaces its background stills per station, so live view starts without waiting for a still to finish.
 
-Thanks to snowedin3 on Discord for comparing Refresh and Cloud on a 12 camera HomeBase.
+### Security systems, locks and other devices
 
-Built on mega-yfue/eufy-sdk 0.9.0-beta.39.
-
-## 5.2.0-beta.7 (2026-12-30)
-
-### Devices
-
-- An alarm stopped from the eufy app no longer leaves the security system on Alarm Triggered in the Home app.
-- The siren switch turns on in the Home app while the siren really sounds, and off when it stops.
-- Dragging a camera's brightness or volume slider now sets the last value instead of failing and jumping back.
-
-### Live view and recording
-
-- A hardware video encoder that stops working after startup is dropped, and live view falls back to software encoding.
-- Startup warns when a custom FFmpeg lacks libfdk_aac, which audio and HomeKit Secure Video clips need, and says how to fix it.
+- An alarm clears in HomeKit on every way the eufy app can stop it, and the siren switch follows the real siren.
+- A custom guard mode chosen in HomeKit is set on its station.
+- The Smart Lock E31 and the T85F1, T85D2 and T85P1 locks show as a lock. T8520, T8501, T8503 and keypad locks lock and unlock the way the eufy app does.
+- A command the device or the eufy cloud refuses is now reported as failed, instead of showing as done in Home.
+- Identify on a vacuum plays its locate sound where the robot supports it, and the T2080A's clean commands are fixed.
+- Settings follow eufy's December product data.
 
 ### Diagnostics
 
-- A short network drop is reported as a connection problem, not as missing devices.
-- A diagnostics file says when its device list was cut short.
+- A first discovery that did not complete is retried, and a short network drop is reported as a connection problem, not as missing devices.
+- Vacuum commands, live previews that could not start and cut-short device lists are recorded in the diagnostics file.
 
-Thanks to @martijnpoppen for the code review these fixes come from.
+Thanks to @martijnpoppen for the code review and to snowedin3 on Discord for the Refresh tests.
 
-Built on mega-yfue/eufy-sdk 0.9.0-beta.39.
-
-## 5.2.0-beta.6 (2026-12-30)
-
-### Devices
-
-- Doorbells and cameras with two-way audio but no speaker switch, such as the T8210 and T8221, show the Talk button in the Home app again.
-- Identify on a vacuum in the Home app makes the robot play its locate sound, where the robot supports it.
-- A vacuum command the robot refuses now shows as a warning, and clears on the next one it accepts.
-
-Built on mega-yfue/eufy-sdk 0.9.0-beta.39.
-
-## 5.2.0-beta.5 (2026-12-30)
-
-### Devices
-
-- Live audio plays on more cameras, and a recording keeps its video when a camera's audio cannot be read.
-- Stations on the newer cloud route answer reads that connect late or come back empty, keep each camera's view separate when several load at once, and answer control queries.
-- The device list no longer wakes devices for internal lookups, and a late refresh no longer replaces a newer list.
-- Signing in with a different eufy account now logs in again instead of reusing the old session.
-- HomeBase 3 recordings are found on every channel.
-- Battery health, motion detection types and video quality are read where the device reports them.
-- PTZ preset images match their preset.
-
-Built on mega-yfue/eufy-sdk 0.9.0-beta.39.
-
-## 5.2.0-beta.4 (2026-12-28)
-
-### Devices
-
-- A custom guard mode chosen in HomeKit is now set on its station.
-- Listing devices no longer wakes battery cameras, and a battery station's connection stays closed once it ends.
-- Stations reached over the newer cloud route answer device queries, and a refused live view is reported as such.
-- HomeBase alarm volume is read, and each siren offers the volume levels it supports.
-- Battery health keeps its last value when a camera reports 0, and recording settings appear only on cameras that have them.
-- Doorbell quick responses load on models that keep them in the cloud.
-- Vacuum consumable time is counted correctly.
-
-Built on mega-yfue/eufy-sdk 0.9.0-beta.10.
-
-## 5.2.0-beta.3 (2026-12-27)
-
-### Devices
-
-- T8520, T8501 and T8503 locks lock and unlock the way the current eufy app sends it.
-- A station without a battery no longer shows a charge level.
-- Battery cameras and doorbells no longer drain while the plugin keeps sending requests: the P2P ping stops 30 minutes after it starts, as in the eufy app.
-- The T2080A vacuum's clean commands are fixed.
-
-Built on mega-yfue/eufy-sdk 0.8.0-beta.15.
-
-## 5.2.0-beta.2 (2026-12-25)
-
-### Live
-
-- Cameras behind a HomeBase or an NVR start live the way the current eufy app does.
-
-### Devices
-
-- Settings follow eufy's December product data, which eufy updated for about half the products.
-
-Built on mega-yfue/eufy-sdk 0.8.0-beta.6.
-
-## 5.2.0-beta.1 (2026-12-25)
-
-### Locks
-
-- The Smart Lock E31 and the T85F1, T85D2 and T85P1 locks show in Home as a lock, not as a camera.
-
-Built on mega-yfue/eufy-sdk 0.8.0-beta.3.
-
-## 5.2.0-beta.0 (2026-12-25)
-
-### Cameras
-
-- A camera's Camera Enabled switch can be turned off in its device settings, so a room scene or Siri no longer switches the camera off by mistake. Its light, microphone and speaker stay.
-
-### Troubleshooting
-
-- Known causes list the problems 5.1.2 fixed, so you can match yours before opening an issue.
-
-Built on mega-yfue/eufy-sdk 0.7.0.
+Built on mega-yfue/eufy-sdk 0.9.0. Every 5.2.0 beta's notes are on the releases page.
 
 ## 5.1.4 (2026-12-31)
 
