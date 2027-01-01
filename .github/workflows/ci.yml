@@ -58,3 +58,22 @@ jobs:
       # here as well as from `prepublishOnly`, so a pull request that breaks it fails before a release does.
       - name: Qualify provenance and contents
         run: npm run qualify:release
+
+  # The floor of each other release line `engines` admits, limited to what runs the code.
+  node-range:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22.20.0, 26.0.0]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ matrix.node }}
+
+      - run: npm ci --ignore-scripts
+      - run: npm rebuild ffmpeg-for-homebridge && node_modules/ffmpeg-for-homebridge/ffmpeg -version
+      - run: npm run build
+      - run: npm test

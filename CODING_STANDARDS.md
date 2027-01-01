@@ -11,7 +11,7 @@ Setup, the development workflow, and the pull request process are in
 
 - TypeScript is strict and emits ESM with `module` and `moduleResolution` set to `nodenext`. Relative
   imports use explicit `.js` specifiers. The target is ES2024 and output goes to `dist/`.
-- Node.js 24.5.0 or newer and Homebridge 2 are required.
+- Node.js 22.20+, 24.5+ or 26 and Homebridge 2 are required.
 - Runtime dependencies are `@mega-yfue/eufy-sdk`, `@homebridge/plugin-ui-utils`, and
   `ffmpeg-for-homebridge`. Additions require an explicit maintenance and security justification.
 - Prettier is the formatting gate. There is no ESLint configuration. Vitest exercises hermetic
