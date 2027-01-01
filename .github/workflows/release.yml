@@ -211,9 +211,9 @@ jobs:
           m="$(gh api "repos/$R/milestones?state=all&per_page=100" --jq ".[] | select(.title == \"$V\") | .number")"
           [ -z "$m" ] || gh api -X PATCH "repos/$R/milestones/$m" -f state=closed >/dev/null
 
-  # The entry and the published version go to the `beta-X.Y.Z` branch named by the version's core, or the
-  # newest `beta-X.Y.*` when that one does not exist (a burned tag ships 5.1.0's branch as 5.1.1): master takes
-  # changes only through a pull request, so a stable release's entry reaches it with that branch.
+  # The entry and the published version go to the `beta-X.Y.Z` branch of the version's core, else the newest
+  # `beta-X.Y.*` (a burned tag ships 5.1.0's branch as 5.1.1), else a new `beta-X.Y.Z` created at the released
+  # commit. Master takes changes only through a pull request, so a stable release's entry reaches it with that branch.
   changelog:
     needs: publish
     runs-on: ubuntu-latest
@@ -229,13 +229,15 @@ jobs:
           core="${V%%-*}"
           heads="$(git ls-remote --heads "https://github.com/$GITHUB_REPOSITORY" "beta-${core%.*}.*" | sed 's|.*refs/heads/||')"
           name="$(grep -x "beta-$core" <<<"$heads" || sort -V <<<"$heads" | tail -1)"
-          [ -n "$name" ] || { echo "::error::no beta-${core%.*}.* branch for $V"; exit 1; }
+          ref="${name:-$GITHUB_SHA}"
+          name="${name:-beta-$core}"
           echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
 
       - name: Checkout the branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.branch.outputs.name }}
+          ref: ${{ steps.branch.outputs.ref }}
 
       - name: Commit the release notes and version
         env:
