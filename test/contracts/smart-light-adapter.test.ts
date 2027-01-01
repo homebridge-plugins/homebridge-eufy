@@ -256,8 +256,10 @@ describe('smart-light capability adapter', () => {
     const service = target.getServiceById(Service.Lightbulb, SMART_LIGHT_ADAPTER_KEY)!;
     const hue = service.getCharacteristic(Characteristic.Hue);
     const saturation = service.getCharacteristic(Characteristic.Saturation);
-    const hueFailure = expect(hue.handleSetRequest(60)).resolves.toBeUndefined();
-    const saturationFailure = expect(saturation.handleSetRequest(100)).resolves.toBeUndefined();
+    const hueFailure = expect(hue.handleSetRequest(60)).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    const saturationFailure = expect(saturation.handleSetRequest(100)).rejects.toBe(
+      HAPStatus.SERVICE_COMMUNICATION_FAILURE,
+    );
     await vi.advanceTimersByTimeAsync(8_000);
     await Promise.all([hueFailure, saturationFailure]);
 
@@ -270,8 +272,8 @@ describe('smart-light capability adapter', () => {
     vi.useRealTimers();
   });
 
-  /** A color publication that fails after HomeKit was answered re-presents the acknowledged color. */
-  it('re-presents the acknowledged color when a publication fails after HomeKit was answered', async () => {
+  /** A color publication that never answers fails the write and re-presents the acknowledged color. */
+  it('fails an unanswered color publication and re-presents the acknowledged color', async () => {
     vi.useFakeTimers();
     const target = accessory();
     target.context = { homebridgeEufySmartLightColor: { version: 1, hue: 210, saturation: 75 } };
@@ -292,14 +294,10 @@ describe('smart-light capability adapter', () => {
     const hue = target
       .getServiceById(Service.Lightbulb, SMART_LIGHT_ADAPTER_KEY)!
       .getCharacteristic(Characteristic.Hue);
-    const write = hue.handleSetRequest(60);
-    await vi.advanceTimersByTimeAsync(2_500);
-    await expect(write).resolves.toBeUndefined();
-    expect(diagnostics.some(({ active }) => active)).toBe(false);
-
-    publication.reject(new Error('synthetic publication failure'));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(diagnostics).toContainEqual(expect.objectContaining({ active: true, reason: 'operation-failure' }));
+    const write = expect(hue.handleSetRequest(60)).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    await vi.advanceTimersByTimeAsync(8_000);
+    await write;
+    expect(diagnostics).toContainEqual(expect.objectContaining({ active: true, reason: 'timeout' }));
     expect(hue.value).toBe(210);
     vi.useRealTimers();
   });
@@ -419,7 +417,7 @@ describe('smart-light capability adapter', () => {
       .getCharacteristic(Characteristic.On);
 
     const older = power.handleSetRequest(true);
-    const olderRejection = expect(older).resolves.toBeUndefined();
+    const olderRejection = expect(older).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
     await vi.advanceTimersByTimeAsync(1_000);
     const newer = power.handleSetRequest(false);
     await vi.advanceTimersByTimeAsync(7_000);
@@ -464,10 +462,10 @@ describe('smart-light capability adapter', () => {
       .getCharacteristic(Characteristic.On);
 
     const first = power.handleSetRequest(true);
-    const firstRejection = expect(first).resolves.toBeUndefined();
+    const firstRejection = expect(first).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
     await vi.advanceTimersByTimeAsync(1_000);
     const queued = power.handleSetRequest(false);
-    const queuedRejection = expect(queued).resolves.toBeUndefined();
+    const queuedRejection = expect(queued).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
     await vi.advanceTimersByTimeAsync(7_000);
     await firstRejection;
     expect(set.mock.calls).toEqual([[true], [false]]);
@@ -524,7 +522,7 @@ describe('smart-light capability adapter', () => {
       .getCharacteristic(Characteristic.On);
 
     const write = power.handleSetRequest(true);
-    const rejectedWrite = expect(write).resolves.toBeUndefined();
+    const rejectedWrite = expect(write).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
     await vi.advanceTimersByTimeAsync(7_999);
     expect(set).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(1);

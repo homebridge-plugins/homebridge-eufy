@@ -8,12 +8,7 @@ import {
   type AttachedAdapter,
   type HomeKitAdapter,
 } from '../adapter.js';
-import {
-  ANSWER_DEADLINE_MS,
-  OPERATION_DEADLINE_MS,
-  observationReader,
-  PersistentMemberWrites,
-} from '../device-control.js';
+import { OPERATION_DEADLINE_MS, observationReader, PersistentMemberWrites } from '../device-control.js';
 
 export const SMART_LIGHT_ADAPTER_KEY = 'smart-light.lightbulb';
 
@@ -108,8 +103,8 @@ interface ColorBatch {
 /**
  * Coalesces HomeKit's split color characteristics into one RGB publication and retains its acknowledgement.
  *
- * A request is answered as accepted by {@link ANSWER_DEADLINE_MS} at the latest; a failure after that
- * re-presents the acknowledged color.
+ * A request still unsettled {@link OPERATION_DEADLINE_MS} after it was made is rejected and re-presents the
+ * acknowledged color.
  */
 class AcknowledgedColorWrites {
   private pending?: ColorBatch;
@@ -141,10 +136,7 @@ class AcknowledgedColorWrites {
         resolve,
         reject,
       };
-      request.deadline = setTimeout(() => {
-        resolve();
-        request.deadline = setTimeout(() => this.timeout(request), OPERATION_DEADLINE_MS - ANSWER_DEADLINE_MS);
-      }, ANSWER_DEADLINE_MS);
+      request.deadline = setTimeout(() => this.timeout(request), OPERATION_DEADLINE_MS);
       this.pending ??= { requests: [] };
       this.pending[component] = value;
       this.pending.requests.push(request);
@@ -245,7 +237,7 @@ class AcknowledgedColorWrites {
     }
   }
 
-  /** Re-presents the last acknowledged color, which a write that failed after HomeKit was answered left behind. */
+  /** Re-presents the last acknowledged color. */
   private represent(): void {
     if (this.acknowledged) {
       this.acknowledge(this.acknowledged);

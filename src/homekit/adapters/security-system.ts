@@ -31,7 +31,7 @@ import {
   type AttachedAdapter,
   type HomeKitAdapter,
 } from '../adapter.js';
-import { PersistentMemberWrites } from '../device-control.js';
+import { PersistentMemberWrites, requireAvailable } from '../device-control.js';
 
 export const SECURITY_SYSTEM_ADAPTER_KEY = 'arming.security-system';
 
@@ -46,7 +46,7 @@ interface SecuritySystemState {
   unsupportedFault: boolean;
   operationFault: boolean;
   reconciliationFault: boolean;
-  /** The last state read exactly, which is what a mode nothing can be read from answers with. */
+  /** The last state read exactly, which is what the target answers with while the mode is an approximated one. */
   lastExact?: number;
   writes?: PersistentMemberWrites<number>;
 }
@@ -115,10 +115,8 @@ export const SECURITY_SYSTEM_ADAPTER = {
  * left to carry them. An approximated mode holds `StatusFault`, which is the only place a state HomeKit shows
  * inexactly says so.
  *
- * A read never fails. A characteristic whose read errors takes the whole accessory to "No Response" in
- * HomeKit, which names the bridge rather than the mode and leaves the station indistinguishable from one that
- * is unreachable — so a mode that cannot be read at all answers with the last state read exactly, disarmed
- * where there is none, and faults.
+ * A read of a mode that is missing, unreadable or unlabelled fails, as does any read of an unavailable device;
+ * a triggered alarm still answers the current state.
  *
  * Only an exact mode reaches the target state, whose valid values are the states assigned away, home, disarmed
  * or a custom mode. Away, home and disarmed are set for the station's whole house, so setting one station's
@@ -269,18 +267,18 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
       context.observed('unsupported-arming-mode');
     }
   };
-  const readMode = (): { state: number; exact: boolean } => {
+  const readMode = (): { state: number; exact: boolean } | undefined => {
     let value: unknown;
     try {
       value = state.arming.mode;
     } catch {
       diagnoseMode(true, 'sdk-fault');
-      return { state: state.lastExact ?? hap.Characteristic.SecuritySystemCurrentState.DISARMED, exact: false };
+      return undefined;
     }
     const mapped = homeKitMode(value);
     if (mapped === undefined) {
       diagnoseMode(true, modeNames === undefined || value === undefined ? 'missing' : 'malformed');
-      return { state: state.lastExact ?? hap.Characteristic.SecuritySystemCurrentState.DISARMED, exact: false };
+      return undefined;
     }
     if (!mapped.exact) {
       diagnoseMode(true, 'unsupported');
@@ -294,12 +292,14 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
     const mode = readMode();
     state.alarmTriggered = false;
     state.writes?.observe();
-    current.updateValue(mode.state);
-    if (mode.exact && targetOf(mode.state) !== undefined) {
-      target.updateValue(mode.state);
+    if (mode !== undefined) {
+      current.updateValue(mode.state);
+      if (mode.exact && targetOf(mode.state) !== undefined) {
+        target.updateValue(mode.state);
+      }
     }
     alarmType.updateValue(hap.Characteristic.SecuritySystemAlarmType.NO_ALARM);
-    return { event: 'arming-mode-changed', observation: mode.exact ? 'valid' : 'malformed' };
+    return { event: 'arming-mode-changed', observation: mode?.exact ? 'valid' : 'malformed' };
   };
 
   state.writes ??= new PersistentMemberWrites<number>(
@@ -307,7 +307,7 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
     async (value) => {
       await state.setHouseMode(sdkMode(value));
       // A station already in the mode is sent nothing and reports nothing, so its read is what confirms it.
-      if (readMode().state === value) {
+      if (readMode()?.state === value) {
         state.writes!.observe();
       }
     },
@@ -329,7 +329,7 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
         return;
       }
       const mode = readMode();
-      const value = state.writes!.read() ?? (mode.exact ? targetOf(mode.state) : undefined);
+      const value = state.writes!.read() ?? (mode?.exact ? targetOf(mode.state) : undefined);
       if (value !== undefined) {
         target.updateValue(value);
       }
@@ -338,11 +338,19 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
   );
   updateStatusFault();
   observeMode();
+  const answerableMode = (): { state: number; exact: boolean } => {
+    requireAvailable(context);
+    const mode = readMode();
+    if (mode === undefined) {
+      throw new hap.HapStatusError(hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    }
+    return mode;
+  };
   current.onGet(() =>
-    state.alarmTriggered ? hap.Characteristic.SecuritySystemCurrentState.ALARM_TRIGGERED : readMode().state,
+    state.alarmTriggered ? hap.Characteristic.SecuritySystemCurrentState.ALARM_TRIGGERED : answerableMode().state,
   );
   target.onGet(() => {
-    const mode = readMode();
+    const mode = answerableMode();
     return (
       state.writes!.read() ??
       (mode.exact ? targetOf(mode.state) : undefined) ??
@@ -352,7 +360,6 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
   });
   target.onSet((value) => {
     sdkMode(value);
-    target.updateValue(value);
     return state.writes!.request(value as number);
   });
 
@@ -366,7 +373,10 @@ function attachSecuritySystem(context: AdapterAttachmentContext): AttachedAdapte
       }
       if (event.phase === 'stopped') {
         state.alarmTriggered = false;
-        current.updateValue(readMode().state);
+        const mode = readMode();
+        if (mode !== undefined) {
+          current.updateValue(mode.state);
+        }
         alarmType.updateValue(hap.Characteristic.SecuritySystemAlarmType.NO_ALARM);
         return { event: 'security-system-alarm', observation: 'valid' };
       }

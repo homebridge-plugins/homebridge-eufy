@@ -48,6 +48,9 @@ const REARM_WINDOW_MS = 15 * 60_000;
 /** How long between attempts to take the account session back after standing down on request. */
 const REARM_INTERVAL_MS = 15_000;
 
+/** The waits before each successive retry after a boot owner conflict or a failed start; the last one repeats. */
+const RETRY_DELAYS_MS = [10_000, 30_000, 5 * 60_000];
+
 export interface RuntimeOwnership {
   acquire(
     accountScope: string,
@@ -184,6 +187,7 @@ export class RuntimeOwner {
   private rearmTimer?: NodeJS.Timeout;
   private rearmGeneration?: string;
   private rearmBlocked = false;
+  private retries = 0;
   private activeGeneration?: string;
 
   constructor(
@@ -275,12 +279,14 @@ export class RuntimeOwner {
     }
     this.standingDown = true;
     this.rearmGeneration = this.activeGeneration;
-    void this.stopOwnership().finally(() => {
-      this.standingDown = false;
-      if (!this.shuttingDown) {
-        this.scheduleRearm(Date.now() + this.rearmWindowMs);
-      }
-    });
+    void this.stopOwnership()
+      .catch(() => reportRuntimeNotice(this.log, 'ownership-release-failed'))
+      .finally(() => {
+        this.standingDown = false;
+        if (!this.shuttingDown) {
+          this.scheduleRearm(Date.now() + this.rearmWindowMs);
+        }
+      });
     return true;
   }
 
@@ -316,7 +322,9 @@ export class RuntimeOwner {
   }
 
   /**
-   * Schedules the next attempt to take the account session back, or gives up once the window has passed.
+   * Schedules the next attempt to take the account session, or gives up once the window has passed.
+   *
+   * An infinite deadline never passes, and waits longer after each attempt.
    *
    * Nothing can tell this runtime when the session is free: the endpoint's lifetime is the lease, so the channel
    * is gone for exactly as long as the reason to re-arm lasts, and the process that asked may itself be gone.
@@ -328,7 +336,14 @@ export class RuntimeOwner {
       reportRuntimeNotice(this.log, 'stand-down-not-rearmed');
       return;
     }
-    this.rearmTimer = setTimeout(() => void this.attemptRearm(deadline), this.rearmIntervalMs);
+    const delay =
+      deadline === Number.POSITIVE_INFINITY
+        ? RETRY_DELAYS_MS[Math.min(this.retries++, RETRY_DELAYS_MS.length - 1)]
+        : this.rearmIntervalMs;
+    this.rearmTimer = setTimeout(
+      () => void this.attemptRearm(deadline).catch(() => reportRuntimeNotice(this.log, 'ownership-acquisition-failed')),
+      delay,
+    );
     this.rearmTimer.unref();
   }
 
@@ -347,7 +362,7 @@ export class RuntimeOwner {
     this.rearmBlocked = false;
     this.resetForRearm();
     await this.start();
-    if (!this.rearming) {
+    if (!this.rearming || this.rearmTimer) {
       return;
     }
     if (!this.rearmBlocked) {
@@ -389,7 +404,7 @@ export class RuntimeOwner {
       if (this.stopping) {
         return;
       }
-      if (this.rearming && this.activeGeneration !== this.rearmGeneration) {
+      if (this.rearming && this.rearmGeneration !== undefined && this.activeGeneration !== this.rearmGeneration) {
         reportRuntimeNotice(this.log, 'stand-down-account-replaced');
         this.clearRearm();
         return;
@@ -421,6 +436,7 @@ export class RuntimeOwner {
             this.rearmBlocked = true;
           } else {
             this.transitionTo('owner-conflict');
+            this.scheduleRearm(Number.POSITIVE_INFINITY);
           }
           return;
         }
@@ -612,7 +628,7 @@ export class RuntimeOwner {
     completedState: 'authentication-required' | 'failed' | 'stopped',
     update?: RuntimeTrackerUpdate,
   ): Promise<void> {
-    if (this.runtimeState === 'owner-conflict') {
+    if (this.runtimeState === 'owner-conflict' && !this.pendingOwnership) {
       return;
     }
     const deadline = Date.now() + this.shutdownTimeoutMs;
@@ -637,6 +653,10 @@ export class RuntimeOwner {
     }
     const terminalState = leaseReleased === true ? publishedTerminalState : 'failed';
     this.transitionTo(terminalState);
+    if (completedState === 'failed' && !cleanupFailedBeforeRelease && leaseReleased === true && !this.shuttingDown) {
+      this.rearmGeneration = this.registryView?.generation;
+      this.scheduleRearm(Number.POSITIVE_INFINITY);
+    }
   }
 
   /**
@@ -871,6 +891,9 @@ export class RuntimeOwner {
       return;
     }
     this.runtimeState = state;
+    if (state === 'ready' || state === 'degraded') {
+      this.retries = 0;
+    }
     for (const listener of this.stateListeners) {
       try {
         listener(state);

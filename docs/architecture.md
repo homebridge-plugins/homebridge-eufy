@@ -257,6 +257,11 @@ re-arm is abandoned when the active generation is no longer the one the runtime 
 `restart-required` stands. A Homebridge shutdown arriving during or after a stand-down cancels the re-arm
 rather than racing it.
 
+A lease held at boot and a failed start are retried for the life of the process, after 10 seconds, 30 seconds and
+then every 5 minutes, because nobody asked for either and nothing else brings the runtime back. A refused or
+expired session is not retried, since only a new sign-in resolves it, and neither is a failed cleanup, which may
+leave the session owned.
+
 The retained registry view is not withdrawn while the runtime is down. A stopped runtime keeps its latest
 complete inventory for HomeKit topology, and standing down on request is a stopped runtime.
 

@@ -372,4 +372,25 @@ describe('battery capability adapter', () => {
       Characteristic.StatusLowBattery.BATTERY_LEVEL_NORMAL,
     );
   });
+
+  /** A newly observed SDK level above 20 percent clears a low alert; the level behind the alert does not. */
+  it('answers the low-battery flag from the current SDK level', async () => {
+    let level = 80;
+    const target = accessory();
+    const adapter = attach(
+      batteryDevice(() => level),
+      target,
+    )!;
+    const lowBattery = target
+      .getServiceById(Service.Battery, BATTERY_ADAPTER_KEY)!
+      .getCharacteristic(Characteristic.StatusLowBattery);
+    const { BATTERY_LEVEL_LOW, BATTERY_LEVEL_NORMAL } = Characteristic.StatusLowBattery;
+
+    adapter.event?.({ eventName: 'batteryAlert', state: 'low' } as AnyDeviceEvent);
+    await expect(lowBattery.handleGetRequest()).resolves.toBe(BATTERY_LEVEL_LOW);
+    level = 90;
+    await expect(lowBattery.handleGetRequest()).resolves.toBe(BATTERY_LEVEL_NORMAL);
+    level = 10;
+    await expect(lowBattery.handleGetRequest()).resolves.toBe(BATTERY_LEVEL_LOW);
+  });
 });

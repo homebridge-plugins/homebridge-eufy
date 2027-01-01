@@ -38,6 +38,7 @@
         "title": "Polling interval in minutes",
         "default": 10,
         "minimum": 0,
+        "maximum": 1440,
         "type": "integer"
       },
       "maxConcurrentMediaSessions": {

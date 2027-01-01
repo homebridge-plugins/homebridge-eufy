@@ -2914,6 +2914,8 @@ const RUNTIME_NOTICES = {
   'discovery-incomplete': ['warn', 'log.notice.discoveryIncomplete'],
   'ffmpeg-without-fdk-aac': ['warn', 'log.notice.ffmpegWithoutFdkAac'],
   'live-snapshot-mode-removed': ['warn', 'log.notice.liveSnapshotModeRemoved'],
+  'setting-ignored': ['warn', 'log.notice.settingIgnored'],
+  'startup-refused': ['error', 'log.notice.startupRefused'],
 } as const satisfies Record<string, NoticeRow>;
 
 type NoticeRow = readonly ['info' | 'warn' | 'error', string, string?];
@@ -2923,6 +2925,8 @@ const NOTICE_SCOPES: Readonly<Partial<Record<RuntimeNoticeCode, string>>> = {
   'camera-snapshot-cache-invalid': 'media-notice',
   'discarded-v4-settings-unacknowledged': 'configuration-notice',
   'live-snapshot-mode-removed': 'configuration-notice',
+  'setting-ignored': 'configuration-notice',
+  'startup-refused': 'configuration-notice',
   'ffmpeg-without-fdk-aac': 'media-notice',
 };
 
@@ -3261,14 +3265,14 @@ function runtimeNoticeRecord(code: RuntimeNoticeCode, durationMs: number | undef
 export function reportRuntimeNotice(
   target: Partial<PlatformLogger>,
   code: RuntimeNoticeCode,
-  fields: { durationMs?: number; finishBy?: string; device?: string } = {},
+  fields: { durationMs?: number; finishBy?: string; device?: string; detail?: string } = {},
 ): void {
   const record = runtimeNoticeRecord(
     code,
     fields.durationMs === undefined ? undefined : Math.max(0, Math.trunc(fields.durationMs)),
   );
   target[record.level]?.(
-    `[${code}] ${localize(target, record.messageKey, { durationMs: record.durationMs ?? 0, finishBy: fields.finishBy ?? '', device: fields.device ?? '' })}`,
+    `[${code}] ${localize(target, record.messageKey, { durationMs: record.durationMs ?? 0, finishBy: fields.finishBy ?? '', device: fields.device ?? '', detail: fields.detail ?? '' })}`,
   );
   target.debug?.(JSON.stringify(record));
 }
