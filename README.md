@@ -32,7 +32,7 @@ verify.
 ## Requirements
 
 - [Homebridge](https://homebridge.io/) 2.5 or newer
-- Node.js 24.5.0 or newer
+- Node.js 22.20+, 24.5+ or 26
 - A eufy account with the relevant home and devices; a dedicated guest account is recommended
 
 Homebridge and the eufy app can share one account. A guest account is still the safer choice: it limits

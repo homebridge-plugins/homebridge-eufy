@@ -16,7 +16,7 @@ npm install
 npm run verify
 ```
 
-Node 24.5.0 or newer is required. `npm run verify` runs the same local quality gate expected before a
+Node 22.20+, 24.5+ or 26 is required. `npm run verify` runs the same local quality gate expected before a
 pull request: formatting, the guard against restoring `eufy-security-client`, the build, and the
 hermetic Vitest contracts.
 
