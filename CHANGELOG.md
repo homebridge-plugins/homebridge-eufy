@@ -3,6 +3,27 @@
 Release notes for every version, newest first, as published on the
 [releases page](https://github.com/homebridge-plugins/homebridge-eufy/releases).
 
+## 5.2.1-beta.0 (2027-01-01)
+
+### Home app shows what is true
+
+- A command is reported as done only once the device answers. A camera or light that does not answer within 8 s now shows an error instead of the new state, and a queued command that timed out is never sent later.
+- The security system shows a mode only after the station accepts it. An offline station is an error, not a success.
+- A device that eufy reports offline shows No Response instead of its last value, the security system and lock included. An unreadable guard mode no longer shows as Disarmed.
+- A low battery warning clears once a higher level is read.
+- The siren reports a failed test as failed, and a docked vacuum is no longer sent a pause.
+
+### Accessories stay put
+
+- A device list that is incomplete or empty no longer removes accessories, so rooms and automations survive a short eufy cloud outage.
+
+### Homebridge keeps running
+
+- A mistake in the settings no longer stops Homebridge. A wrong device preference is ignored with a warning, and a setting the plugin cannot start with leaves its accessories in place as No Response until it is fixed. The polling interval is capped at 1440 minutes.
+- The plugin tries again by itself after a failed start or when the settings screen holds the account at boot: after 10 s, 30 s, then every 5 minutes.
+
+Built on mega-yfue/eufy-sdk 0.9.0.
+
 ## 5.2.0-beta.11 (2027-01-01)
 
 ### Cameras and doorbells
